@@ -22,7 +22,7 @@ private actor Resolver: WordAudioResolver {
     requests.append(request)
     if offline { throw NetworkError.offline }
     switch request {
-    case .automatic(let word): return files[word.expression]
+    case .automatic(let query): return files[query.word.expression]
     case .selected(_, let key): return files[key]
     }
   }
@@ -33,12 +33,17 @@ private actor Checkpoint: AudioCheckpoint {
   func saveResolvedAudio(_ note: CapturedNote) { saved = note }
 }
 
-private let automatic = WordAudioRequest.automatic(Word(expression: "猫", reading: "ねこ"))
+private func automaticRequest() throws -> WordAudioRequest {
+  let profile = LanguageProfile(language: .japanese, dictionaryIDs: ["A"], audioSourceIDs: ["s3"])
+  return .automatic(
+    try #require(profile.pronunciationQuery(for: Word(expression: "猫", reading: "ねこ"))))
+}
 private let selected = Pronunciation(label: "Voice 2", source: "s3", key: "neko/2.mp3").request
 
 private func capture(_ attachments: [AudioAttachment]) throws -> CapturedNote {
   let draft = NoteDraft(
-    deck: "Japanese", noteType: "Mining", fields: ["Word": "猫", "Audio": "Voice "],
+    language: .japanese, deck: "Japanese", noteType: "Mining",
+    fields: ["Word": "猫", "Audio": "Voice "],
     tags: ["Japanese"], attachments: attachments
   )
   // Already January 2 in Bangkok. Delivery may run days later in another time zone.
@@ -93,7 +98,7 @@ private func capture(_ attachments: [AudioAttachment]) throws -> CapturedNote {
 }
 
 @Test func networkFailurePreservesTheRequest() async throws {
-  let note = try capture([AudioAttachment(field: "Audio", audio: .pending(automatic))])
+  let note = try capture([AudioAttachment(field: "Audio", audio: .pending(automaticRequest()))])
   let checkpoint = Checkpoint()
   let preparer = NotePreparer(resolver: Resolver(offline: true), checkpoint: checkpoint)
   await #expect(throws: NetworkError.offline) { try await preparer.prepare(note) }
@@ -103,7 +108,7 @@ private func capture(_ attachments: [AudioAttachment]) throws -> CapturedNote {
 
 @Test func missingClipIsExplicitAndEarlierDownloadsSurvive() async throws {
   let note = try capture([
-    AudioAttachment(field: "Audio", audio: .pending(automatic)),
+    AudioAttachment(field: "Audio", audio: .pending(automaticRequest())),
     AudioAttachment(field: "Audio", audio: .pending(selected)),
   ])
   let file = AudioFile(format: .mp3)

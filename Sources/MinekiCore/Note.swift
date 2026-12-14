@@ -2,9 +2,9 @@ import Foundation
 
 public struct Word: Codable, Equatable, Sendable {
   public let expression: String
-  public let reading: String
+  public let reading: String?
 
-  public init(expression: String, reading: String) {
+  public init(expression: String, reading: String? = nil) {
     self.expression = expression
     self.reading = reading
   }
@@ -26,7 +26,7 @@ public struct AudioFile: Codable, Hashable, Sendable {
 
 /// Keep an explicit pronunciation choice even if its download has to wait.
 public enum WordAudioRequest: Codable, Equatable, Sendable {
-  case automatic(Word)
+  case automatic(PronunciationQuery)
   case selected(source: String, key: String)
 }
 
@@ -47,6 +47,7 @@ public struct AudioAttachment: Codable, Equatable, Sendable {
 
 /// Editable HTML fields and media, independent of any installed dictionary.
 public struct NoteDraft: Codable, Equatable, Sendable {
+  public let language: LanguageTag
   public var deck: String
   public var noteType: String
   public var fields: [String: String]
@@ -54,9 +55,10 @@ public struct NoteDraft: Codable, Equatable, Sendable {
   public var attachments: [AudioAttachment]
 
   public init(
-    deck: String, noteType: String, fields: [String: String],
+    language: LanguageTag, deck: String, noteType: String, fields: [String: String],
     tags: [String] = [], attachments: [AudioAttachment] = []
   ) {
+    self.language = language
     self.deck = deck
     self.noteType = noteType
     self.fields = fields

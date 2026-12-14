@@ -13,20 +13,23 @@ public struct Definition: Equatable, Sendable {
 }
 
 public struct LookupEntry: Equatable, Sendable {
+  public let profile: LanguageProfile
   public let word: Word
   public let definitions: [Definition]
 
-  public init(word: Word, definitions: [Definition]) {
+  public init(profile: LanguageProfile, word: Word, definitions: [Definition]) {
+    self.profile = profile
     self.word = word
     self.definitions = definitions
   }
 }
 
 public protocol DictionaryImporter: Sendable {
-  func importYomitanArchive(at url: URL) async throws
+  /// Return the stable ID used to enable this dictionary in a profile.
+  func importYomitanArchive(at url: URL, language: LanguageTag) async throws -> String
 }
 
-/// Lookup, including deinflection, uses only imported local dictionaries.
+/// Use only the listed local dictionaries, in order. Apply language-specific lookup rules.
 public protocol DictionaryLookup: Sendable {
-  func lookup(_ text: String) async throws -> [LookupEntry]
+  func lookup(_ text: String, in profile: LanguageProfile) async throws -> [LookupEntry]
 }

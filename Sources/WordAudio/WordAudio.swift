@@ -16,7 +16,7 @@ public struct Pronunciation: Equatable, Sendable {
 
 public protocol PronunciationIndex: Sendable {
   /// Uses the local index. No audio download is needed to pick a voice.
-  func candidates(for word: Word) async throws -> [Pronunciation]
+  func candidates(for query: PronunciationQuery) async throws -> [Pronunciation]
 }
 
 public protocol WordAudioResolver: Sendable {

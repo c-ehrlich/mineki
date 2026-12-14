@@ -1,6 +1,6 @@
 # Mineki
 
-Mineki is a personal iOS app for creating Japanese vocabulary notes in Anki.
+Mineki is a personal iOS app for creating vocabulary notes in Anki.
 Look up a word locally, choose definitions and audio, and save the note even
 when both the phone and laptop are offline. Desktop Anki receives notes through
 AnkiConnect over Tailscale and handles AnkiWeb sync. Review stays in Anki.
@@ -24,7 +24,7 @@ worker or contacting the laptop.
 
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
-| [MinekiCore](Sources/MinekiCore) | Words, editable drafts, captured notes and durable media references | Foundation |
+| [MinekiCore](Sources/MinekiCore) | Language profiles, words, editable drafts, captured notes and durable media references | Foundation |
 | [Dictionaries](Sources/Dictionaries) | Import Yomitan archives and look up inflected words locally | MinekiCore |
 | [Composer](Sources/Composer) | Map definitions into editable Anki fields | MinekiCore, Dictionaries |
 | [WordAudio](Sources/WordAudio) | List voices from a local index and resolve a choice from cache or S3 | MinekiCore |
@@ -32,6 +32,19 @@ worker or contacting the laptop.
 | [Outbox](Sources/Outbox) | Queue captured notes, track delivery state and save resolved audio | MinekiCore |
 | [AnkiConnect](Sources/AnkiConnect) | Talk to desktop Anki and upload completed notes and files | MinekiCore |
 | [Delivery](Sources/Delivery) | Prepare notes and coordinate retries, duplicate checks and sync | MinekiCore, WordAudio, Outbox, AnkiConnect |
+
+## Language profiles
+
+English, Japanese and Thai are the initial study languages. Each
+[profile](Sources/MinekiCore/LanguageProfile.swift) uses a language tag and
+lists local dictionaries and pronunciation sources in priority order.
+Lookup uses the selected profile's dictionaries and language-specific rules.
+Readings and their destination fields are optional.
+
+With no audio source configured, the composer skips automatic pronunciation.
+You can still record your own clip. When automatic audio is requested, a
+queued note keeps its original language and ordered source IDs even if you
+switch profiles while offline.
 
 ## Offline behavior
 
