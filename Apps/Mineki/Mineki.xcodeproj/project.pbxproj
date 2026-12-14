@@ -128,7 +128,8 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				MARKETING_VERSION = "1.0";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.cehrlich.mineki";
+				MINEKI_BUNDLE_ID = "com.cehrlich.mineki";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MINEKI_BUNDLE_ID)";
 			};
 			name = Debug;
 		};
@@ -146,7 +147,8 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				MARKETING_VERSION = "1.0";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.cehrlich.mineki";
+				MINEKI_BUNDLE_ID = "com.cehrlich.mineki";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MINEKI_BUNDLE_ID)";
 			};
 			name = Release;
 		};

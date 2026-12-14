@@ -16,11 +16,19 @@ struct CardExport: Codable {
   let note: CapturedNote
 }
 
-private struct NoPronunciationSource: WordAudioResolver {
-  func resolve(_ request: WordAudioRequest) async throws -> AudioFile? { nil }
+private struct DesktopPronunciation: WordAudioResolver {
+  let media: SharedMediaStore
+
+  func resolve(_ request: WordAudioRequest) async throws -> AudioFile? {
+    let address = UserDefaults.standard.string(forKey: "audio.endpoint") ?? ""
+    guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+      let server = try? LocalAudioServer(endpoint: url)
+    else { return nil }
+    return try await LocalAudioResolver(server: server, media: media).resolve(request)
+  }
 }
 
-enum SetupError: LocalizedError {
+enum SetupError: LocalizedError, Equatable {
   case address, disconnected, pending, invalidMapping, destinationChanged
 
   var errorDescription: String? {
@@ -28,7 +36,7 @@ enum SetupError: LocalizedError {
     case .address: "Enter an HTTPS address or the loopback address of a local server."
     case .disconnected: "Connect to Anki and refresh the list of decks first."
     case .pending: "Finish syncing or remove queued notes before disconnecting."
-    case .invalidMapping: "Choose different fields for the word, meaning and recording."
+    case .invalidMapping: "Choose a different field for each part of the card."
     case .destinationChanged: "This card was saved for a different Anki server."
     }
   }
@@ -64,10 +72,14 @@ final class AnkiSession {
   func restore(in context: ModelContext) async {
     guard !ready, !connecting else { return }
     connecting = true
-    defer { connecting = false; ready = true }
+    defer {
+      connecting = false
+      ready = true
+    }
     do {
       if let connection = try await credentials.load() {
         try await open(connection, verify: false)
+        await coordinator?.startMonitoring()
         requestSync(in: context)
       }
     } catch { issue = Self.message(error) }
@@ -75,20 +87,24 @@ final class AnkiSession {
 
   func connect(address: String, key: String) async throws {
     guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
-          url.scheme?.lowercased() == "https" || (url.scheme == "http" && ["127.0.0.1", "localhost"].contains(url.host)),
-          endpoint == nil || endpoint == url else { throw SetupError.address }
+      url.scheme?.lowercased() == "https"
+        || (url.scheme == "http" && ["127.0.0.1", "localhost"].contains(url.host)),
+      endpoint == nil || endpoint == url
+    else { throw SetupError.address }
     connecting = true
     defer { connecting = false }
     try await open(AnkiConnection(endpoint: url, key: key), verify: true)
+    await coordinator?.startMonitoring()
   }
 
   /// Separate databases keep a mock server or a new laptop from receiving another queue.
-  private func open(_ connection: AnkiConnection, verify: Bool) async throws {
+  func open(_ connection: AnkiConnection, verify: Bool) async throws {
     let id = SHA256.hash(data: Data(connection.endpoint.absoluteString.utf8))
       .map { String(format: "%02x", $0) }.joined()
     let store = try SQLiteOutbox(directory: root.appending(path: id))
     let client = connection.client(media: store.media)
-    let worker = DeliveryWorker(client: client, store: store, resolver: NoPronunciationSource())
+    let worker = DeliveryWorker(
+      client: client, store: store, resolver: DesktopPronunciation(media: store.media))
     if verify {
       try await client.checkConnection()
       try await worker.refreshCatalog()
@@ -106,12 +122,12 @@ final class AnkiSession {
     let coordinator = SyncCoordinator(worker: worker)
     self.coordinator = coordinator
     await reload()
-    await coordinator.startMonitoring()
   }
 
   func disconnect(in context: ModelContext) async throws {
     guard let store, !transferring, !syncing, try await store.outstanding().isEmpty,
-          try context.fetchCount(Self.pending) == 0 else { throw SetupError.pending }
+      try context.fetchCount(Self.pending) == 0
+    else { throw SetupError.pending }
     try await credentials.clear()
     await coordinator?.stop()
     coordinator = nil
@@ -143,7 +159,8 @@ final class AnkiSession {
     var updated = settings
     if let preset {
       guard preset.language == language.tag else { throw AnkiCatalog.MappingError.wrongLanguage }
-      let fields = [preset.expression, preset.definition, preset.recording].compactMap { $0 }
+      let fields = [preset.expression, preset.definition, preset.pronunciation, preset.recording]
+        .compactMap { $0 }
       guard Set(fields).count == fields.count else { throw SetupError.invalidMapping }
       try catalog.validate(deck: preset.deck, noteType: preset.noteType, fields: fields)
       updated.presets.removeAll { $0.id == preset.id }
@@ -157,29 +174,37 @@ final class AnkiSession {
   }
 
   /// The capture editor currently supplies plain text. Escape it exactly once.
-  func export(_ draft: CardDraft, capturedAt: Date = .now) throws -> Data? {
+  func export(_ draft: CardDraft, sources: [String] = [], capturedAt: Date = .now) throws -> Data? {
     guard let preset = active(draft.language) else { return nil }
     guard let catalog, let endpoint, let store else { throw SetupError.disconnected }
-    let definitions = (draft.selected + [draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines)])
+    let definitions =
+      (draft.selected + [draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines)])
       .filter { !$0.isEmpty }.map {
-        Definition(dictionary: "Mineki", html: NoteComposer.escape($0)
-          .replacingOccurrences(of: "\n", with: "<br>"))
+        Definition(
+          dictionary: "Mineki",
+          html: NoteComposer.escape($0)
+            .replacingOccurrences(of: "\n", with: "<br>"))
       }
     let entry = LookupEntry(
-      profile: LanguageProfile(language: draft.language.tag, dictionaryIDs: []),
+      profile: LanguageProfile(
+        language: draft.language.tag, dictionaryIDs: [],
+        audioSourceIDs: draft.wantsWordAudio ? sources : []),
       word: Word(expression: draft.term), definitions: definitions)
-    var note = try NoteComposer.draft(for: entry, selecting: definitions, preset: preset, catalog: catalog)
+    var note = try NoteComposer.draft(
+      for: entry, selecting: definitions, preset: preset, catalog: catalog)
     if let recording = draft.recording, let field = preset.recording {
       let file = try store.media.save(recording, format: .m4a)
       note.attachments.append(AudioAttachment(field: field, audio: .local(file)))
     }
-    return try JSONEncoder().encode(CardExport(
-      destination: endpoint, note: CapturedNote(capturedAt: capturedAt, draft: note)))
+    return try JSONEncoder().encode(
+      CardExport(
+        destination: endpoint, note: CapturedNote(capturedAt: capturedAt, draft: note)))
   }
 
   private static var pending: FetchDescriptor<LocalCard> {
-    FetchDescriptor(predicate: #Predicate { !$0.isDraft && $0.pendingExport != nil },
-                    sortBy: [SortDescriptor(\.updatedAt)])
+    FetchDescriptor(
+      predicate: #Predicate { !$0.isDraft && $0.pendingExport != nil },
+      sortBy: [SortDescriptor(\.updatedAt)])
   }
 
   /// Commit SQLite first. If the app stopped before the SwiftData acknowledgement,
@@ -195,9 +220,41 @@ final class AnkiSession {
       guard export.destination == endpoint else { throw SetupError.destinationChanged }
       if try await store.item(id: export.note.id) == nil { try await store.enqueue(export.note) }
       card.ankiID = export.note.id
+      card.ankiAudioField =
+        export.note.draft.attachments.first(where: {
+          if case .pending = $0.audio { return true }
+          return false
+        })?.field
       card.pendingExport = nil
-      do { try context.save() } catch { context.rollback(); throw error }
+      do { try context.save() } catch {
+        context.rollback()
+        throw error
+      }
     }
+  }
+
+  /// Keep the library player usable after delivery, including a restart after a download.
+  func copyPronunciations(in context: ModelContext) async throws {
+    guard let store else { return }
+    let query = FetchDescriptor<LocalCard>(
+      predicate: #Predicate {
+        $0.ankiAudioField != nil && $0.wordAudioFormat == nil
+      })
+    for card in try context.fetch(query) {
+      guard let id = card.ankiID, let field = card.ankiAudioField,
+        let item = try await store.item(id: id), card.modelContext != nil
+      else { continue }
+      if let attachment = item.note.draft.attachments.first(where: { $0.field == field }),
+        case .local(let file) = attachment.audio
+      {
+        card.wordAudio = try Data(contentsOf: store.media.url(for: file))
+        card.wordAudioFormat = file.format.rawValue
+        card.wordAudioIssue = nil
+      } else if case .missingAudio = item.state {
+        card.wordAudioIssue = .noMatch
+      }
+    }
+    if context.hasChanges { try context.save() }
   }
 
   func requestSync(in context: ModelContext) {
@@ -215,6 +272,7 @@ final class AnkiSession {
       issue = nil
     } catch { issue = Self.message(error) }
     await reload()
+    do { try await copyPronunciations(in: context) } catch { issue = Self.message(error) }
   }
 
   func reload() async {

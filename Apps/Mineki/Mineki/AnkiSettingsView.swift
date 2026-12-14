@@ -24,7 +24,9 @@ struct AnkiSettingsView: View {
               session.requestSync(in: context)
             } label: {
               HStack {
-                Label(session.syncing ? "Retry Now" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                Label(
+                  session.syncing ? "Retry Now" : "Sync Now",
+                  systemImage: "arrow.triangle.2.circlepath")
                 Spacer()
                 if session.syncing { ProgressView() }
               }
@@ -40,11 +42,16 @@ struct AnkiSettingsView: View {
               NavigationLink {
                 PresetList(session: session, language: language)
               } label: {
-                LabeledContent(language.rawValue, value: session.active(language)?.name ?? "On iPhone")
+                LabeledContent(
+                  language.rawValue, value: session.active(language)?.name ?? "On iPhone")
               }
             }
-          } header: { Text("Mining presets") } footer: {
-            Text("Choose a preset to queue new cards for Anki. Drafts and earlier cards stay on your iPhone.")
+          } header: {
+            Text("Mining presets")
+          } footer: {
+            Text(
+              "Choose a preset to queue new cards for Anki. Drafts and earlier cards stay on your iPhone."
+            )
           }
           Section("AnkiConnect") {
             Text(endpoint.absoluteString).foregroundStyle(.secondary).textSelection(.enabled)
@@ -72,13 +79,22 @@ struct AnkiSettingsView: View {
             credential
             Button("Connect to Anki") { connect(address) }
               .disabled(address.isEmpty || session.connecting)
-          } header: { Text("AnkiConnect") } footer: {
-            Text("Open Anki on your computer and enter its private HTTPS address. Mineki checks the connection and downloads decks, note types and fields.")
+          } header: {
+            Text("AnkiConnect")
+          } footer: {
+            Text(
+              "Open Anki on your computer and enter its private HTTPS address. Mineki checks the connection and downloads decks, note types and fields."
+            )
           }
           #if targetEnvironment(simulator)
-          Section {
-            Button("Use Local Mock Server") { address = "http://127.0.0.1:18765/"; key = "" }
-          } footer: { Text("Use the development server running on this Mac.") }
+            Section {
+              Button("Use Local Mock Server") {
+                address = "http://127.0.0.1:18765/"
+                key = ""
+              }
+            } footer: {
+              Text("Use the development server running on this Mac.")
+            }
           #endif
         }
         if session.connecting { ProgressView("Checking Anki…") }
@@ -88,12 +104,20 @@ struct AnkiSettingsView: View {
       .task { await session.reload() }
       .confirmationDialog("Disconnect from Anki?", isPresented: $disconnect) {
         Button("Disconnect", role: .destructive) {
-          perform { try await session.disconnect(in: context); address = ""; key = "" }
+          perform {
+            try await session.disconnect(in: context)
+            address = ""
+            key = ""
+          }
         }
-      } message: { Text("Removes the saved connection. Local cards and presets are kept.") }
+      } message: {
+        Text("Removes the saved connection. Local cards and presets are kept.")
+      }
       .alert("Anki", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
         Button("OK") { error = nil }
-      } message: { Text(error ?? "") }
+      } message: {
+        Text(error ?? "")
+      }
     }
   }
 
@@ -134,14 +158,20 @@ private struct PresetList: View {
               .labelStyle(.iconOnly).buttonStyle(.borderless)
           }
         }
-      } footer: { Text("Applies to new \(language.rawValue) cards only.") }
+      } footer: {
+        Text("Applies to new \(language.rawValue) cards only.")
+      }
       Button("New Preset", systemImage: "plus") {
         guard let catalog = session.catalog else { return }
-        let deck = catalog.decks[language.rawValue] == nil ? catalog.decks.keys.sorted().first ?? "" : language.rawValue
-        editing = MiningPreset(name: language.rawValue, language: language.tag, deck: deck,
+        let deck =
+          catalog.decks[language.rawValue] == nil
+          ? catalog.decks.keys.sorted().first ?? "" : language.rawValue
+        editing = MiningPreset(
+          name: language.rawValue, language: language.tag, deck: deck,
           noteType: "", expression: "", definition: "")
       }
-      .disabled(session.catalog?.decks.isEmpty != false || session.catalog?.noteTypes.isEmpty != false)
+      .disabled(
+        session.catalog?.decks.isEmpty != false || session.catalog?.noteTypes.isEmpty != false)
       if let error { Text(error).foregroundStyle(.red) }
     }
     .navigationTitle(language.rawValue)
@@ -153,15 +183,18 @@ private struct PresetList: View {
   private func choice(_ preset: MiningPreset?) -> some View {
     Button {
       Task {
-        do { try await session.setActive(preset, for: language); error = nil }
-        catch { self.error = AnkiSession.message(error) }
+        do {
+          try await session.setActive(preset, for: language)
+          error = nil
+        } catch { self.error = AnkiSession.message(error) }
       }
     } label: {
       HStack {
         VStack(alignment: .leading) {
           Text(preset?.name ?? "Save on iPhone only").foregroundStyle(.primary)
           if let preset {
-            Text("\(preset.deck) · \(preset.noteType)").font(.subheadline).foregroundStyle(.secondary)
+            Text("\(preset.deck) · \(preset.noteType)").font(.subheadline).foregroundStyle(
+              .secondary)
           }
         }
         Spacer()
@@ -189,23 +222,39 @@ private struct PresetEditor: View {
         Section {
           TextField("Preset name", text: $preset.name)
           selection("Deck", value: $preset.deck, items: session.catalog?.decks.keys.sorted() ?? [])
-          selection("Note Type", value: $preset.noteType, items: session.catalog?.noteTypes.keys.sorted() ?? [])
-            .onChange(of: preset.noteType) {
-              preset.expression = fields.first ?? ""
-              preset.definition = fields.first { ["meaning","definition","back"].contains($0.lowercased()) && $0 != preset.expression } ?? fields.dropFirst().first ?? ""
-              preset.recording = nil
-            }
+          selection(
+            "Note Type", value: $preset.noteType,
+            items: session.catalog?.noteTypes.keys.sorted() ?? []
+          )
+          .onChange(of: preset.noteType) {
+            preset.expression = fields.first ?? ""
+            preset.definition =
+              fields.first {
+                ["meaning", "definition", "back"].contains($0.lowercased())
+                  && $0 != preset.expression
+              } ?? fields.dropFirst().first ?? ""
+            preset.recording = nil
+            preset.pronunciation = nil
+          }
         }
         if !fields.isEmpty {
           Section {
             selection("Word", value: $preset.expression, items: fields)
             selection("Meaning", value: $preset.definition, items: fields)
+            Picker("Word Audio", selection: $preset.pronunciation) {
+              Text("On iPhone").tag(String?.none)
+              ForEach(fields, id: \.self) { Text($0).tag(Optional($0)) }
+            }
             Picker("Sentence Audio", selection: $preset.recording) {
               Text("On iPhone").tag(String?.none)
               ForEach(fields, id: \.self) { Text($0).tag(Optional($0)) }
             }
-          } header: { Text("Anki fields") } footer: {
-            Text("Selected definitions and your own meaning go in the same field. Photos stay on your iPhone.")
+          } header: {
+            Text("Anki fields")
+          } footer: {
+            Text(
+              "Selected definitions and your own meaning go in the same field. Set up pronunciation sources in Library → Word Audio. Photos stay on your iPhone."
+            )
           }
         }
         if let error { Text(error).foregroundStyle(.red) }
@@ -218,11 +267,15 @@ private struct PresetEditor: View {
             saving = true
             Task {
               defer { saving = false }
-              do { try await session.setActive(preset, for: language); dismiss() }
-              catch { self.error = AnkiSession.message(error) }
+              do {
+                try await session.setActive(preset, for: language)
+                dismiss()
+              } catch { self.error = AnkiSession.message(error) }
             }
           }
-          .disabled(saving || preset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || fields.isEmpty)
+          .disabled(
+            saving || preset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              || fields.isEmpty)
         }
       }
     }
@@ -231,7 +284,8 @@ private struct PresetEditor: View {
   private func selection(_ title: String, value: Binding<String>, items: [String]) -> some View {
     Picker(title, selection: value) {
       if !items.contains(value.wrappedValue) {
-        Text(value.wrappedValue.isEmpty ? "Choose…" : "Missing · \(value.wrappedValue)").tag(value.wrappedValue)
+        Text(value.wrappedValue.isEmpty ? "Choose…" : "Missing · \(value.wrappedValue)").tag(
+          value.wrappedValue)
       }
       ForEach(items, id: \.self) { Text($0).tag($0) }
     }

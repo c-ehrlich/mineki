@@ -96,6 +96,7 @@ struct CardDraft: Equatable {
 final class LocalCard {
   var pendingExport: Data?
   var ankiID: UUID?
+  var ankiAudioField: String?
   var updatedAt = Date()
   var isDraft = true
   var language = StudyLanguage.thai.rawValue

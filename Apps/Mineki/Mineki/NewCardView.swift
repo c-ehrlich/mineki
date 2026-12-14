@@ -227,7 +227,9 @@ struct NewCardView: View {
           .frame(minHeight: 44).disabled(busy)
       }
       if let preset = anki.active(language) {
-        Button { showAnki = true } label: {
+        Button {
+          showAnki = true
+        } label: {
           Label("Anki · \(preset.deck) · \(preset.name)", systemImage: "tray.and.arrow.up")
             .font(.footnote).lineLimit(1)
         }.disabled(busy)
@@ -284,11 +286,15 @@ struct NewCardView: View {
     do {
       let sources = audioSources.ids(for: draft.language)
       let export = finishing ? try anki.export(draft, sources: sources) : nil
-      try LocalCard.save(draft, finishing: finishing, replacing: editing, sources: sources, export: export, in: context)
+      try LocalCard.save(
+        draft, finishing: finishing, replacing: editing, sources: sources, export: export,
+        in: context)
       if export != nil { anki.requestSync(in: context) }
       reset()
-      confirmation = !finishing ? "Draft saved in Library" :
-        (export == nil ? "Card saved on this iPhone" : "Saved for Anki")
+      confirmation =
+        !finishing
+        ? "Draft saved in Library"
+        : (export == nil ? "Card saved on this iPhone" : "Saved for Anki")
       UIAccessibility.post(notification: .announcement, argument: confirmation)
     } catch {
       self.error = "Couldn't save. \(error.localizedDescription)"
