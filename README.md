@@ -148,10 +148,25 @@ only. HTML, helpers and conditional blocks are outside the template syntax.
 Existing presets keep their original field assignments. Editing a preset
 only affects future captures.
 
+### Record audio
+
+A short tone and a tap mark the start of each recording. Mineki waits for
+the tone to end so it isn't recorded. A live waveform shows that the
+microphone is picking up your voice. Tap anywhere on the row to stop.
+
+Each recording opens for review before it joins the card. Play it back and
+check the waveform, then choose **Use Recording**, **Retake** or the trash
+button. Retaking or discarding a new recording keeps the previous clip.
+An interruption or moving to the background keeps the clip and skips review.
+
+[Recording](docs/screenshots/recording/recording.png) ·
+[Review](docs/screenshots/recording/review.png) ·
+[Saved clips](docs/screenshots/recording/saved.png)
+
 ### Choose a word from a sentence
 
-Tap **Record Sentence**, then **Stop Recording**. Mineki opens the sentence
-editor and starts transcription if the sentence is empty. Use **Edit Text**
+Tap **Record Sentence**, stop, then tap **Use Recording**. Mineki opens the
+sentence editor and starts transcription if the sentence is empty. Use **Edit Text**
 to correct the transcript. Tap a word in the transcript or select a phrase
 to narrow the list. The highlight shows the first match. **All Words**
 restores the full list.
@@ -200,7 +215,7 @@ when the suggestions miss a word or split it incorrectly.
 
 ### Record your own pronunciation
 
-Tap **Record Word** and then **Stop Recording**. This works in every
+Tap **Record Word**, stop and then tap **Use Recording**. This works in every
 language without configuring an audio server. Play the clip or open its
 menu to record again or remove it. The sentence clip stays separate.
 Your recording takes precedence over automatic lookup for this card.

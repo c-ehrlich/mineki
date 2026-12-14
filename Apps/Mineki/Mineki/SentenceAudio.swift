@@ -3,14 +3,25 @@ import SwiftUI
 
 @MainActor @Observable
 final class SentenceAudio {
+  /// A finished recording waiting to be used, retaken or discarded.
+  struct Take: Equatable {
+    let data: Data
+    let word: Bool
+  }
+
   private let session = AVAudioSession.sharedInstance()
   private(set) var recorder: AVAudioRecorder?
   private(set) var recordingWord = false
+  /// Live input levels for the waveform, oldest first.
+  private(set) var levels: [Float] = []
+  private(set) var take: Take?
   private(set) var playingWord = false
   private(set) var player: AVAudioPlayer?
-  private(set) var requestingAccess = false
+  private(set) var starting = false
+  private var cuePlayer: AVAudioPlayer?
+  private var meter: Task<Void, Never>?
 
-  var busy: Bool { requestingAccess || recorder != nil }
+  var busy: Bool { starting || recorder != nil || take != nil }
 
   enum Failure: LocalizedError {
     case permission, record, play
@@ -25,15 +36,19 @@ final class SentenceAudio {
   }
 
   func start(word: Bool = false) async throws {
-    guard !busy else { return }
+    guard !starting, recorder == nil else { return }
     stopPlaying()
-    requestingAccess = true
-    defer { requestingAccess = false }
+    take = nil
+    starting = true
+    defer { starting = false }
     guard await AVAudioApplication.requestRecordPermission() else { throw Failure.permission }
     guard UIApplication.shared.applicationState != .background else { return }
     let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).m4a")
     do {
-      try session.setCategory(.record, mode: .default)
+      // Play and record so the start tone is audible. Bluetooth headphones
+      // play the tone, but the built-in microphone keeps recording quality.
+      try session.setCategory(
+        .playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
       try session.setActive(true)
       let audio = try AVAudioRecorder(
         url: url,
@@ -43,9 +58,21 @@ final class SentenceAudio {
           AVNumberOfChannelsKey: 1,
           AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
         ])
+      audio.isMeteringEnabled = true
+      guard audio.prepareToRecord() else { throw Failure.record }
+      // Let the tone finish first so it never ends up in the clip.
+      try? await Task.sleep(for: playCue(.start) + .milliseconds(40))
+      cuePlayer = nil
+      guard UIApplication.shared.applicationState != .background else {
+        try? FileManager.default.removeItem(at: url)
+        deactivate()
+        return
+      }
       guard audio.record() else { throw Failure.record }
       recordingWord = word
+      levels = []
       recorder = audio
+      meter = Task { [weak self] in await self?.measure() }
     } catch {
       try? FileManager.default.removeItem(at: url)
       deactivate()
@@ -53,15 +80,44 @@ final class SentenceAudio {
     }
   }
 
-  func finish() throws -> Data {
+  private func measure() async {
+    while let recorder, recorder.isRecording {
+      recorder.updateMeters()
+      levels.append(Waveform.level(decibels: recorder.averagePower(forChannel: 0)))
+      if levels.count > 240 { levels.removeFirst(levels.count - 240) }
+      do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+    }
+  }
+
+  /// Stops recording and holds the clip as `take` for review.
+  /// `cue` plays the stop tone, which interruptions skip.
+  func finish(cue: Bool = false) throws {
     guard let recorder else { throw Failure.record }
     recorder.stop()
+    meter?.cancel()
+    meter = nil
     self.recorder = nil
-    deactivate()
+    if cue { playStopCue() } else { deactivate() }
     defer { try? FileManager.default.removeItem(at: recorder.url) }
     let data = try Data(contentsOf: recorder.url)
     guard Self.duration(data) > 0 else { throw Failure.record }
-    return data
+    hold(data, word: recordingWord)
+  }
+
+  func hold(_ data: Data, word: Bool) {
+    take = Take(data: data, word: word)
+  }
+
+  /// Hands over the take for saving.
+  func keep() -> Data? {
+    defer { take = nil }
+    if take != nil { stopPlaying() }
+    return take?.data
+  }
+
+  func discard() {
+    if take != nil { stopPlaying() }
+    take = nil
   }
 
   static func duration(_ data: Data) -> TimeInterval {
@@ -69,7 +125,7 @@ final class SentenceAudio {
   }
 
   func play(_ data: Data, word: Bool = false) throws {
-    guard !busy else { return }
+    guard !starting, recorder == nil else { return }
     stopPlaying()
     do {
       try session.setCategory(.playback, mode: .spokenAudio)
@@ -91,6 +147,26 @@ final class SentenceAudio {
     deactivate()
   }
 
+  /// Plays a tone with a matching tap and returns how long the tone lasts.
+  private func playCue(_ cue: RecordingCue) -> Duration {
+    UIImpactFeedbackGenerator(style: cue == .start ? .medium : .light).impactOccurred()
+    guard let tone = try? AVAudioPlayer(data: cue.sound) else { return .zero }
+    tone.volume = 0.6
+    guard tone.play() else { return .zero }
+    cuePlayer = tone
+    return .seconds(tone.duration)
+  }
+
+  private func playStopCue() {
+    let length = playCue(.stop)
+    Task {
+      try? await Task.sleep(for: length + .milliseconds(40))
+      cuePlayer = nil
+      // Playback or a new recording may have taken over the session.
+      if player == nil, recorder == nil, !starting { deactivate() }
+    }
+  }
+
   private func deactivate() {
     try? session.setActive(false, options: .notifyOthersOnDeactivation)
   }
@@ -108,20 +184,23 @@ struct SentenceControl: View {
   private var recorder: AVAudioRecorder? {
     editable && audio.recordingWord == isWord ? audio.recorder : nil
   }
+  private var take: Data? { editable && audio.take?.word == isWord ? audio.take?.data : nil }
+  /// The take under review, or else the saved recording.
+  private var clip: Data? { take ?? data }
   private var playing: AVAudioPlayer? { audio.playingWord == isWord ? audio.player : nil }
   @State private var duration: TimeInterval = 0
+  @State private var levels: [Float] = []
   @Environment(\.scenePhase) private var phase
 
   var body: some View {
     // Keep a single view alive when switching from Record to Stop, so a button
     // disappearing during that transition cannot stop a newly started recording.
-    VStack {
+    VStack(alignment: .leading, spacing: 10) {
       if let recorder {
         Button(action: { finish(userStopped: true) }) {
-          HStack(spacing: 14) {
-            Image(systemName: "stop.circle.fill").font(.largeTitle)
-            Text("Stop Recording").font(.headline)
-            Spacer()
+          HStack(spacing: 12) {
+            Image(systemName: "stop.circle.fill").font(.largeTitle).frame(width: 44)
+            WaveformView(levels: audio.levels, live: true, tint: .red).frame(height: 32)
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
               Text(timestamp(recorder.currentTime)).monospacedDigit()
             }
@@ -130,13 +209,14 @@ struct SentenceControl: View {
           .contentShape(Rectangle())
         }
         .tint(.red)
-      } else if let data {
+        .accessibilityLabel("Stop Recording")
+      } else if let clip {
         HStack(spacing: 12) {
           Button {
             if playing != nil {
               audio.stopPlaying()
             } else {
-              do { try audio.play(data, word: isWord) } catch {
+              do { try audio.play(clip, word: isWord) } catch {
                 self.error = error.localizedDescription
               }
             }
@@ -145,21 +225,24 @@ struct SentenceControl: View {
               .font(.largeTitle).frame(width: 44, height: 52)
           }
           .accessibilityLabel(
-            playing == nil ? (isWord ? "Play word" : "Play sentence") : "Stop playback")
-          VStack(alignment: .leading) {
+            playing == nil
+              ? (take != nil ? "Play new recording" : isWord ? "Play word" : "Play sentence")
+              : "Stop playback")
+          VStack(alignment: .leading, spacing: 4) {
             Text(isWord ? "Word" : "Sentence").font(.headline)
-            if let player = playing {
-              TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                ProgressView(value: player.currentTime, total: max(player.duration, 0.01))
-                  .accessibilityLabel("Playback")
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: playing == nil)) { _ in
+              HStack(spacing: 10) {
+                WaveformView(
+                  levels: levels,
+                  progress: playing.map { $0.currentTime / max($0.duration, 0.01) } ?? 0
+                )
+                .frame(height: 24)
+                Text(timestamp(playing?.currentTime ?? duration)).monospacedDigit()
+                  .font(.subheadline).foregroundStyle(.secondary)
               }
-            } else {
-              Text(timestamp(duration)).monospacedDigit()
-                .font(.subheadline).foregroundStyle(.secondary)
             }
           }
-          Spacer()
-          if editable {
+          if editable && take == nil {
             Menu {
               Button("Record Again", systemImage: "mic", action: record)
               Button("Remove Recording", systemImage: "trash", role: .destructive) {
@@ -172,6 +255,25 @@ struct SentenceControl: View {
             .accessibilityLabel(isWord ? "Word recording options" : "Sentence recording options")
           }
         }
+        if take != nil {
+          HStack(spacing: 10) {
+            Button("Retake", systemImage: "arrow.counterclockwise") {
+              audio.discard()
+              record()
+            }
+            .fixedSize()
+            Button(role: .destructive, action: audio.discard) {
+              Label("Discard Recording", systemImage: "trash")
+            }
+            .labelStyle(.iconOnly)
+            Spacer(minLength: 0)
+            Button("Use Recording", action: use).buttonStyle(.borderedProminent)
+              .fixedSize()
+          }
+          .buttonStyle(.bordered)
+          .font(.subheadline.weight(.semibold))
+          .padding(.bottom, 4)
+        }
       } else if editable {
         Button(action: record) {
           HStack(spacing: 12) {
@@ -180,10 +282,8 @@ struct SentenceControl: View {
             VStack(alignment: .leading, spacing: 3) {
               Text(isWord ? "Record Word" : "Record Sentence").font(.headline).foregroundStyle(
                 .primary)
-              Text(isWord ? "Record your own pronunciation" : "Stop to choose a word").font(
-                .subheadline
-              ).foregroundStyle(
-                .secondary)
+              Text(isWord ? "Record your own pronunciation" : "Listen back, then choose a word")
+                .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
           }
@@ -194,8 +294,13 @@ struct SentenceControl: View {
       }
     }
     .buttonStyle(.borderless)
-    .disabled(audio.busy && recorder == nil)
-    .onChange(of: data, initial: true) { duration = data.map(SentenceAudio.duration) ?? 0 }
+    .disabled(audio.busy && recorder == nil && take == nil)
+    .onChange(of: clip, initial: true) { duration = clip.map(SentenceAudio.duration) ?? 0 }
+    .task(id: clip) {
+      levels = []
+      guard let clip else { return }
+      levels = await Waveform.levels(clip)
+    }
     .task(id: recorder != nil) {
       guard let recorder else { return }
       while recorder.isRecording {
@@ -234,17 +339,27 @@ struct SentenceControl: View {
 
   private func finish(userStopped: Bool = false) {
     do {
-      data = try audio.finish()
-      // An interruption or moving to the background still saves the clip,
-      // but should never present a sheet or prompt for speech access.
-      if userStopped && phase == .active { didRecord?() }
+      try audio.finish(cue: userStopped)
+      // An interruption or moving to the background keeps the clip without
+      // review, and never presents a sheet or prompts for speech access.
+      if !userStopped || phase != .active { data = audio.keep() }
     } catch {
       self.error = error.localizedDescription
     }
   }
 
+  private func use() {
+    guard let clip = audio.keep() else { return }
+    data = clip
+    if phase == .active { didRecord?() }
+  }
+
   private func stop() {
     if playing != nil { audio.stopPlaying() }
-    if recorder != nil { finish() }
+    if recorder != nil {
+      finish()
+    } else if take != nil {
+      data = audio.keep()
+    }
   }
 }
