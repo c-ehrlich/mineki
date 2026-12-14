@@ -9,12 +9,40 @@ struct LibraryView: View {
   @State private var managing = false
   @State private var removing: LocalCard?
   @State private var error: String?
+  @State private var sending = false
+  var sources = AudioSources()
+  let session: AnkiSession
   let canResume: Bool
   let resume: (LocalCard) -> Void
+
+  private var phoneOnly: [LocalCard] { cards.filter { session.delivery(of: $0) == .phoneOnly } }
+  private var sendable: [LocalCard] {
+    phoneOnly.filter { card in
+      StudyLanguage(rawValue: card.language).map { session.active($0) != nil } == true
+    }
+  }
 
   var body: some View {
     NavigationStack {
       List {
+        if session.endpoint != nil, !phoneOnly.isEmpty {
+          Section {
+            if !sendable.isEmpty {
+              Button(
+                sendable.count == 1
+                  ? "Send 1 Card to Anki" : "Send \(sendable.count) Cards to Anki",
+                systemImage: "tray.and.arrow.up", action: sendAll
+              )
+              .disabled(sending)
+            }
+          } footer: {
+            Text(
+              sendable.count == phoneOnly.count
+                ? "Saved while Anki was off for their language. They use the language's current fields."
+                : "Some cards were saved while Anki was off for their language. Turn on Anki for that language in Settings to send them."
+            )
+          }
+        }
         section("Drafts", cards.filter(\.isDraft))
         section("Saved Cards", cards.filter { !$0.isDraft })
       }
@@ -59,7 +87,7 @@ struct LibraryView: View {
         )
       }
       .alert(
-        "Couldn't Delete",
+        "Library",
         isPresented: Binding(
           get: { error != nil }, set: { if !$0 { error = nil } })
       ) {
@@ -69,12 +97,24 @@ struct LibraryView: View {
     }
   }
 
+  private func sendAll() {
+    sending = true
+    defer { sending = false }
+    do {
+      for card in sendable {
+        guard let language = StudyLanguage(rawValue: card.language) else { continue }
+        try session.send(card, sources: sources.ids(for: language), in: context)
+      }
+    } catch { self.error = AnkiSession.message(error) }
+    session.requestSync(in: context)
+  }
+
   @ViewBuilder private func section(_ title: String, _ items: [LocalCard]) -> some View {
     if !items.isEmpty {
       Section(title) {
         ForEach(items) { card in
           NavigationLink {
-            CardDetail(card: card, canResume: canResume, resume: resume)
+            CardDetail(session: session, card: card, canResume: canResume, resume: resume)
           } label: {
             HStack(spacing: 12) {
               if let bytes = card.photo, let image = UIImage(data: bytes) {
@@ -87,6 +127,9 @@ struct LibraryView: View {
                   "\(card.language) · \(card.updatedAt.formatted(.relative(presentation: .named)))"
                 )
                 .font(.subheadline).foregroundStyle(.secondary)
+                if let delivery = session.delivery(of: card) {
+                  DeliveryLabel(delivery: delivery).font(.caption)
+                }
               }
               Spacer()
               if card.recording != nil {
@@ -104,7 +147,26 @@ struct LibraryView: View {
   }
 }
 
+private struct DeliveryLabel: View {
+  let delivery: AnkiSession.Delivery
+
+  var body: some View {
+    switch delivery {
+    case .phoneOnly:
+      Label("On iPhone only", systemImage: "iphone").foregroundStyle(.secondary)
+    case .waiting:
+      Label("Waiting to sync", systemImage: "clock").foregroundStyle(.secondary)
+    case .needsAttention:
+      Label("Needs attention in Outbox", systemImage: "exclamationmark.triangle")
+        .foregroundStyle(.orange)
+    case .inAnki:
+      Label("In Anki", systemImage: "checkmark.circle").foregroundStyle(.green)
+    }
+  }
+}
+
 private struct CardDetail: View {
+  let session: AnkiSession
   let card: LocalCard
   let canResume: Bool
   let resume: (LocalCard) -> Void
@@ -155,6 +217,33 @@ private struct CardDetail: View {
         LabeledContent(
           "Saved", value: card.updatedAt.formatted(date: .abbreviated, time: .shortened))
       }
+      if let delivery = session.delivery(of: card) {
+        let language = StudyLanguage(rawValue: card.language)
+        let preset = language.flatMap { session.active($0) }
+        Section {
+          LabeledContent("Anki") { DeliveryLabel(delivery: delivery) }
+          if delivery == .phoneOnly, session.endpoint != nil {
+            Button("Send to Anki", systemImage: "tray.and.arrow.up") {
+              do {
+                try session.send(
+                  card, sources: language.map { sources.ids(for: $0) } ?? [], in: context)
+                session.requestSync(in: context)
+              } catch { self.error = AnkiSession.message(error) }
+            }
+            .disabled(preset == nil)
+          }
+        } footer: {
+          if delivery == .phoneOnly {
+            if session.endpoint == nil {
+              Text("Set up sync in Settings to send this card to Anki.")
+            } else if let preset {
+              Text("Sends to the \(preset.deck) deck with the current \(card.language) fields.")
+            } else {
+              Text("Turn on Anki for \(card.language) in Settings to send this card.")
+            }
+          }
+        }
+      }
       if card.isDraft {
         Section {
           Button("Resume Draft") { resume(card) }.disabled(!canResume)
@@ -165,7 +254,7 @@ private struct CardDetail: View {
     }
     .navigationTitle(card.displayTitle)
     .alert(
-      "Audio",
+      "Couldn't Finish",
       isPresented: Binding(
         get: { error != nil }, set: { if !$0 { error = nil } })
     ) {

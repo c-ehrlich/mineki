@@ -29,7 +29,7 @@ private struct DesktopPronunciation: WordAudioResolver {
 }
 
 enum SetupError: LocalizedError, Equatable {
-  case address, disconnected, pending, destinationChanged
+  case address, disconnected, pending, destinationChanged, languageOff
 
   var errorDescription: String? {
     switch self {
@@ -37,6 +37,7 @@ enum SetupError: LocalizedError, Equatable {
     case .disconnected: "Connect to Anki and refresh the list of decks first."
     case .pending: "Finish syncing or remove queued notes before disconnecting."
     case .destinationChanged: "This card was saved for a different Anki server."
+    case .languageOff: "Turn on Anki for this language in Settings first."
     }
   }
 }
@@ -53,7 +54,6 @@ final class AnkiSession {
   private(set) var settings = MiningSettings()
   private(set) var catalog: AnkiCatalog?
   private(set) var queue: [OutboxItem] = []
-  private(set) var history: [OutboxItem] = []
   private(set) var ready = false
   private(set) var connecting = false
   private(set) var syncing = false
@@ -153,7 +153,6 @@ final class AnkiSession {
     endpoint = nil
     catalog = nil
     queue = []
-    history = []
     issue = nil
   }
 
@@ -241,6 +240,41 @@ final class AnkiSession {
       sentence: draft.sentence, recording: recording, photo: photo, pronunciation: pronunciation)
   }
 
+  enum Delivery: Equatable {
+    case phoneOnly, waiting, needsAttention, inAnki
+  }
+
+  /// Nil for drafts. Without a connection, a delivered card counts as in Anki.
+  func delivery(of card: LocalCard) -> Delivery? {
+    guard !card.isDraft else { return nil }
+    if card.pendingExport != nil { return .waiting }
+    guard let id = card.ankiID else { return .phoneOnly }
+    switch queue.first(where: { $0.note.id == id })?.state {
+    case nil, .confirmed: return .inAnki
+    case .pending, .inFlight, .sent: return .waiting
+    case .missingAudio, .conflict, .needsVerification, .failed: return .needsAttention
+    }
+  }
+
+  /// Queue a card saved while its language kept cards on this iPhone, using
+  /// the language's current Anki fields and the day it was saved.
+  func send(_ card: LocalCard, sources: [String], in context: ModelContext) throws {
+    guard delivery(of: card) == .phoneOnly else { return }
+    var draft = card.content
+    if card.wordAudioFormat == "m4a" { draft.pronunciation = card.wordAudio }
+    let sources =
+      draft.wantsWordAudio && draft.pronunciation == nil ? card.wordAudioSources ?? sources : []
+    guard let export = try export(draft, sources: sources, capturedAt: card.updatedAt) else {
+      throw SetupError.languageOff
+    }
+    card.pendingExport = export
+    if !sources.isEmpty { card.wordAudioSources = sources }
+    do { try context.save() } catch {
+      context.rollback()
+      throw error
+    }
+  }
+
   private static var pending: FetchDescriptor<LocalCard> {
     FetchDescriptor(
       predicate: #Predicate { !$0.isDraft && $0.pendingExport != nil },
@@ -314,14 +348,37 @@ final class AnkiSession {
       issue = nil
     } catch { issue = Self.message(error) }
     await reload()
-    do { try await copyPronunciations(in: context) } catch { issue = Self.message(error) }
+    do {
+      try await copyPronunciations(in: context)
+      // Anki has these notes and their audio is in the library, so the outbox
+      // can let them go. Unreferenced media is removed after a day.
+      try await store?.prune(confirmedBefore: .now, orphanedBefore: .now)
+    } catch { issue = Self.message(error) }
+    await reload()
+  }
+
+  /// Removing an unsent note puts its card back to "On iPhone only" so it can be sent again.
+  func discard(_ item: OutboxItem, in context: ModelContext) async throws {
+    guard let store else { throw SetupError.disconnected }
+    try await store.discard(id: item.note.id)
+    let id: UUID? = item.note.id
+    let cards = try context.fetch(
+      FetchDescriptor<LocalCard>(predicate: #Predicate { $0.ankiID == id }))
+    for card in cards {
+      card.ankiID = nil
+      card.ankiAudioField = nil
+    }
+    do { try context.save() } catch {
+      context.rollback()
+      throw error
+    }
+    await reload()
   }
 
   func reload() async {
     guard let store else { return }
     do {
       queue = try await store.outstanding()
-      history = try await store.history()
       catalog = try await store.cachedCatalog()
     } catch { issue = Self.message(error) }
   }

@@ -119,7 +119,9 @@ struct OfflineDeliveryTests {
     try #require(session.issue == nil)
     await session.sync(in: context)
     #expect(session.queue.isEmpty)
-    #expect(session.history.map(\.note.id) == [pending.id])
+    // Delivered notes leave the outbox once their audio is in the library.
+    #expect(try await session.store?.history().isEmpty == true)
+    #expect(session.delivery(of: card) == .inAnki)
     if manual {
       let pronunciation = try #require(card.wordAudio)
       #expect(SentenceAudio.duration(pronunciation) > 0)
@@ -143,9 +145,13 @@ struct OfflineDeliveryTests {
     let note = try #require(state.notes.values.first)
     #expect(note.tags.contains(pending.deliveryTag))
     #expect(note.deckName == "Japanese" && note.modelName == "JP Mining")
-    let files = try #require(session.history.first?.note.draft.localMedia)
-    try #require(files.count == 3)
-    let names = files.map(\.filename)
+    // The outbox no longer keeps delivered notes, so read the filenames from Anki.
+    let sounds = (note.fields["Voice"] ?? "").matches(of: /\[sound:([^\]]+)\]/).map {
+      String($0.1)
+    }
+    let image = try #require(note.fields["Meaning"]?.firstMatch(of: /src="([^"]+)"/)?.1)
+    let names = sounds + [String(image)]
+    try #require(names.count == 3)
     #expect(
       note.fields == [
         "Expression": "食べる", "Reading": "たべる",

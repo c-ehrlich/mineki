@@ -24,17 +24,12 @@ struct AnkiOutboxView: View {
           }
         }
       }
-      if !session.history.isEmpty {
-        Section("Recently sent") {
-          ForEach(session.history, id: \.note.id) { row($0) }
-        }
-      }
     }
     .overlay {
-      if session.queue.isEmpty && session.history.isEmpty && session.issue == nil {
+      if session.queue.isEmpty && session.issue == nil {
         ContentUnavailableView(
-          "No Anki Notes", systemImage: "tray",
-          description: Text("Cards added with a mining preset will appear here."))
+          "Everything Is in Anki", systemImage: "checkmark.circle",
+          description: Text("Cards waiting to be sent appear here. They leave once Anki has them."))
       }
     }
     .navigationTitle("Outbox")
@@ -53,14 +48,13 @@ struct AnkiOutboxView: View {
       Button("Remove", role: .destructive) {
         Task {
           do {
-            try await session.store?.discard(id: item.note.id)
-            await session.reload()
+            try await session.discard(item, in: context)
           } catch { self.error = AnkiSession.message(error) }
         }
       }
       Button("Cancel", role: .cancel) {}
     } message: { _ in
-      Text("The saved card stays in your library.")
+      Text("The saved card stays in your library, where you can send it again.")
     }
     .alert("Outbox", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
       Button("OK") { error = nil }
