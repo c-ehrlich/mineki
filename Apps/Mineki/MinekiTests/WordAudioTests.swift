@@ -8,6 +8,30 @@ import WordAudio
 
 @MainActor
 struct WordAudioTests {
+  @Test func audioUsesOnlyTheConnectedTailscaleHostUnlessOverridden() throws {
+    let host = "study-mac.example.ts.net"
+    for suffix in ["", ":8765", ":9000/anki"] {
+      let anki = try #require(URL(string: "https://\(host)\(suffix)"))
+      #expect(AnkiDiscovery.audioEndpoint(for: anki)?.absoluteString == "https://\(host):8443")
+      _ = try DesktopPronunciation.server(address: "  ", ankiEndpoint: anki)
+      #expect(throws: LocalAudioServer.Failure.invalidEndpoint) {
+        try DesktopPronunciation.server(address: "http://other.example", ankiEndpoint: anki)
+      }
+    }
+    for address in [
+      "http://127.0.0.1:8765", "https://\(host):8443", "https://\(host).example.org",
+      "https://other.example.org",
+    ] {
+      let anki = try #require(URL(string: address))
+      #expect(AnkiDiscovery.audioEndpoint(for: anki) == nil)
+      #expect(throws: LocalAudioServer.Failure.invalidEndpoint) {
+        try DesktopPronunciation.server(address: "", ankiEndpoint: anki)
+      }
+    }
+    _ = try DesktopPronunciation.server(
+      address: " https://audio.example.org:9443 ", ankiEndpoint: nil)
+  }
+
   @Test func onlyFinishedOptedInCardsRequestAudio() throws {
     let container = try ModelContainer(
       for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))

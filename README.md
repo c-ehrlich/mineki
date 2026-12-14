@@ -288,30 +288,44 @@ it before saving brings back the previous automatic audio preference.
    in desktop Anki. Follow the [add-on setup](https://github.com/yomidevs/local-audio-yomichan)
    to install and index your own MP3 or M4A clips. The add-on alone has no
    recordings. Leave Anki running during sync.
-2. The [server](https://github.com/yomidevs/local-audio-yomichan/blob/master/plugin/consts.py)
-   listens on the laptop’s loopback interface. Give your phone private access
-   via [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve).
-   For example, with an unused HTTPS port and the default add-on port, run
-   `tailscale serve --bg --https=8443 http://127.0.0.1:5050` on the laptop.
-   Limit access to your devices. The add-on has no authentication. Keep this
-   endpoint private and separate from AnkiConnect. For Simulator on the same
-   Mac, you can use `http://127.0.0.1:5050` directly.
-3. Open **Library → Word Audio** and enter the HTTPS origin printed by Serve,
-   including the port. Enter source IDs from your add-on configuration for
-   each language you want. For example, use `forvo` if that collection
-   contains your Thai recordings, or `jpod,nhk16` for Japanese. The add-on
-   has no language filter. Use distinct collections for different languages.
-   A blank list turns off requests for new cards in that language.
-4. **Add Card** saves the word and ordered source IDs offline. Turn off
-   **Get Word Audio at Sync** to skip one card. Drafts wait until finished.
-   Already saved cards keep their original choices. Open a saved card to
-   request audio, switch a pending request to the current sources or cancel it.
-5. Tap **Sync Word Audio** in the library’s Word Audio screen. Mineki sends
-   lookup terms and source IDs to the configured desktop. It takes the first
-   compatible recording in source order. Play it in card details, separately
-   from the sentence. Further syncs skip completed downloads and retry
-   unavailable words. The app lists missing and Opus-only results separately
-   from connection errors.
+2. On the laptop, run `curl http://127.0.0.1:5050/`. Expect a Local Audio
+   Server version. If the [add-on port](https://github.com/yomidevs/local-audio-yomichan/blob/master/plugin/consts.py)
+   differs, use your port instead of 5050 in both commands. Check
+   `tailscale serve status`. If HTTPS port 8443 is free, run
+   `tailscale serve --bg --https=8443 http://127.0.0.1:5050`. This gives the
+   phone a separate [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve)
+   route for audio alongside AnkiConnect. Limit access to your devices.
+   The add-on has no authentication.
+3. Open **Settings → Word Audio**. If you connected to Anki with a Tailscale
+   name, leave the address blank to use the same computer on port 8443.
+   Otherwise enter the audio HTTPS origin printed by Serve, including its
+   port. A custom address takes priority. Simulator on the same Mac can use
+   `http://127.0.0.1:5050`. Tap **Check Connection** to verify the add-on
+   version without sending a word. This checks connectivity only.
+4. Enter source IDs from your add-on configuration for each language.
+   For example, use `forvo` if that collection contains your Thai recordings,
+   or `jpod,nhk16` for Japanese. The first compatible recording wins. Use
+   distinct collections for different languages because the add-on has no
+   language filter. Leave a language blank to disable automatic requests.
+5. In **Settings**, open the language and map **Word Audio** to a field or
+   include `{{ word_audio }}` in a template. **Add Card** saves the word and
+   source IDs offline. Turn off **Get Word Audio at Sync** to skip a card.
+   During normal delivery Mineki downloads the clip, uploads it to Anki
+   and adds the note before asking desktop Anki to sync with AnkiWeb.
+   No separate audio sync is needed. If the server is down, the note stays
+   queued and other cards with no pending downloads can still go through.
+
+**Already saved cards.** For a note blocked by an earlier miss, tap **Retry**
+in **Settings → Sync → Outbox** after fixing the server. Queued notes keep
+their source IDs. To change them, remove the unsent note from the outbox,
+update the request in the Library and send the card again.
+
+**Sync Word Audio** in Settings or Library downloads missing clips to the
+phone, including previous misses. It leaves queued and delivered notes
+unchanged. A card sent from the Library later uses its saved MP3 or M4A.
+
+[Settings](docs/screenshots/word-audio/settings.png) ·
+[Connection check](docs/screenshots/word-audio/connected.png)
 
 ### Dictionaries
 

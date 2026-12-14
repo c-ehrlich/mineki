@@ -9,12 +9,14 @@ import MinekiCore
 /// Its "sources" are collection IDs, scoped by the language profile at capture.
 public struct LocalAudioServer: Sendable {
   public enum Failure: LocalizedError, Equatable {
-    case invalidEndpoint, invalidResponse, unsupportedFormat
+    case invalidEndpoint, invalidResponse, unsupportedFormat, unreachable
     case http(Int)
 
     public var errorDescription: String? {
       switch self {
-      case .invalidEndpoint: "Enter the HTTPS address of your desktop audio server."
+      case .invalidEndpoint: "Check the server address in Settings → Word Audio."
+      case .unreachable:
+        "Can’t reach Local Audio Server. Check that Anki is open and Tailscale Serve forwards the audio port to the add-on."
       case .invalidResponse:
         "Unexpected response from Local Audio Server. Check the address and audio files."
       case .unsupportedFormat: "No compatible recording. Use MP3 or M4A files on the desktop."
@@ -35,14 +37,25 @@ public struct LocalAudioServer: Sendable {
   }
 
   private let endpoint: URL
+  private let verifyBeforeLookup: Bool
 
-  public init(endpoint: URL) throws {
+  public init(endpoint: URL, verifyBeforeLookup: Bool = false) throws {
     guard let host = endpoint.host, !host.isEmpty,
       endpoint.scheme == "https" || (endpoint.scheme == "http" && host == "127.0.0.1"),
       endpoint.user == nil, endpoint.password == nil, endpoint.query == nil,
       endpoint.fragment == nil, endpoint.path.isEmpty || endpoint.path == "/"
     else { throw Failure.invalidEndpoint }
     self.endpoint = endpoint
+    self.verifyBeforeLookup = verifyBeforeLookup
+  }
+
+  /// The add-on serves its version at the root. No word or source IDs are sent.
+  public func checkConnection() async throws -> String {
+    let data = try await get(endpoint, mime: "text/plain")
+    guard let version = String(data: data, encoding: .utf8),
+      version.hasPrefix("Local Audio Server v")
+    else { throw Failure.invalidResponse }
+    return version.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   private struct Listing: Decodable {
@@ -53,6 +66,8 @@ public struct LocalAudioServer: Sendable {
 
   /// An empty listing is a definite miss. A broken server or file can be retried.
   public func fetch(_ request: WordAudioRequest) async throws -> Clip? {
+    // A guessed port might belong to another service. Check before disclosing a word.
+    if verifyBeforeLookup { _ = try await checkConnection() }
     switch request {
     case .automatic(let query):
       var items = [
@@ -79,7 +94,8 @@ public struct LocalAudioServer: Sendable {
       var unsupported = false
       for entry in listing.audioSources {
         guard let parts = URLComponents(string: entry.url), parts.scheme == "http",
-          parts.host == "127.0.0.1", parts.user == nil, parts.password == nil,
+          parts.host == "127.0.0.1" || parts.host == "localhost",
+          parts.user == nil, parts.password == nil,
           parts.query == nil, parts.fragment == nil
         else { throw Failure.invalidResponse }
         let path = parts.path.dropFirst()
@@ -142,7 +158,18 @@ public struct LocalAudioServer: Sendable {
   private func get(_ url: URL, mime: String) async throws -> Data {
     let request = URLRequest(
       url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
-    let (data, response) = try await Self.session.data(for: request)
+    let data: Data
+    let response: URLResponse
+    do {
+      (data, response) = try await Self.session.data(for: request)
+    } catch let error as URLError
+      where [
+        .cannotConnectToHost, .cannotFindHost, .timedOut, .dnsLookupFailed, .networkConnectionLost,
+        .notConnectedToInternet, .dataNotAllowed,
+      ].contains(error.code)
+    {
+      throw Failure.unreachable
+    }
     guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
     guard http.statusCode == 200 else { throw Failure.http(http.statusCode) }
     guard http.mimeType == mime, !data.isEmpty else { throw Failure.invalidResponse }

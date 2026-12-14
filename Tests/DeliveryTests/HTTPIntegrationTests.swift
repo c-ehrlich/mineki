@@ -390,6 +390,50 @@
     }
   }
 
+  @Test func inferredAudioServerMustIdentifyItselfBeforeReceivingWords() async throws {
+    try await withServer { server in
+      let desktop = try LocalAudioServer(endpoint: server.endpoint, verifyBeforeLookup: true)
+      let profile = LanguageProfile(language: .thai, dictionaryIDs: [], audioSourceIDs: ["forvo"])
+      let query = try #require(profile.pronunciationQuery(for: Word(expression: "แมว")))
+      try await server.configure(fault: "wrongService")
+      await #expect(throws: LocalAudioServer.Failure.invalidResponse) {
+        try await desktop.fetch(.automatic(query))
+      }
+      #expect(try await server.state().audioQueries.isEmpty)
+      try await server.configure()
+      #expect(try await desktop.fetch(.automatic(query))?.format == .mp3)
+    }
+  }
+
+  @Test func audioOutageKeepsRequestsPendingAndSyncsOtherCards() async throws {
+    struct OfflineAudio: WordAudioResolver {
+      func resolve(_ request: WordAudioRequest) async throws -> AudioFile? {
+        throw LocalAudioServer.Failure.unreachable
+      }
+    }
+    try await withServer { server in
+      let store = try SQLiteOutbox(directory: server.directory)
+      let worker = DeliveryWorker(
+        client: server.client(store), store: store, resolver: OfflineAudio())
+      let pending = AudioAttachment(
+        field: "Audio", audio: .pending(.selected(source: "forvo", key: "cat.mp3")))
+      let first = thai("แมว", [pending])
+      let second = thai("กิน", [pending])
+      try await store.enqueue(first)
+      try await store.enqueue(second)
+      try await store.enqueue(thai("น้ำ"))
+      await #expect(throws: LocalAudioServer.Failure.unreachable) { try await worker.flush() }
+      #expect(
+        try await store.outstanding() == [
+          OutboxItem(note: first, state: .pending), OutboxItem(note: second, state: .pending),
+        ])
+      let snapshot = try await server.state()
+      #expect(snapshot.notes.count == 1)
+      #expect(snapshot.notes.values.first?.fields["Word"] == "น้ำ")
+      #expect(snapshot.actions.last == "sync")
+    }
+  }
+
   @Test func wordAudioWaitsForFlushAndSurvivesUploadFailure() async throws {
     try await withServer { server in
       let store = try SQLiteOutbox(directory: server.directory)
@@ -401,6 +445,7 @@
       let query = try #require(profile.pronunciationQuery(for: Word(expression: "แมว")))
       let note = thai("แมว", [AudioAttachment(field: "Audio", audio: .pending(.automatic(query)))])
       try await store.enqueue(note)
+      #expect(try await desktop.checkConnection() == "Local Audio Server v1.0 (mock)")
       #expect(try await server.state().audioQueries.isEmpty)
 
       try await server.configure(fault: "lookup")
@@ -423,6 +468,22 @@
       #expect(snapshot.audioQueries.first == ["term": ["แมว"], "sources": ["forvo"]])
       #expect(snapshot.notes.values.first?.fields["Audio"] == "[sound:\(file.filename)]")
       #expect(snapshot.media.count == 1)
+    }
+  }
+
+  @Test func localhostClipsUseTheConfiguredServerAndRejectOtherHosts() async throws {
+    try await withServer { server in
+      let desktop = try LocalAudioServer(endpoint: server.endpoint, verifyBeforeLookup: true)
+      let profile = LanguageProfile(language: .thai, dictionaryIDs: [], audioSourceIDs: ["forvo"])
+      let query = try #require(profile.pronunciationQuery(for: Word(expression: "แมว")))
+      try await server.configure(fault: "localhost")
+      let clip = try #require(try await desktop.fetch(.automatic(query)))
+      #expect(clip.format == .mp3)
+      #expect(clip.data == Data("abc".utf8))
+      try await server.configure(fault: "remote")
+      await #expect(throws: LocalAudioServer.Failure.invalidResponse) {
+        try await desktop.fetch(.automatic(query))
+      }
     }
   }
 

@@ -5,7 +5,7 @@ import Outbox
 import WordAudio
 
 /// The app owns one worker. The extension only enqueues.
-/// A network failure ends this pass and leaves durable progress for the next one.
+/// Anki failures end the pass. An audio outage can still allow other cards through.
 public actor DeliveryWorker {
   private let client: any AnkiClient & CatalogProvider
   private let store: any OutboxStore & CatalogCache
@@ -46,6 +46,7 @@ public actor DeliveryWorker {
     try await client.sync()
     let catalog = try await refreshCatalog()
     var sent: [(UUID, Int64)] = []
+    var audioFailure: LocalAudioServer.Failure?
     for item in try await store.outstanding() {
       try Task.checkCancellation()
       let note = item.note
@@ -70,6 +71,10 @@ public actor DeliveryWorker {
           continue
         }
       case .pending:
+        // Avoid waiting on the same unreachable desktop for every word.
+        if note.needsWordAudio, audioFailure == .unreachable || audioFailure == .invalidEndpoint {
+          continue
+        }
         guard try await store.claim(note) else { continue }
       }
 
@@ -99,6 +104,9 @@ public actor DeliveryWorker {
       } catch  where attemptedAdd {
         // Leave the claim in place until the delivery tag has been checked.
         throw error
+      } catch let failure as LocalAudioServer.Failure {
+        try await store.setState(.pending, for: note.id)
+        audioFailure = failure
       } catch let error as AnkiCatalog.MappingError {
         try await store.setState(.failed(error.localizedDescription), for: note.id)
       } catch AnkiError.invalidNote(let reason) {
@@ -111,10 +119,10 @@ public actor DeliveryWorker {
         throw error
       }
     }
-    guard !sent.isEmpty else { return }
-    try await client.sync()
+    if !sent.isEmpty { try await client.sync() }
     for (uuid, id) in sent {
       try await store.setState(.confirmed(ankiNoteID: id), for: uuid)
     }
+    if let audioFailure { throw audioFailure }
   }
 }

@@ -21,17 +21,72 @@ struct AudioSources: DynamicProperty {
 }
 
 struct WordAudioView: View {
-  let cards: [LocalCard]
+  let session: AnkiSession
+  @Query(sort: \LocalCard.updatedAt, order: .reverse) private var cards: [LocalCard]
   @Environment(\.modelContext) private var context
   @AppStorage("audio.endpoint") private var address = ""
   var sources = AudioSources()
   @State private var syncing = false
   @State private var error: String?
+  @State private var checking = false
+  @State private var version: String?
+  @State private var checkError: String?
+
+  private var automatic: URL? { AnkiDiscovery.audioEndpoint(for: session.endpoint) }
+  private var hasServer: Bool {
+    automatic != nil || !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+
+  private func server() throws -> LocalAudioServer {
+    try DesktopPronunciation.server(address: address, ankiEndpoint: session.endpoint)
+  }
 
   private var outstanding: [LocalCard] { cards.filter { $0.audioRequest != nil } }
 
   var body: some View {
     Form {
+      Section {
+        TextField(
+          automatic?.absoluteString ?? "https://desktop.example.ts.net:8443", text: $address
+        )
+        .accessibilityLabel("Audio server address").keyboardType(.URL)
+        .onChange(of: address) {
+          version = nil
+          checkError = nil
+        }
+        Button(checking ? "Checking…" : "Check Connection") { checking = true }
+          .disabled(!hasServer)
+        if let version {
+          Label(version, systemImage: "checkmark.circle").foregroundStyle(.green)
+        }
+      } header: {
+        Text("Desktop Audio Server")
+      } footer: {
+        if let checkError {
+          Label(checkError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        } else if let automatic {
+          Text(
+            "Leave blank to use \(SettingsView.computerName(automatic)) on port 8443. Forward this port to Local Audio Server with Tailscale Serve."
+          )
+        } else {
+          Text(
+            "Enter the private HTTPS address for Local Audio Server in Anki. Keep Anki open during sync."
+          )
+        }
+      }
+      .disabled(syncing || checking)
+      Section {
+        sourceField("Thai", sources.$thai)
+        sourceField("Japanese", sources.$japanese)
+        sourceField("English", sources.$english)
+      } header: {
+        Text("Sources for New Cards")
+      } footer: {
+        Text(
+          "Enter installed source IDs in order, like forvo or jpod,nhk16. Leave blank to skip a language. Map Word Audio to an Anki field to fetch clips automatically during Anki sync."
+        )
+      }
+      .disabled(syncing)
       Section {
         LabeledContent("Waiting", value: "\(outstanding.filter { $0.wordAudioIssue == nil }.count)")
         LabeledContent("Downloaded", value: "\(cards.filter { $0.wordAudioFormat != nil }.count)")
@@ -47,10 +102,10 @@ struct WordAudioView: View {
             Label("Sync Word Audio", systemImage: "arrow.triangle.2.circlepath")
           }
         }
-        .disabled(syncing || outstanding.isEmpty || address.isEmpty)
+        .disabled(checking || syncing || outstanding.isEmpty || !hasServer)
       } footer: {
         Text(
-          "Looks up saved words on your desktop, including previous misses. Photos and sentence recordings stay on this iPhone."
+          "Downloads missing clips to this iPhone, including previous misses. This leaves queued and delivered Anki notes unchanged."
         )
       }
       let issues = outstanding.filter { $0.wordAudioIssue != nil }
@@ -61,41 +116,26 @@ struct WordAudioView: View {
           }
         }
       }
-      Section {
-        TextField("https://desktop.example.ts.net:8443", text: $address)
-          .accessibilityLabel("Audio server address").keyboardType(.URL)
-      } header: {
-        Text("Desktop Audio Server")
-      } footer: {
-        Text(
-          "Use the private HTTPS address for Local Audio Server in Anki. Keep Anki open during sync."
-        )
-      }
-      .disabled(syncing)
-      Section {
-        sourceField("Thai", sources.$thai)
-        sourceField("Japanese", sources.$japanese)
-        sourceField("English", sources.$english)
-      } header: {
-        Text("Sources for New Cards")
-      } footer: {
-        Text(
-          "Enter the add-on’s source IDs in priority order, separated by commas. For example, use forvo for a Thai collection or jpod,nhk16 for Japanese. Leave blank to skip a language."
-        )
-      }
-      .disabled(syncing)
     }
     .textInputAutocapitalization(.never).autocorrectionDisabled()
     .navigationTitle("Word Audio")
     .navigationBarTitleDisplayMode(.inline)
+    .task(id: checking) {
+      guard checking else { return }
+      defer { checking = false }
+      checkError = nil
+      version = nil
+      do {
+        version = try await server().checkConnection()
+      } catch {
+        if !Task.isCancelled { checkError = error.localizedDescription }
+      }
+    }
     .task(id: syncing) {
       guard syncing else { return }
       defer { syncing = false }
       do {
-        guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-          throw LocalAudioServer.Failure.invalidEndpoint
-        }
-        let server = try LocalAudioServer(endpoint: url)
+        let server = try server()
         try await Self.sync(outstanding, in: context) { try await server.fetch($0) }
       } catch {
         if !Task.isCancelled { self.error = error.localizedDescription }

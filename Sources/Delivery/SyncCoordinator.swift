@@ -1,5 +1,6 @@
 import AnkiConnect
 import Foundation
+import WordAudio
 
 #if canImport(Network)
   import Network
@@ -83,6 +84,7 @@ public actor SyncCoordinator {
   }
 
   private static func isTransient(_ error: Error) -> Bool {
+    if case LocalAudioServer.Failure.unreachable = error { return true }
     if case AnkiError.http(let status) = error {
       return status == 408 || status == 429 || (500...599).contains(status)
     }
