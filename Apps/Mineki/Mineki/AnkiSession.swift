@@ -58,9 +58,25 @@ final class AnkiSession {
   private(set) var connecting = false
   private(set) var syncing = false
   var issue: String?
+  /// When the last sync pass finished, and when the next automatic retry starts.
+  private(set) var lastAttempt: Date?
+  private(set) var nextRetry: Date?
+  /// Each failed pass waits longer before the next one, up to the last delay.
+  private let retryDelays: [Duration]
+  private let deliveryRetryDelays: [Duration]?
+  private var retryAttempt = 0
+  private var retryTask: Task<Void, Never>?
 
-  init(root: URL = URL.applicationSupportDirectory.appending(path: "Anki")) {
+  init(
+    root: URL = URL.applicationSupportDirectory.appending(path: "Anki"),
+    retryDelays: [Duration] = [
+      .seconds(60), .seconds(120), .seconds(240), .seconds(480), .seconds(900),
+    ],
+    deliveryRetryDelays: [Duration]? = nil
+  ) {
     self.root = root
+    self.retryDelays = retryDelays
+    self.deliveryRetryDelays = deliveryRetryDelays
     #if targetEnvironment(simulator)
       credentials = KeychainConnectionStore(profile: .development)
     #else
@@ -135,7 +151,9 @@ final class AnkiSession {
     self.store = store
     self.worker = worker
     self.issue = nil
-    let coordinator = SyncCoordinator(worker: worker)
+    let coordinator =
+      deliveryRetryDelays.map { SyncCoordinator(worker: worker, retryDelays: $0) }
+      ?? SyncCoordinator(worker: worker)
     self.coordinator = coordinator
     await reload()
   }
@@ -145,6 +163,8 @@ final class AnkiSession {
       try context.fetchCount(Self.pending) == 0
     else { throw SetupError.pending }
     try await credentials.clear()
+    cancelRetry()
+    retryAttempt = 0
     await coordinator?.stop()
     coordinator = nil
     worker = nil
@@ -339,8 +359,13 @@ final class AnkiSession {
 
   func sync(in context: ModelContext) async {
     guard let coordinator else { return }
+    cancelRetry()
     syncing = true
-    defer { syncing = false }
+    defer {
+      syncing = false
+      lastAttempt = .now
+      scheduleRetry(in: context)
+    }
     do {
       try await transfer(in: context)
       await reload()
@@ -355,6 +380,40 @@ final class AnkiSession {
       try await store?.prune(confirmedBefore: .now, orphanedBefore: .now)
     } catch { issue = Self.message(error) }
     await reload()
+  }
+
+  /// Notes that a later pass could still deliver. Blocked notes wait for the user.
+  var hasUndelivered: Bool {
+    queue.contains {
+      switch $0.state {
+      case .pending, .inFlight, .sent, .needsVerification: true
+      case .confirmed, .missingAudio, .conflict, .failed: false
+      }
+    }
+  }
+
+  private func cancelRetry() {
+    retryTask?.cancel()
+    retryTask = nil
+    nextRetry = nil
+  }
+
+  /// Keep trying while notes are waiting, with longer pauses after each failure.
+  private func scheduleRetry(in context: ModelContext) {
+    guard issue != nil, hasUndelivered, coordinator != nil, !retryDelays.isEmpty else {
+      if issue == nil { retryAttempt = 0 }
+      return
+    }
+    let delay = retryDelays[min(retryAttempt, retryDelays.count - 1)]
+    retryAttempt += 1
+    nextRetry = .now.addingTimeInterval(
+      Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18)
+    retryTask = Task { [weak self] in
+      do { try await Task.sleep(for: delay) } catch { return }
+      guard let self else { return }
+      self.retryTask = nil
+      await self.sync(in: context)
+    }
   }
 
   /// Removing an unsent note puts its card back to "On iPhone only" so it can be sent again.
@@ -395,6 +454,12 @@ final class AnkiSession {
     case AnkiError.invalidResponse: "The server did not return a valid AnkiConnect response."
     case AnkiConnection.Failure.invalidEndpoint: SetupError.address.localizedDescription
     case AnkiConnection.Failure.keychain(let code): "Couldn’t access the Keychain (\(code))."
+    case let network as URLError
+    where [
+      .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+      .dnsLookupFailed, .notConnectedToInternet,
+    ].contains(network.code):
+      "Couldn’t reach Anki. Check that Tailscale is connected on this iPhone and Anki is open on your computer. (\(network.localizedDescription))"
     default: error.localizedDescription
     }
   }
