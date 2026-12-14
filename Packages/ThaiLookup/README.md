@@ -54,16 +54,63 @@ For เด็ก ๆ the repetition fallback highlights the full expression and 
 
 Use `matches` for suggestions. Use `supportedMatch` when preferring an explicit
 no-decision result to a weak guess. A tap requires path and Apple agreement on
-a direct entry longer than one UTF-16 unit with no competing multi-unit exact
-span. A full explicit selection can qualify without OS hints. Always let the
-learner keep the original text and change the selection.
+a direct entry longer than one UTF-16 unit. A multi-unit exact component
+or a plausible crossing match blocks confidence. A Thai fragment without
+lexical neighbors also blocks it. A full explicit selection can qualify without
+OS hints. Always let the learner keep the original text and change the selection.
+
+## Optional corpus evidence
+
+The default index needs only imported dictionary keys. With consistently segmented
+examples, supply an additional spelling-to-evidence mapping when constructing the index.
+
+```swift
+import Foundation
+import ThaiLookup
+
+let evidence = try JSONDecoder().decode([String: ThaiEvidence].self, from: data)
+let index = ThaiLookup(terms, evidence: evidence)
+```
+
+[Tools/evidence.py](Tools/evidence.py) counts how often each key is a whole token,
+several adjacent tokens or an embedded fragment. It also estimates the effect
+of the preceding and following Unicode scalars when enough examples exist.
+[CorpusPrior.swift](Sources/ThaiLookup/CorpusPrior.swift) converts these counts
+into bounded ranking adjustments. The original spellings and every matching
+span remain available. Explicit full matches retain priority. For tap results,
+an entry with its own definition shows other spans before its variant links.
+A redirect-only key still shows its targets immediately.
+
+Choose a corpus with the word boundaries you want to teach. For instance,
+one corpus might prefer a compound while another splits it. The same evidence
+can hurt on a different genre. No corpus, trained scores or dictionaries ship
+with the library. Generate the JSON outside the checkout and respect the data
+license if distributing it. See [corpus comparisons](CorpusBenchmark.md).
+
+For additional context, load the binary trained on those same sentences.
+This step is optional. A model trained on another annotation convention can
+change the preferred boundaries.
+
+```swift
+let model = try ThaiBoundaryModel(data: modelData)
+let contextual = ThaiLookup(terms, evidence: evidence, model: model)
+```
+
+[ThaiBoundaryModel.swift](Sources/ThaiLookup/ThaiBoundaryModel.swift) scores
+possible word boundaries from nearby Unicode scalars once per sentence.
+It adjusts the order of spans already enumerated by the dictionary.
+A tap on ก in ตากลม can thus favor ตาก in เขานั่งตากลมอยู่ and กลม in
+เธอมีตากลมโต, while preserving both choices. Explicit selections still win.
+Training runs in the command-line target. Inference uses Swift and Foundation
+offline. Both the JSON and binary are derived from the supplied data.
 
 ## Tests and benchmark
 
 Run from this directory. The default tests use original examples and synthetic
 dictionaries. They check every offset of 42 targets in context, 12 standalone
 compounds, a brute-force overlap oracle on 254 strings, variant graphs,
-Unicode boundaries, unknown words and conflicting hints.
+Unicode boundaries, unknown words and conflicting hints. The Python suite builds
+the Swift benchmark for a synthetic training, reload and lookup round trip.
 
 ```sh
 swift test --enable-code-coverage
@@ -71,8 +118,8 @@ swift test -c release
 python3 -B -m unittest discover -s Tools
 ```
 
-[Benchmark results and methodology](Benchmark.md) include the comparisons, limitations
-and input licenses. The benchmark reads local files only. To reproduce it,
+[Baseline methodology](Benchmark.md) and [updated results](CorpusBenchmark.md)
+include comparisons, limitations and input licenses. The benchmark reads local files only. To reproduce it,
 place the following pinned files in a temporary directory outside the checkout.
 Use the filenames shown here.
 

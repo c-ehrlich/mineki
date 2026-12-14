@@ -9,6 +9,8 @@ struct Endings {
 
   static let japanese = Endings()
   private(set) var suffixes = SuffixIndex<Ending>()
+  // A subsequent pass can only match an auxiliary with a known outer class.
+  private(set) var auxiliaries = SuffixIndex<Ending>()
   private(set) var irrealis: [Unicode.Scalar: [(String, String)]] = [:]
   private(set) var plainForms = [("い", "adj-i")]
 
@@ -69,6 +71,8 @@ struct Endings {
   }
 
   private mutating func adjectives() {
+    // Literary attributive -ki can correspond to a modern -i headword.
+    register("adj-i", "い", ["き"])
     register("adj-ku", "し", ["き", "く", "けれ", "からず", "かり", "かる"])
     register("adj-shiku", "し", ["しき", "しく", "しけれ", "しからず", "しかり", "しかる"])
     // Polite u-onbin changes -aku to -ō and -shiku to -shū.
@@ -176,6 +180,7 @@ struct Endings {
     add(["ください", "下さい", "も", "くんない", "んの", "んだ", "んだよ", "んじゃない"].map { te + $0 })
     add([te + "く"], outer: "v5k-s")
     add([te + "っちゃう"], outer: "v5u")
+    add([base + (voiced ? "じゃ" : "ちゃ")])
     add(Self.obligation.map { base + (voiced ? "じゃ" : "ちゃ") + $0 })
     add([te + "ほしい", te + "欲しい"], outer: "adj-i")
     add([te + "いく", te + "行く"], outer: "v5k-s")
@@ -203,6 +208,7 @@ struct Endings {
         dictionary: dictionary, tag: tag,
         allowsEmptyRoot: standalone, outerTag: outer)
       suffixes.insert(surface, ending)
+      if outer != nil { auxiliaries.insert(surface, ending) }
     }
   }
 }

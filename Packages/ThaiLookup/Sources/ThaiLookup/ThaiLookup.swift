@@ -37,8 +37,21 @@ public struct ThaiLookup: Sendable {
   private var byKey: [String: Int] = [:]
   private var terms: [ThaiTerm] = []
   private var weights: [Int] = []
+  private var contextWeights: [Int: [String: Int8]] = [:]
+  private var hintBonus = 10
+  private var model: ThaiBoundaryModel?
+  private var compoundAdjustments: [Int: Int] = [:]
 
   public init(_ entries: [ThaiTerm]) {
+    self.init(entries, evidence: [:])
+  }
+
+  /// Optional counts from a segmented corpus. Use the same spelling inventory
+  /// as the dictionary. Evidence can change order but cannot add or remove keys.
+  public init(
+    _ entries: [ThaiTerm], evidence: [String: ThaiEvidence], model: ThaiBoundaryModel? = nil
+  ) {
+    self.model = model
     for term in entries where !term.spelling.isEmpty {
       if let id = byKey[term.spelling] {
         let old = terms[id]
@@ -64,16 +77,38 @@ public struct ThaiLookup: Sendable {
     // A spelling found in many different compounds is more likely to stand
     // on its own. Derive this only from the enabled lexicon.
     var counts = [Int](repeating: 0, count: terms.count)
-    for term in terms {
+    var compounds = Set<Int>()
+    for (id, term) in terms.enumerated() {
       let key = term.spelling
       for cut in key.indices.dropFirst() {
         if let l = byKey[String(key[..<cut])], let r = byKey[String(key[cut...])] {
+          if model != nil { compounds.insert(id) }
           counts[l] += 1
           counts[r] += 1
         }
       }
     }
-    weights = zip(terms, counts).map { weight($0, productivity: $1) }
+    let total = terms.reduce(0.0) { $0 + Double(evidence[$1.spelling]?.whole ?? 0) }
+    let corpus = CorpusPrior(total: total)
+    hintBonus = corpus.hintBonus
+    // For an indexed compound, compare its whole and split observations
+    // directly as a tie-breaker in addition to the sentence path.
+    for id in compounds {
+      guard let counts = evidence[terms[id].spelling] else { continue }
+      let odds = (Double(counts.whole) + 1) / (Double(counts.split) + 1)
+      compoundAdjustments[id] = Int((2 * log(odds)).rounded())
+    }
+    for (id, term) in terms.enumerated() {
+      if let weights = evidence[term.spelling]?.contexts {
+        contextWeights[id] = weights.mapValues {
+          Int8((Double(max(-30, min(30, $0))) * corpus.strength).rounded())
+        }
+      }
+    }
+    weights = zip(terms, counts).map { term, productivity in
+      let prior = weight(term, productivity: productivity)
+      return corpus.adjust(prior, with: evidence[term.spelling])
+    }
   }
 
   /// Build once per sentence. Hints are optional original UTF-16 word ranges.
@@ -89,7 +124,16 @@ public struct ThaiLookup: Sendable {
         if nodes[node].terms.isEmpty { continue }
         let range = letters[i].start..<letters[j].end
         for id in nodes[node].terms {
-          let score = weights[id] + (boundaries.contains(range) ? 7 : 0)
+          var score = weights[id] + (boundaries.contains(range) ? hintBonus : 0)
+          if let context = contextWeights[id] {
+            // The source corpus counts Unicode scalars, including tone marks.
+            // Preserve the distinction between a word boundary and a space.
+            let left = text[..<letters[i].lower].unicodeScalars.last ?? " "
+            let right = text[letters[j].upper...].unicodeScalars.first ?? " "
+            let before = context["<" + String(left), default: 0]
+            let after = context[">" + String(right), default: 0]
+            score += Int((Double(Int(before) + Int(after)) / 2).rounded())
+          }
           graph[i].append(Edge(end: j + 1, id: id, score: score))
         }
       }
@@ -111,8 +155,21 @@ public struct ThaiLookup: Sendable {
       for e in graph[i] { right[i] = max(right[i], right[e.end] + e.score) }
     }
 
+    // A fragment in the middle of an unknown Thai run is less trustworthy.
+    // Require a plausible lexical neighbor on both sides, or a script boundary.
+    var before = [Bool](repeating: false, count: n + 1)
+    var after = before
+    for i in graph.indices {
+      for e in graph[i] where e.score > unknown && !terms[e.id].tags.isEmpty {
+        if left[i] + e.score == left[e.end] { before[e.end] = true }
+        if right[e.end] + e.score == right[i] { after[i] = true }
+      }
+    }
+
+    let scores = model?.score(text)
     var candidates: [Candidate] = []
     var supported = Set<Range<Int>>()
+    var competitive = Set<Range<Int>>()
     for i in graph.indices {
       for edge in graph[i] {
         let term = terms[edge.id]
@@ -120,17 +177,30 @@ public struct ThaiLookup: Sendable {
         let range = letters[i].start..<letters[end - 1].end
         let exact = text[letters[i].lower..<letters[end - 1].upper] == term.spelling
         let score = left[i] + edge.score + right[end]
-        if score == left[n] && boundaries.contains(range) && range.count > 1 {
+        if score > left[n] + unknown { competitive.insert(range) }
+        if score == left[n] && boundaries.contains(range) && range.count > 1,
+          i == 0 || before[i] || !letters[i - 1].isThaiLetter,
+          end == n || after[end] || !letters[end].isThaiLetter
+        {
           supported.insert(range)
         }
-        candidates.append(Candidate(range, term.spelling, exact ? .exact : .normalized, score))
+        // Rerank existing spans only. The original lattice still supplies the
+        // independent path agreement required by supportedMatch.
+        var rank = score
+        if let scores {
+          rank +=
+            scores.adjustment(range) + compoundAdjustments[edge.id, default: 0]
+        }
+        candidates.append(Candidate(range, term.spelling, exact ? .exact : .normalized, rank))
         if end < n && letters[end].letter == "ๆ" && letters[end - 1].letter != "ๆ" {
           candidates.append(
-            Candidate(range.lowerBound..<letters[end].end, term.spelling, .repetition, score))
+            Candidate(range.lowerBound..<letters[end].end, term.spelling, .repetition, rank))
         }
       }
     }
-    return ThaiAnalysis(text: text, candidates: candidates, index: self, supported: supported)
+    return ThaiAnalysis(
+      text: text, candidates: candidates, index: self, supported: supported,
+      competitive: competitive)
   }
 
   func hasDefinition(_ spelling: String) -> Bool {
@@ -165,6 +235,10 @@ private struct Unit {
   var letter: Character
   let lower: String.Index
   var upper: String.Index
+  var isThaiLetter: Bool {
+    guard let scalar = letter.unicodeScalars.first else { return false }
+    return (0x0e01...0x0e3a).contains(scalar.value) || (0x0e40...0x0e45).contains(scalar.value)
+  }
   let start: Int
   var end: Int
 }

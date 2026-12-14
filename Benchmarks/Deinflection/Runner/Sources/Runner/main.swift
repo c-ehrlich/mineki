@@ -6,13 +6,22 @@ if CommandLine.arguments.contains("--lookup") {
   struct Batch: Decodable {
     let terms: [String]
     let entries: [String: JapaneseEntry]
+    let headwords: [String: [JapaneseHeadword]]?
   }
   let payload = FileHandle.standardInput.readDataToEndOfFile()
   let batch = try JSONDecoder().decode(Batch.self, from: payload)
+  var entries = batch.entries
+  for (word, records) in batch.headwords ?? [:] {
+    let actual = JapaneseEntry(spelling: word, headwords: records)
+    // A missing headword may still have a reverse gloss.
+    let expected = entries[word]?.tags == ["gloss"] ? nil : entries[word]
+    precondition(actual == expected, "Headword conversion differs for \(word)")
+    if let actual { entries[word] = actual }
+  }
   var result: [String: [[String]]] = [:]
   for term in batch.terms {
     result[term] = [false, true].map { scan in
-      japanese.lookup(term, includingPrefixes: scan) { batch.entries[$0] }.map(\.entry.spelling)
+      japanese.lookup(term, includingPrefixes: scan) { entries[$0] }.map(\.entry.spelling)
     }
   }
   FileHandle.standardOutput.write(try JSONEncoder().encode(result))
@@ -30,14 +39,16 @@ if CommandLine.arguments.contains("--rank") {
 }
 
 let terms = Array(AnyIterator { readLine() })
-if CommandLine.arguments.contains("--time") {
+let cached = CommandLine.arguments.contains("--time-cached")
+if cached || CommandLine.arguments.contains("--time") {
+  let engine = cached ? JapaneseDeinflector(cacheCapacity: terms.count) : japanese
   var batches = Array(repeating: [String](), count: 9)
   for (i, term) in terms.enumerated() { batches[i % 9].append(term) }
   for batch in batches + Array(repeating: terms, count: 7) {
     var count = 0
     let start = DispatchTime.now().uptimeNanoseconds
     for term in batch {
-      count += japanese.candidates(for: term).count
+      count += engine.candidates(for: term).count
     }
     print(DispatchTime.now().uptimeNanoseconds - start, count, batch.count)
   }

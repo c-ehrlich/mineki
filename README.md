@@ -19,17 +19,104 @@ built-in sample set. Import real Yomitan dictionaries from
 **Library → Dictionaries** and the word field uses them offline. You can also
 enter a meaning for any word.
 
+For full English lookup choose **English → English Lookup → Import Yomitan ZIP**
+and select an English v3 dictionary from Files. The English-to-English
+[WTY download](https://yomidevs.github.io/wiktionary-to-yomitan/download/) supports
+inflected forms. Reimporting the same title replaces its local entries.
+Use the card’s sentence or paste a new one, choose **Look Up**, then tap a word or select a phrase.
+The headword picker offers alternatives. Mineki searches all imported English
+dictionaries together. **First dictionary** breaks ties between sources.
+Choose **Sample dictionary** to switch back to built-in examples.
+
+For a new lookup, every line of the top entry is checked. Compare entries by
+source, tap **Select all** to add another entry, or toggle individual lines.
+**Clear** affects just that entry. Tap **Use on Card** to apply your choices.
+You can also adjust the same checkboxes on New Card. Identical checked text
+appears once on the saved card. Use **Add Sentence Text** to save the sentence.
+
 - **Finish Later** saves a draft even if you only have a photo or recording.
   Open the tray, select a draft and tap **Resume Draft** to continue.
 - **Add Card** requires a word. It saves locally and clears the form for the
   next word. Use the tray to review cards or swipe to delete.
 - Use either save action before closing the app. The current form is in memory.
-  Saved cards and media live in a local SwiftData library separate from the
-  Anki outbox. The app can sync word audio. Sending cards to Anki from this
-  library is still to come.
+  Only new cards finished with an active mining preset also enter the Anki
+  outbox. Deleting a library copy leaves its Anki delivery unchanged.
 
 Run the app tests with Product → Test. Use a physical iPhone to check camera
 capture and microphone quality. In Simulator, use Photo Library to try a photo.
+
+### Connect to Anki
+
+1. Open Anki on your laptop with AnkiConnect enabled. Tap the sync arrows
+   in **New Card** and enter the private HTTPS URL for AnkiConnect plus
+   its API key if configured. The connection is saved in Keychain after
+   Mineki verifies the API and downloads the deck and note type catalog.
+   For Simulator testing, run `python3 Tools/mock_anki.py` on the Mac,
+   then tap **Use Local Mock Server** and **Connect to Anki**.
+2. Open a language under **Mining presets** and choose **New Preset**.
+   Name the preset, choose a deck and note type, then edit the field
+   templates. Tap **+** by a field to append a placeholder on a new line.
+   Photos and audio stay on the phone unless you include their placeholders.
+   Tap **Save & Use**. Switch back to **Save on iPhone only** at any time.
+3. Add a card. The selected definitions and typed meaning share a field
+   with line breaks. Mineki copies mapped photos and sentence recordings
+   into the outbox. Mapped pronunciation uses the ordered sources
+   selected when the card was saved. Changes to the library copy do not
+   change a queued note.
+4. Mineki tries to deliver when a card is queued, the app becomes active,
+   or connectivity returns. Open **Anki → Outbox** to check pending notes,
+   retry blocked notes, send without a missing pronunciation, or swipe to
+   remove an unsent note. **Sync Now** retries manually. Use **Refresh Decks
+   and Note Types** after changing the desktop collection.
+
+The local SwiftData save includes a snapshot of the mapped note and its
+delivery UUID. Mineki clears that snapshot after SQLite acknowledges the
+same UUID. A restart between these writes resumes the transfer. Each server
+URL gets a separate database and media directory. Finish or remove pending
+notes before disconnecting.
+
+### Anki field templates
+
+Each template fills one field of an existing Anki note type. Mineki leaves
+the desktop card design alone. For a **Basic** note with **Front** and **Back**
+fields, tap **Add Photo and Audio** on the default layout to get these values.
+
+**Front**
+
+```text
+{{ word }}
+{{ word_audio }}
+```
+
+**Back**
+
+```text
+{{ photo }}
+{{ definition }}
+{{ sentence_audio }}
+```
+
+For a dedicated image field, choose **Vocabulary** in the mock and put
+`{{ photo }}` in **Photo**. On your laptop, make sure the Anki card design
+displays that field. You can reuse a placeholder in several fields.
+
+| Placeholder | Content |
+| --- | --- |
+| `{{ word }}` | The word saved on the card |
+| `{{ definition }}` | Selected definitions followed by the typed meaning |
+| `{{ sentence }}` | Typed or transcribed sentence |
+| `{{ photo }}` | Context photo |
+| `{{ word_audio }}` | Pronunciation from the selected sources, if requested |
+| `{{ sentence_audio }}` | Sentence recording |
+| `{{ reading }}` | Reading when the lookup supplies one. Sample entries have none. |
+
+Mix placeholders with plain text. Spaces inside the braces are optional.
+Each nonempty line becomes a line in Anki. A missing photo or recording
+on its own line leaves no gap. The first Anki field needs a value. Use
+`{{ word }}` there for a reliable default. The editor supports substitutions
+only. HTML, helpers and conditional blocks are outside the template syntax.
+Existing presets keep their original field assignments. Editing a preset
+only affects future captures.
 
 ### Choose a word from a sentence
 
@@ -139,12 +226,13 @@ For a single module, use `swift build --target WordAudio` or
 `swift test --filter DeliveryTests`. No credentials, dictionaries or live Anki
 profile are needed for the tests. On macOS and Linux the HTTP tests start
 isolated local servers using Python 3. Linux also needs SQLite development
-headers (`libsqlite3-dev` on Debian).
+and zlib headers (`libsqlite3-dev` and `zlib1g-dev` on Debian).
 
 The package implements note composition, SQLite storage, shared media,
 AnkiConnect discovery and delivery. WordAudio provides the desktop lookup
-client and a resolver for delivery. The share extension and the app
-integration with delivery are still to come.
+client and a resolver for delivery. The Dictionaries module imports Yomitan v3
+terms, form links, definitions, frequency and pitch banks for local English,
+Thai and Japanese lookup. The share extension is still to come.
 
 ## Modules
 
@@ -156,7 +244,7 @@ worker or contacting the laptop.
 | --- | --- | --- |
 | [MinekiCore](Sources/MinekiCore) | Language profiles, words, editable drafts, captured notes and durable media references | Foundation |
 | [Deinflection](Sources/Deinflection) | Generate Japanese dictionary candidates with grammatical tags and inflection steps | Foundation |
-| [Dictionaries](Sources/Dictionaries) | Import Yomitan archives, store terms and frequency data in SQLite, and look up inflected words locally | MinekiCore, MinekiDeinflection, system SQLite, zlib |
+| [Dictionaries](Sources/Dictionaries) | Import Yomitan v3 terms, definitions, frequency and pitch banks in SQLite; look up English, Thai and inflected Japanese locally | MinekiCore, MinekiDeinflection, SQLite, ZIPFoundation, zlib, optional NaturalLanguage |
 | [Composer](Sources/Composer) | Map definitions into editable Anki fields | MinekiCore, Dictionaries |
 | [WordAudio](Sources/WordAudio) | Resolve pronunciations from the desktop add-on during sync | MinekiCore |
 | [Recording](Sources/Recording) | Record, finish or cancel a microphone clip | MinekiCore |
@@ -176,6 +264,24 @@ With no audio source configured, the composer skips automatic pronunciation.
 You can still record your own clip. When automatic audio is requested, a
 queued note keeps its original language and ordered source IDs even if you
 switch profiles while offline.
+
+### English lookup
+
+`LocalDictionary` implements `DictionaryImporter`, `DictionaryLookup` and
+`TextLookup`. Supply original UTF-16 offsets. Results include the dictionary
+entry, the matched ranges in the source string and any transformation steps.
+
+```swift
+let local = try LocalDictionary(url: databaseURL)
+let id = try await local.importYomitanArchive(at: zipURL, language: .english)
+let profile = LanguageProfile(language: .english, dictionaryIDs: [id])
+let matches = try await local.lookup("She handed it over.", target: .tap(15), in: profile)
+```
+
+Import once and reuse the returned ID. Lookup consults enabled dictionaries,
+uses available system language assets and works offline. The importer keeps
+text senses and structured form links, omitting images, CSS and media.
+See the [English benchmark](Benchmarks/English) for coverage and limits.
 
 ### Japanese lookup
 
@@ -214,29 +320,29 @@ to exercise the rules offline.
   failures leave outstanding requests retryable. A definite missing match
   should let the user choose another clip or send without it. Other notes can
   proceed.
-- Render sound markers only when preparing the Anki payload. Persisting those
-  markers in the draft would append them again on retry.
+- Render sound markers and image tags only when preparing the Anki payload
+  so retries never append them twice.
 
 ## Setup and delivery
 
-Open `SQLiteOutbox(directory:)` in the app and extension using the same App
-Group directory. Each has its own connection. The store manages a versioned
-database and a `Media` directory. Use a separate directory for mock data so
-test notes cannot end up in a real collection.
+The app opens `SQLiteOutbox(directory:)` under Application Support.
+The store manages a versioned database and a `Media` directory. A future
+share extension will need the store in a shared App Group container.
 
 1. Construct an `AnkiConnection` with the laptop endpoint and optional API key.
    Call `connection.client(media: store.media)`, then `checkConnection()` and
    `DeliveryWorker.refreshCatalog()`. Only complete catalogs replace the cache.
    On Apple platforms use `KeychainConnectionStore(profile: .laptop)` to save
-   and load the connection. Use `.development` for the mock. Both use
+   and load the connection. Simulator builds use `.development`. Both use
    device-local Keychain items available when unlocked.
 2. Save profiles and named mining presets with `saveSettings(_:)`. Compose
    offline using the cached catalog. Each draft keeps its own deck, note type
-   and mapped fields. Save recordings with `store.media.save` before enqueueing.
+   and mapped fields. Before enqueueing, save recordings with `store.media.save`
+   and context photos with `store.media.saveJPEG`.
 3. Keep one `SyncCoordinator(worker:)` for the active connection. Call
    `startMonitoring()` for network changes on Apple platforms and `sync()` on
    foreground, enqueue or manual retry. Call `stop()` before switching connections.
-   These hooks still need wiring into the iOS app. The coordinator checks for
+   The coordinator checks for
    work before contacting Anki. Use `refreshCatalog()` for setup and manual refresh.
 4. A delivery pass syncs the laptop, refreshes metadata, checks duplicates,
    uploads files and adds notes in capture order. A successful final sync
@@ -261,7 +367,7 @@ Interrupted adds are checked by delivery tag. If the tag is ambiguous or a
 known desktop ID disappears, fix it in Anki and sync again. Mineki only
 rechecks the tag for those notes.
 
-Call `prune(orphanedBefore:)` to remove old managed audio files with no
+Call `prune(orphanedBefore:)` to remove old managed audio files and JPEGs with no
 remaining references. Files modified within the last day are protected.
 Pass `confirmedBefore:` explicitly to expire history by confirmation time.
 No history expires by default. Version 1 databases get a fresh retention

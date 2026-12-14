@@ -1,6 +1,8 @@
 #if os(macOS) || os(Linux)
   @testable import AnkiConnect
+  import Composer
   import Delivery
+  import Dictionaries
   import Foundation
   #if canImport(FoundationNetworking)
     import FoundationNetworking
@@ -85,6 +87,140 @@
         language: .thai, deck: "Thai", noteType: "Vocabulary",
         fields: ["Word": word, "Meaning": "<b>cat</b>"],
         attachments: attachments))
+  }
+
+  @Test func basicFieldsKeepMediaOrderAcrossRestart() async throws {
+    try await withServer { server in
+      let store = try SQLiteOutbox(directory: server.directory)
+      let desktop = try LocalAudioServer(endpoint: server.endpoint)
+      let worker = DeliveryWorker(
+        client: server.client(store), store: store,
+        resolver: LocalAudioResolver(server: desktop, media: store.media))
+      let catalog = try await worker.refreshCatalog()
+      let preset = MiningPreset(
+        name: "Thai", language: .thai, deck: "Thai", noteType: "Basic",
+        templates: [
+          "Front": "{{ word }}\n{{ word_audio }}",
+          "Back": "{{ photo }}\n{{ definition }}\n{{ sentence_audio }}",
+        ])
+      let entry = LookupEntry(
+        profile: LanguageProfile(language: .thai, dictionaryIDs: [], audioSourceIDs: ["forvo"]),
+        word: Word(expression: "แมว"), definitions: [Definition(dictionary: "A", html: "cat")])
+      let jpeg = try store.media.saveJPEG(Data([0xff, 0xd8, 0xff, 0xd9]))
+      let image = "<img src=\"\(MediaFile.photo(jpeg).filename)\">"
+      let audio = try store.media.save(Data([4, 5]), format: .m4a)
+      let draft = try NoteComposer.draft(
+        for: entry, preset: preset, catalog: catalog, recording: audio, photo: jpeg)
+      let note = CapturedNote(draft: draft)
+      try await store.enqueue(note)
+      try await server.configure(fault: "storeMediaFile")
+      await #expect(throws: AnkiError.http(503)) { try await worker.flush() }
+      let reopened = try SQLiteOutbox(directory: server.directory)
+      let saved = try #require(try await reopened.item(id: note.id)?.note.draft)
+      guard case .local(let word) = saved.attachments.first?.audio else {
+        Issue.record("Missing pronunciation checkpoint")
+        return
+      }
+      try await server.worker(reopened).flush()
+      let snapshot = try await server.state()
+      #expect(snapshot.audioQueries.count == 1)
+      #expect(snapshot.media.count == 3)
+      #expect(
+        snapshot.notes.values.first?.fields == [
+          "Front": "แมว<br>[sound:\(word.filename)]",
+          "Back": "\(image)<br>cat<br>[sound:\(audio.filename)]",
+        ])
+    }
+  }
+
+  @Test func repeatedMediaUploadsOnceAndCanSkipPronunciation() async throws {
+    try await withServer { server in
+      let store = try SQLiteOutbox(directory: server.directory)
+      let worker = server.worker(store)
+      let catalog = try await worker.refreshCatalog()
+      let preset = MiningPreset(
+        name: "Thai", language: .thai, deck: "Thai", noteType: "Basic",
+        templates: [
+          "Front": "{{ word }}\n{{ photo }}",
+          "Back": "{{ word_audio }}\n{{ photo }}\n{{ sentence_audio }}",
+        ])
+      let entry = LookupEntry(
+        profile: LanguageProfile(language: .thai, dictionaryIDs: [], audioSourceIDs: ["unknown"]),
+        word: Word(expression: "แมว"), definitions: [])
+      let jpeg = try store.media.saveJPEG(Data([0xff, 0xd8, 0xff, 0xd9]))
+      let image = "<img src=\"\(MediaFile.photo(jpeg).filename)\">"
+      let audio = try store.media.save(Data([4, 5]), format: .m4a)
+      var draft = try NoteComposer.draft(
+        for: entry, preset: preset, catalog: catalog, recording: audio, photo: jpeg)
+      let note = CapturedNote(draft: draft)
+      try await store.enqueue(note)
+      try await worker.flush()
+      draft.attachments.removeAll { $0.slot == .wordAudio }
+      try await store.requeue(id: note.id, replacingDraft: draft)
+      try await worker.flush()
+      let snapshot = try await server.state()
+      #expect(snapshot.actions.filter { $0 == "storeMediaFile" }.count == 2)
+      #expect(
+        snapshot.notes.values.first?.fields == [
+          "Front": "แมว<br>\(image)", "Back": "\(image)<br>[sound:\(audio.filename)]",
+        ])
+    }
+  }
+
+  @Test(arguments: ["Photo", "Meaning"])
+  func photoDeliveryRetriesWithTheSameJPEGAndOneImageTag(field: String) async throws {
+    try await withServer { server in
+      let store = try SQLiteOutbox(directory: server.directory)
+      let jpeg = Data([0xff, 0xd8, 0xff, 1, 2, 3, 0xff, 0xd9])
+      let photo = PhotoAttachment(field: field, id: try store.media.saveJPEG(jpeg))
+      var note = thai()
+      note.draft.photo = photo
+      try await store.enqueue(note)
+      try await server.configure(fault: "storeMediaFile")
+      await #expect(throws: AnkiError.http(503)) { try await server.worker(store).flush() }
+      #expect(try await server.state().notes.isEmpty)
+      let reopened = try SQLiteOutbox(directory: server.directory)
+      #expect(try await reopened.item(id: note.id) == OutboxItem(note: note, state: .pending))
+      try await server.configure(fault: "afterAdd")
+      await #expect(throws: AnkiError.http(503)) { try await server.worker(reopened).flush() }
+      try await server.worker(reopened).flush()
+      let state = try await server.state()
+      #expect(state.actions.filter { $0 == "addNote" }.count == 1)
+      #expect(
+        state.media == [
+          photo.file.filename: "e548f4fb1b116c93b36672b8c35429c3c20697b299a1a6b52de535046bd9695f"
+        ])
+      let expected =
+        (field == "Meaning" ? "<b>cat</b><br>" : "") + "<img src=\"\(photo.file.filename)\">"
+      #expect(state.notes.values.first?.fields[field] == expected)
+      #expect(try await reopened.history().first?.note.draft == note.draft)
+    }
+  }
+
+  @Test func missingPhotosAndRemovedFieldsBlockOnlyTheirOwnNote() async throws {
+    try await withServer { server in
+      let store = try SQLiteOutbox(directory: server.directory)
+      var missing = thai("missing")
+      let photo = PhotoAttachment(
+        field: "Photo", id: try store.media.saveJPEG(Data([0xff, 0xd8, 0xff, 0xd9])))
+      missing.draft.photo = photo
+      try await store.enqueue(missing)
+      try FileManager.default.removeItem(at: store.media.url(for: photo.file))
+      var renamed = thai("renamed")
+      renamed.draft.photo = PhotoAttachment(
+        field: "OldPhoto", id: try store.media.saveJPEG(Data([0xff, 0xd8, 0xff, 0xd9])))
+      try await store.enqueue(renamed)
+      try await store.enqueue(thai())
+      try await server.worker(store).flush()
+      #expect(
+        try await store.item(id: missing.id)?.state
+          == .failed("Missing local media: \(photo.file.filename)"))
+      #expect(
+        try await store.item(id: renamed.id)?.state == .failed("Missing Anki field: OldPhoto"))
+      let state = try await server.state()
+      #expect(state.media.isEmpty)
+      #expect(state.notes.count == 1)
+    }
   }
 
   @Test func setupPreservesLastCompleteCatalogOnFailure() async throws {

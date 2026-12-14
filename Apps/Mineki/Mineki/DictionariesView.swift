@@ -17,7 +17,7 @@ struct DictionariesView: View {
           description: Text(
             "Import a Yomitan dictionary zip to look words up on this iPhone, without a network."))
       }
-      ForEach(StudyLanguage.allCases, id: \.self) { language in
+      ForEach([StudyLanguage.thai, .japanese], id: \.self) { language in
         let items = library.dictionaries(for: language)
         if !items.isEmpty {
           Section {
@@ -49,6 +49,7 @@ struct DictionariesView: View {
           Text(
             "Bundled: Jitendex © Stephen Kraus, CC BY-SA 4.0 · "
               + "LEXiTRON © NECTEC. Deleting one keeps it deleted.")
+          Text("English dictionaries are managed from English Lookup on New Card.")
         }
       }
     }

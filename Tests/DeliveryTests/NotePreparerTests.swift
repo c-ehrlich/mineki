@@ -74,7 +74,7 @@ private func capture(_ attachments: [AudioAttachment]) throws -> CapturedNote {
   }
   #expect(rendered.fields["Audio"] == "Voice [sound:\(pronunciation.filename)]")
   #expect(rendered.fields["Recording"] == "[sound:\(recording.filename)]")
-  #expect(rendered.files == [pronunciation, recording])
+  #expect(rendered.files == [.audio(pronunciation), .audio(recording)])
   #expect(rendered.tags == ["Japanese", note.deliveryTag, "mineki_captured_1970-01-02"])
 
   let saved = try #require(await checkpoint.saved)
@@ -83,6 +83,24 @@ private func capture(_ attachments: [AudioAttachment]) throws -> CapturedNote {
   let retry = try await preparer.prepare(saved)
   #expect(retry == result)
   #expect(await resolver.requests == [selected])
+}
+
+@Test func preparesPhotoAndRecordingTogetherWithoutChangingDraft() async throws {
+  let recording = AudioFile(format: .m4a)
+  var note = try capture([AudioAttachment(field: "Recording", audio: .local(recording))])
+  let photo = PhotoAttachment(field: "Photo", id: UUID())
+  note.draft.photo = photo
+  let preparer = NotePreparer(resolver: Resolver(offline: true), checkpoint: Checkpoint())
+  let result = try await preparer.prepare(note)
+  guard case .ready(let rendered) = result else {
+    Issue.record("Expected a photo and recording")
+    return
+  }
+  #expect(rendered.fields["Photo"] == "<img src=\"\(photo.file.filename)\">")
+  #expect(rendered.fields["Recording"] == "[sound:\(recording.filename)]")
+  #expect(rendered.files == [.audio(recording), photo.file])
+  #expect(try await preparer.prepare(note) == result)
+  #expect(note.draft.fields["Photo"] == nil)
 }
 
 @Test func noAudioRequestedNeedsNoNetwork() async throws {

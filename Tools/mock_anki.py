@@ -10,7 +10,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 DEFAULT_CATALOG = {
     "decks": {"English": 101, "Japanese": 102, "Thai": 103},
     "noteTypes": {
-        "Vocabulary": {"id": 201, "fields": ["Word", "Meaning", "Audio", "Recording"]},
+        "Basic": {"id": 203, "fields": ["Front", "Back"]},
+        "Vocabulary": {"id": 201, "fields": ["Word", "Meaning", "Audio", "Recording", "Photo"]},
         "JP Mining": {"id": 202, "fields": ["Expression", "Reading", "Meaning", "Voice"]},
     },
 }

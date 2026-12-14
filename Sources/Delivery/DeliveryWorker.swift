@@ -75,9 +75,12 @@ public actor DeliveryWorker {
 
       var attemptedAdd = false
       do {
+        var fieldNames = Array(note.draft.fields.keys) + note.draft.attachments.map(\.field)
+        if let layouts = note.draft.mediaFields { fieldNames += layouts.keys }
+        if let photo = note.draft.photo { fieldNames.append(photo.field) }
         try catalog.validate(
           deck: note.draft.deck, noteType: note.draft.noteType,
-          fields: Array(note.draft.fields.keys) + note.draft.attachments.map(\.field))
+          fields: fieldNames)
         switch try await preparer.prepare(note) {
         case .noMatch(let request):
           try await store.setState(.missingAudio(request), for: note.id)
@@ -101,7 +104,7 @@ public actor DeliveryWorker {
       } catch AnkiError.invalidNote(let reason) {
         try await store.setState(.failed(reason), for: note.id)
       } catch StorageError.missingMedia(let file) {
-        try await store.setState(.failed("Missing local audio: \(file.filename)"), for: note.id)
+        try await store.setState(.failed("Missing local media: \(file.filename)"), for: note.id)
       } catch {
         // No add was attempted, so this note is still safe to edit.
         try await store.setState(.pending, for: note.id)

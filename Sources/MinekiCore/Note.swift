@@ -38,10 +38,24 @@ public struct AudioAttachment: Codable, Equatable, Sendable {
 
   public let field: String
   public let audio: Audio
+  public let slot: FieldTemplate.Token?
 
-  public init(field: String, audio: Audio) {
+  public init(field: String, audio: Audio, slot: FieldTemplate.Token? = nil) {
+    self.slot = slot
     self.field = field
     self.audio = audio
+  }
+}
+
+/// The editor produces one downsampled JPEG per capture.
+public struct PhotoAttachment: Codable, Equatable, Sendable {
+  public let field: String
+  public let id: UUID
+  public var file: MediaFile { .photo(id) }
+
+  public init(field: String, id: UUID) {
+    self.field = field
+    self.id = id
   }
 }
 
@@ -53,6 +67,26 @@ public struct NoteDraft: Codable, Equatable, Sendable {
   public var fields: [String: String]
   public var tags: [String]
   public var attachments: [AudioAttachment]
+  public var photo: PhotoAttachment?
+  /// Fields containing media keep their ordered parts until pronunciation resolves.
+  public var mediaFields: [String: FieldTemplate]?
+
+  public func renderedFields(media: [FieldTemplate.Token: String] = [:]) -> [String: String] {
+    var result = fields
+    if let mediaFields {
+      for (name, layout) in mediaFields { result[name] = layout.render(media) }
+    }
+    return result
+  }
+
+  public var localMedia: [MediaFile] {
+    var files: [MediaFile] = attachments.compactMap {
+      if case .local(let file) = $0.audio { return .audio(file) }
+      return nil
+    }
+    if let photo { files.append(photo.file) }
+    return files
+  }
 
   public init(
     language: LanguageTag, deck: String, noteType: String, fields: [String: String],

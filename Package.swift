@@ -16,7 +16,10 @@ let package = Package(
     .library(name: "Delivery", targets: ["Delivery"]),
     .executable(name: "dictionary-import", targets: ["DictionaryImport"]),
   ],
-  dependencies: [.package(path: "Packages/Deinflection")],
+  dependencies: [
+    .package(path: "Packages/Deinflection"),
+    .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.21"),
+  ],
   targets: [
     .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
     .target(name: "CZlib", publicHeadersPath: "include"),
@@ -25,7 +28,7 @@ let package = Package(
     .target(
       name: "Dictionaries",
       dependencies: [
-        "MinekiCore", "CSQLite", "CZlib",
+        "MinekiCore", "CSQLite", "CZlib", "ZIPFoundation",
         .product(name: "MinekiDeinflection", package: "Deinflection"),
       ]),
     .executableTarget(
@@ -38,12 +41,20 @@ let package = Package(
     .target(name: "AnkiConnect", dependencies: ["MinekiCore"]),
     .target(name: "Delivery", dependencies: ["MinekiCore", "WordAudio", "Outbox", "AnkiConnect"]),
     .testTarget(
-      name: "DeinflectionTests", dependencies: ["Deinflection"], resources: [.copy("Paradigms.txt")]),
-    .testTarget(name: "DictionariesTests", dependencies: ["Dictionaries", "MinekiCore"]),
+      name: "DictionariesTests",
+      dependencies: ["Dictionaries", "MinekiCore", "ZIPFoundation"]),
+    .executableTarget(
+      name: "EnglishBenchmark", dependencies: ["Dictionaries", "MinekiCore"],
+      path: "Benchmarks/English/Runner"),
+    .testTarget(
+      name: "DeinflectionTests", dependencies: ["Deinflection"], resources: [.copy("Paradigms.txt")]
+    ),
     .testTarget(name: "OutboxTests", dependencies: ["MinekiCore", "Outbox"]),
     .testTarget(name: "ComposerTests", dependencies: ["MinekiCore", "Composer", "Dictionaries"]),
     .testTarget(
       name: "DeliveryTests",
-      dependencies: ["MinekiCore", "Delivery", "WordAudio", "Outbox", "AnkiConnect"]),
+      dependencies: [
+        "MinekiCore", "Delivery", "WordAudio", "Outbox", "AnkiConnect", "Composer", "Dictionaries",
+      ]),
   ]
 )

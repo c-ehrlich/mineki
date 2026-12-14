@@ -1,4 +1,5 @@
 import Dictionaries
+import MinekiCore
 import SwiftData
 import SwiftUI
 
@@ -8,9 +9,14 @@ struct NewCardView: View {
   @AppStorage("studyLanguage") private var language = StudyLanguage.thai
   var audioSources = AudioSources()
   @State private var draft = CardDraft()
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var anki = AnkiSession()
+  @State private var showAnki = false
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
-  @State private var definitions: [Definition] = []
+  @State private var englishStore: LocalDictionary?
+  @State private var showingLookup = false
+  @AppStorage("englishDictionary") private var englishID = ""
   @State private var photoBusy = false
   @State private var library = false
   @State private var sentenceEditor = false
@@ -23,9 +29,16 @@ struct NewCardView: View {
   private struct Lookup: Equatable {
     var language: StudyLanguage
     var term: String
+    var dictionary: String
+    var showingLookup: Bool
   }
 
-  private var lookup: Lookup { .init(language: draft.language, term: draft.term) }
+  private var usingEnglish: Bool { language == .english && !englishID.isEmpty }
+  private var lookup: Lookup {
+    .init(
+      language: draft.language, term: draft.term, dictionary: usingEnglish ? englishID : "",
+      showingLookup: showingLookup)
+  }
   private var busy: Bool { audio.busy || photoBusy }
 
   var body: some View {
@@ -35,6 +48,16 @@ struct NewCardView: View {
           Section {
             ContextPhoto(data: $draft.photo, busy: $photoBusy, error: $error)
               .disabled(busy)
+            if draft.photo != nil, let preset = anki.active(language) {
+              let destinations = preset.destinations(for: .photo)
+              Label(
+                destinations.isEmpty
+                  ? "Photo stays on iPhone"
+                  : "Send photo to Anki · " + destinations.joined(separator: ", "),
+                systemImage: destinations.isEmpty ? "iphone" : "photo"
+              )
+              .font(.footnote).foregroundStyle(.secondary)
+            }
           }
           Section {
             SentenceControl(data: $draft.recording, error: $error, audio: audio)
@@ -76,7 +99,7 @@ struct NewCardView: View {
         .safeAreaInset(edge: .bottom) {
           if focused == nil { saveBar }
         }
-        .onChange(of: definitions) {
+        .onChange(of: draft.choices.groups) {
           if focused == .word {
             withAnimation { reader.scrollTo(Field.word, anchor: .top) }
           }
@@ -109,6 +132,13 @@ struct NewCardView: View {
             Button("Clear", systemImage: "xmark") { discard = true }
               .disabled(busy)
           }
+          Button("Anki", systemImage: "arrow.triangle.2.circlepath") {
+            audio.stopPlaying()
+            focused = nil
+            showAnki = true
+          }
+          .disabled(busy || !anki.ready)
+          .accessibilityHint("Set up Anki, choose presets and review the outbox")
           Button("Library", systemImage: "tray") {
             audio.stopPlaying()
             focused = nil
@@ -121,6 +151,22 @@ struct NewCardView: View {
           Button("Done") { focused = nil }
         }
       }
+      .sheet(isPresented: $showingLookup) {
+        if let englishStore {
+          EnglishLookupView(
+            dictionaryID: $englishID, store: englishStore,
+            currentWord: draft.term, currentSelection: draft.choices.selection,
+            choose: { word, choices in
+              update(word: word)
+              draft.choices = choices
+            }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
+        }
+      }
+      .task { await anki.restore(in: context) }
+      .onChange(of: scenePhase) {
+        if scenePhase == .active, anki.ready { anki.requestSync(in: context) }
+      }
+      .sheet(isPresented: $showAnki) { AnkiSettingsView(session: anki) }
       .sheet(isPresented: $sentenceEditor) {
         SentenceEditor(draft: draft) { text, word in
           confirmation = nil
@@ -180,63 +226,52 @@ struct NewCardView: View {
       }
       .frame(minHeight: 36)
       .id(Field.word)
-      if draft.term.isEmpty {
+      if language == .english {
+        Button("English Lookup", systemImage: "book") {
+          do {
+            focused = nil
+            audio.stopPlaying()
+            _ = try openEnglishStore()
+            showingLookup = true
+          } catch { self.error = error.localizedDescription }
+        }
+        .disabled(busy)
+      }
+      if draft.term.isEmpty && !usingEnglish {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 10) { examples }
           VStack(alignment: .leading) { examples }
         }
-      } else {
-        ForEach(Array(definitions.enumerated()), id: \.offset) { _, meaning in
-          let selected = draft.selected.contains(meaning.text)
-          Button {
-            if selected {
-              draft.selected.removeAll { $0 == meaning.text }
-            } else {
-              draft.selected.append(meaning.text)
-            }
-          } label: {
-            HStack(alignment: .top, spacing: 12) {
-              Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .font(.title3).foregroundStyle(selected ? Color.accentColor : Color.secondary)
-              VStack(alignment: .leading, spacing: 2) {
-                Text(meaning.text).foregroundStyle(.primary)
-                Text(meaning.dictionary)
-                  .font(.caption).foregroundStyle(.secondary)
-              }
-              Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel("\(meaning.dictionary): \(meaning.text)")
-          .accessibilityAddTraits(selected ? .isSelected : [])
-        }
-      }
-      if !draft.term.isEmpty || !draft.meaning.isEmpty {
-        TextField("Add your own meaning", text: $draft.meaning, axis: .vertical)
-          .focused($focused, equals: .meaning).lineLimit(1...5).id(Field.meaning)
       }
     } footer: {
       if dictionaries.isImporting {
         Text("Installing bundled dictionaries… This happens once.")
       } else if draft.term.isEmpty {
-        Text(
-          enabledDictionaries.isEmpty
-            ? "Import a dictionary in Library → Dictionaries, or try a sample word."
-            : "Try a word, or tap one of the examples."
-        )
-      } else if definitions.isEmpty {
-        Text(
-          enabledDictionaries.isEmpty
-            ? "No dictionary is enabled for \(language.rawValue). Open Library → Dictionaries."
-            : "No entry in the enabled dictionaries. You can still save this word."
-        )
+        if !enabledDictionaries.isEmpty {
+          Text("Try a word, or tap one of the examples.")
+        } else if !usingEnglish {
+          Text("Import a dictionary in Library → Dictionaries, or try a sample word.")
+        }
+      } else if draft.choices.groups.isEmpty {
+        if enabledDictionaries.isEmpty && !usingEnglish {
+          Text("No dictionary is enabled for \(language.rawValue). Open Library → Dictionaries.")
+        } else {
+          Text("No entry in the enabled dictionaries. You can still save this word.")
+        }
+      } else if enabledDictionaries.isEmpty && !usingEnglish {
+        Text("Sample definitions · Select one or more meanings.")
       } else {
         Text(
           "\(enabledDictionaries.count) "
             + (enabledDictionaries.count == 1 ? "dictionary" : "dictionaries")
             + " · Select one or more meanings.")
+      }
+    }
+    DefinitionSections(choices: $draft.choices)
+    if !draft.term.isEmpty || !draft.meaning.isEmpty {
+      Section {
+        TextField("Add your own meaning", text: $draft.meaning, axis: .vertical)
+          .focused($focused, equals: .meaning).lineLimit(1...5).id(Field.meaning)
       }
     }
   }
@@ -267,13 +302,21 @@ struct NewCardView: View {
         Button("Finish Later") { save(finishing: false) }
           .frame(minHeight: 44).disabled(busy)
       }
+      if let preset = anki.active(language) {
+        Button {
+          showAnki = true
+        } label: {
+          Label("Anki · \(preset.deck) · \(preset.name)", systemImage: "tray.and.arrow.up")
+            .font(.footnote).lineLimit(1)
+        }.disabled(busy)
+      }
       Button {
         save(finishing: true)
       } label: {
         Text("Add Card").font(.headline).frame(maxWidth: .infinity, minHeight: 24)
       }
       .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-      .disabled(draft.term.isEmpty || busy)
+      .disabled(draft.term.isEmpty || busy || !anki.ready)
     }
     .padding(.horizontal, 20).padding(.vertical, 8)
     .background(Color(uiColor: .systemGroupedBackground))
@@ -281,27 +324,34 @@ struct NewCardView: View {
 
   private func update(word: String) {
     confirmation = nil
-    let before = lookup
     draft.changeLookup(word: word, language: language)
-    if before != lookup { definitions = [] }
   }
 
-  private var restoringSelection: Bool {
-    guard let editing else { return false }
-    return editing.word == draft.term && editing.language == draft.language.rawValue
+  private func openEnglishStore() throws -> LocalDictionary {
+    if let englishStore { return englishStore }
+    let folder = try FileManager.default.url(
+      for: .applicationSupportDirectory, in: .userDomainMask,
+      appropriateFor: nil, create: true)
+    let store = try LocalDictionary(url: folder.appending(path: "Dictionaries.sqlite"))
+    englishStore = store
+    return store
   }
 
   private func loadDefinitions() async {
     let key = lookup
+    guard !showingLookup else { return }
+    guard !key.term.isEmpty else { return }
     do {
-      let options = try await draft.definitionOptions(using: dictionaries)
-      guard !Task.isCancelled, key == lookup else { return }
-      definitions = options
-      if restoringSelection {
-        draft.selected = editing?.selected ?? []
-      } else if draft.selected.isEmpty, let first = options.first {
-        draft.selected = [first.text]
+      let entries: [LookupEntry]
+      if usingEnglish {
+        let store = try openEnglishStore()
+        let profile = try await store.englishProfile(first: key.dictionary)
+        entries = try await store.lookup(key.term, in: profile)
+      } else {
+        entries = try await dictionaries.lookup(key.term, in: key.language)
       }
+      guard !Task.isCancelled, key == lookup else { return }
+      draft.choices = DefinitionChoices(entries: entries, previous: draft.choices.selection)
     } catch {
       if !Task.isCancelled { self.error = error.localizedDescription }
     }
@@ -311,17 +361,22 @@ struct NewCardView: View {
     audio.stopPlaying()
     focused = nil
     draft = CardDraft(language: language)
-    definitions = []
     editing = nil
   }
 
   private func save(finishing: Bool) {
     do {
+      let sources = audioSources.ids(for: draft.language)
+      let export = finishing ? try anki.export(draft, sources: sources) : nil
       try LocalCard.save(
-        draft, finishing: finishing, replacing: editing,
-        sources: audioSources.ids(for: draft.language), in: context)
+        draft, finishing: finishing, replacing: editing, sources: sources, export: export,
+        in: context)
+      if export != nil { anki.requestSync(in: context) }
       reset()
-      confirmation = finishing ? "Card saved on this iPhone" : "Draft saved in Library"
+      confirmation =
+        !finishing
+        ? "Draft saved in Library"
+        : (export == nil ? "Card saved on this iPhone" : "Saved for Anki")
       UIAccessibility.post(notification: .announcement, argument: confirmation)
     } catch {
       self.error = "Couldn't save. \(error.localizedDescription)"

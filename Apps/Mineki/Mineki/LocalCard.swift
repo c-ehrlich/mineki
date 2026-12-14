@@ -65,7 +65,14 @@ struct CardDraft: Equatable {
   var language: StudyLanguage = .thai
   var word = ""
   var sentence = ""
-  var selected: [String] = []
+  var choices = DefinitionChoices()
+  var selected: [String] {
+    get {
+      var seen = Set<String>()
+      return choices.checked.map(\.text).filter { seen.insert($0).inserted }
+    }
+    set { choices = DefinitionChoices(saved: newValue.map(MeaningLine.saved)) }
+  }
   var meaning = ""
   var photo: Data?
   var recording: Data?
@@ -78,40 +85,35 @@ struct CardDraft: Equatable {
       || photo != nil || recording != nil
   }
 
-  func definitions(using dictionary: any DictionaryLookup) async throws -> [String] {
+  func entries(using dictionary: any DictionaryLookup) async throws -> [LookupEntry] {
     guard !term.isEmpty else { return [] }
     let profile = LanguageProfile(language: language.tag, dictionaryIDs: ["sample"])
-    let entries = try await dictionary.lookup(term, in: profile)
-    return entries.first?.definitions.map(\.text) ?? []
-  }
-
-  /// Full definitions for the list, including the dictionary that supplied
-  /// each meaning.
-  @MainActor
-  func definitionOptions(using library: DictionaryLibrary) async throws -> [Definition] {
-    guard !term.isEmpty else { return [] }
-    return try await library.lookup(term, in: language).first?.definitions ?? []
+    return try await dictionary.lookup(term, in: profile)
   }
 
   /// Keep manually entered context and media when the lookup changes.
   mutating func changeLookup(word: String, language: StudyLanguage) {
     if term != word.trimmingCharacters(in: .whitespacesAndNewlines) || self.language != language {
-      selected.removeAll()
+      choices = DefinitionChoices()
     }
     self.language = language
     self.word = word
   }
 }
 
-/// Captures stay in the device library, isolated from Anki and the delivery worker.
+/// A finished card can carry a frozen export until SQLite acknowledges its delivery ID.
 @Model
 final class LocalCard {
+  var pendingExport: Data?
+  var ankiID: UUID?
+  var ankiAudioField: String?
   var updatedAt = Date()
   var isDraft = true
   var language = StudyLanguage.thai.rawValue
   var word = ""
   var sentence = ""
   var selected: [String] = []
+  var selectedLines: Data?
   var meaning = ""
   @Attribute(.externalStorage) var photo: Data?
   @Attribute(.externalStorage) var recording: Data?
@@ -160,28 +162,34 @@ final class LocalCard {
   }
 
   var content: CardDraft {
-    CardDraft(
+    let lines = selectedLines.flatMap { try? JSONDecoder().decode([MeaningLine].self, from: $0) }
+    let legacy = word.isEmpty && selected.isEmpty ? nil : selected.map(MeaningLine.saved)
+    return CardDraft(
       language: StudyLanguage(rawValue: language) ?? .thai, word: word, sentence: sentence,
-      selected: selected, meaning: meaning, photo: photo, recording: recording,
+      choices: DefinitionChoices(saved: lines ?? legacy), meaning: meaning, photo: photo,
+      recording: recording,
       wantsWordAudio: wantsWordAudio)
   }
 
   @MainActor
   static func save(
     _ draft: CardDraft, finishing: Bool, replacing previous: LocalCard?,
-    sources: [String] = [], in context: ModelContext
+    sources: [String] = [], export: Data? = nil, in context: ModelContext
   ) throws {
     guard draft.hasContent, !finishing || !draft.term.isEmpty else {
       throw CocoaError(.validationMissingMandatoryProperty)
     }
+    let lines = try draft.choices.selection.map { try JSONEncoder().encode($0) }
     let card = previous ?? LocalCard()
     if previous == nil { context.insert(card) }
     card.updatedAt = Date()
     card.isDraft = !finishing
+    card.pendingExport = finishing ? export : nil
     card.language = draft.language.rawValue
     card.word = draft.term
     card.sentence = draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
     card.selected = draft.selected
+    card.selectedLines = lines
     card.meaning = draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines)
     card.photo = draft.photo
     card.recording = draft.recording

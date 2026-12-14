@@ -1,0 +1,50 @@
+# Each marked span is tapped at every UTF-16 position. A single span is also selected.
+irregular	I [ran] home.	run
+irregular	They [went] outside.	go
+irregular	The [children] laughed.	child
+irregular	The [geese] were loud.	goose
+irregular	He [wrote] again.	write
+irregular	They [drove] away yesterday.	drive|drive away
+regular	She is [running].	run
+regular	The farmer [harvested] the grain.	harvest
+regular	The dog [chases] squirrels.	chase
+regular	We [carried] two bags.	carry
+regular	She [stopped] laughing.	stop
+regular	I like [strawberries].	strawberry
+ambiguity	I [saw] her.	see
+ambiguity	He used a [saw].	saw
+ambiguity	They [saw] wood.	saw
+ambiguity	He wants to [better] himself.	better
+ambiguity	A [better] solution.	good
+ambiguity	She sings [better].	well
+ambiguity	The [leaves] fell.	leaf
+ambiguity	He [leaves] tomorrow.	leave
+ambiguity	[Running] is fun.	running|run
+ambiguity	The [wound] healed.	wound
+ambiguity	The [rose] bloomed.	rose
+contraction	I [can't] swim.	can't
+contraction	She [won’t] eat.	won't
+contraction	[They’ve] arrived.	they've|they
+contraction	[John’s] coat is red.	John
+contraction	The [dogs’] bowls are empty.	dog
+expression	She [looked up] the word.	look up
+expression	He [picked] the box [up].	pick up
+expression	We [turned] it [off].	turn off
+expression	They [gave] it [back].	give back
+expression	She [looked] it [up].	look up
+expression	They [put] their coats [on].	put on
+expression	They [took off].	take off
+name	I visited [New York].	New York
+name	She lives in [San Francisco].	San Francisco
+name	The [US] ambassador arrived.	US
+name	[May] is warm.	May
+compound	My [mother-in-law] visited.	mother-in-law
+compound	They [re-signed] him.	re-sign
+compound	Two [mothers‑in‑law] came.	mother-in-law
+control	The [news] surprised me.	news
+control	The [glass] broke.	glass
+control	He [ran] up the hill.	run
+control	She [walked] in the garden.	walk
+control	They [book] tickets.	book
+control	That [table] is clean.	table
+control	🧑🏾‍💻 The [child] smiled.	child
