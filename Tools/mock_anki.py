@@ -96,7 +96,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
-        if url.path == "/" and url.query:
+        if self.path == "/":
+            body = (b"Other service" if self.server.collection.fault == "wrongService"
+                    else b"Local Audio Server v1.0 (mock)")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=UTF-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif url.path == "/" and url.query:
             # Local Audio Server returns desktop loopback URLs even behind a proxy.
             query = parse_qs(url.query)
             db = self.server.collection

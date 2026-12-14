@@ -6,7 +6,7 @@ import SwiftUI
 /// from the connected Anki collection.
 struct SettingsView: View {
   enum Page: Hashable {
-    case sync
+    case sync, wordAudio
     case language(StudyLanguage)
   }
 
@@ -44,6 +44,9 @@ struct SettingsView: View {
           AnkiSetupView(session: session)
         }
         Section {
+          NavigationLink("Word Audio", value: Page.wordAudio)
+        }
+        Section {
           ForEach(StudyLanguage.allCases, id: \.self) { language in
             NavigationLink(value: Page.language(language)) {
               LabeledContent(language.rawValue, value: session.active(language)?.deck ?? "Off")
@@ -64,6 +67,7 @@ struct SettingsView: View {
       .navigationDestination(for: Page.self) { page in
         switch page {
         case .sync: SyncSettingsView(session: session)
+        case .wordAudio: WordAudioView(session: session)
         case .language(let language): LanguageSettingsView(session: session, language: language)
         }
       }

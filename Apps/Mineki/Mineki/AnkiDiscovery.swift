@@ -58,6 +58,14 @@ enum AnkiDiscovery {
     message.lowercased() == "valid api key must be provided"
   }
 
+  /// Use only the connected Tailscale host. AnkiConnect paths and keys stay with AnkiConnect.
+  static func audioEndpoint(for endpoint: URL?) -> URL? {
+    guard let endpoint, endpoint.scheme?.lowercased() == "https",
+      let host = endpoint.host?.lowercased(), isMagicDNSName(host), endpoint.port != 8443
+    else { return nil }
+    return URL(string: "https://\(host):8443")
+  }
+
   private static func isMagicDNSName(_ name: String) -> Bool {
     let labels = name.split(separator: ".", omittingEmptySubsequences: false)
     return labels.count == 4 && name.hasSuffix(".ts.net")

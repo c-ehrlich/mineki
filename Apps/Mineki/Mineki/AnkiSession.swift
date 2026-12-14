@@ -16,14 +16,21 @@ struct CardExport: Codable {
   let note: CapturedNote
 }
 
-private struct DesktopPronunciation: WordAudioResolver {
+struct DesktopPronunciation: WordAudioResolver {
+  let ankiEndpoint: URL
   let media: SharedMediaStore
+
+  static func server(address: String, ankiEndpoint: URL?) throws -> LocalAudioServer {
+    let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+    let url =
+      address.isEmpty ? AnkiDiscovery.audioEndpoint(for: ankiEndpoint) : URL(string: address)
+    guard let url else { throw LocalAudioServer.Failure.invalidEndpoint }
+    return try LocalAudioServer(endpoint: url, verifyBeforeLookup: address.isEmpty)
+  }
 
   func resolve(_ request: WordAudioRequest) async throws -> AudioFile? {
     let address = UserDefaults.standard.string(forKey: "audio.endpoint") ?? ""
-    guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
-      let server = try? LocalAudioServer(endpoint: url)
-    else { return nil }
+    let server = try Self.server(address: address, ankiEndpoint: ankiEndpoint)
     return try await LocalAudioResolver(server: server, media: media).resolve(request)
   }
 }
@@ -121,7 +128,8 @@ final class AnkiSession {
     let store = try SQLiteOutbox(directory: root.appending(path: id))
     let client = connection.client(media: store.media)
     let worker = DeliveryWorker(
-      client: client, store: store, resolver: DesktopPronunciation(media: store.media))
+      client: client, store: store,
+      resolver: DesktopPronunciation(ankiEndpoint: connection.endpoint, media: store.media))
     if verify {
       try await worker.refreshCatalog()
     }
@@ -196,11 +204,15 @@ final class AnkiSession {
     return AnkiPreview(note: note, fields: catalog.noteTypes[preset.noteType]?.fields ?? [])
   }
 
-  func export(_ draft: CardDraft, sources: [String] = [], capturedAt: Date = .now) throws -> Data? {
+  func export(
+    _ draft: CardDraft, sources: [String] = [], capturedAt: Date = .now,
+    pronunciationFormat: AudioFile.Format = .m4a
+  ) throws -> Data? {
     guard let preset = active(draft.language) else { return nil }
     guard let catalog, let endpoint, let store else { throw SetupError.disconnected }
     let note = try compose(
-      draft, sources: sources, preset: preset, catalog: catalog, media: store.media)
+      draft, sources: sources, preset: preset, catalog: catalog, media: store.media,
+      pronunciationFormat: pronunciationFormat)
     return try JSONEncoder().encode(
       CardExport(
         destination: endpoint, note: CapturedNote(capturedAt: capturedAt, draft: note)))
@@ -210,7 +222,7 @@ final class AnkiSession {
   /// a media store, the references stay in memory and no files are written.
   private func compose(
     _ draft: CardDraft, sources: [String], preset: MiningPreset, catalog: AnkiCatalog,
-    media: SharedMediaStore?
+    media: SharedMediaStore?, pronunciationFormat: AudioFile.Format = .m4a
   ) throws -> NoteDraft {
     let definitions =
       (draft.selected + [draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines)])
@@ -228,7 +240,9 @@ final class AnkiSession {
     let pronunciation =
       try preset.destinations(for: .wordAudio).isEmpty
       ? nil
-      : draft.pronunciation.map { try media?.save($0, format: .m4a) ?? AudioFile(format: .m4a) }
+      : draft.pronunciation.map {
+        try media?.save($0, format: pronunciationFormat) ?? AudioFile(format: pronunciationFormat)
+      }
     let recording =
       try preset.destinations(for: .sentenceAudio).isEmpty
       ? nil : draft.recording.map { try media?.save($0, format: .m4a) ?? AudioFile(format: .m4a) }
@@ -261,10 +275,14 @@ final class AnkiSession {
   func send(_ card: LocalCard, sources: [String], in context: ModelContext) throws {
     guard delivery(of: card) == .phoneOnly else { return }
     var draft = card.content
-    if card.wordAudioFormat == "m4a" { draft.pronunciation = card.wordAudio }
+    let format = card.wordAudioFormat.flatMap(AudioFile.Format.init(rawValue:))
+    if format != nil { draft.pronunciation = card.wordAudio }
     let sources =
       draft.wantsWordAudio && draft.pronunciation == nil ? card.wordAudioSources ?? sources : []
-    guard let export = try export(draft, sources: sources, capturedAt: card.updatedAt) else {
+    guard
+      let export = try export(
+        draft, sources: sources, capturedAt: card.updatedAt, pronunciationFormat: format ?? .m4a)
+    else {
       throw SetupError.languageOff
     }
     card.pendingExport = export

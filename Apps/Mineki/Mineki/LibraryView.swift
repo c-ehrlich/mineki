@@ -58,7 +58,7 @@ struct LibraryView: View {
       .toolbar {
         ToolbarItemGroup(placement: .topBarLeading) {
           NavigationLink {
-            WordAudioView(cards: cards)
+            WordAudioView(session: session)
           } label: {
             Label("Word Audio", systemImage: "speaker.wave.2")
           }

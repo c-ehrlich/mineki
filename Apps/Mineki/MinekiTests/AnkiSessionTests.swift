@@ -152,6 +152,33 @@ struct AnkiSessionTests {
     #expect(card.pendingExport == nil)
   }
 
+  @Test(arguments: [AudioFile.Format.mp3, .m4a])
+  func sendingDownloadedPronunciationUsesSavedBytes(format: AudioFile.Format) async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = try await offlineSession(root: root)
+    let container = try ModelContainer(
+      for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let context = container.mainContext
+    try LocalCard.save(
+      CardDraft(word: "กิน"), finishing: true, replacing: nil, sources: ["forvo"], in: context)
+    let card = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
+    let bytes = Data([4, 5, 6])
+    try await WordAudioView.sync([card], in: context) { _ in .init(data: bytes, format: format) }
+    try await session.setActive(preset, for: .thai)
+    try session.send(card, sources: ["changed"], in: context)
+    try await session.transfer(in: context)
+    let store = try #require(session.store)
+    let note = try #require(try await store.outstanding().first?.note)
+    #expect(!note.needsWordAudio)
+    guard case .local(let file) = note.draft.attachments.first?.audio else {
+      Issue.record("Expected saved word audio")
+      return
+    }
+    #expect(file.format == format)
+    #expect(try Data(contentsOf: store.media.url(for: file)) == bytes)
+  }
+
   @Test func contextPhotoIsOptInAndUsesTheCapturedJPEG() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
