@@ -2,9 +2,10 @@ import Dictionaries
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct DictionariesView: View {
-  let library: DictionaryLibrary
-  @State var language: StudyLanguage
+struct EnglishDictionariesView: View {
+  let store: LocalDictionary
+  @Binding var items: [InstalledDictionary]
+  @Binding var firstID: String
   @Environment(\.dismiss) private var dismiss
   @State private var picker = false
   @State private var operation: Task<Void, Never>?
@@ -13,20 +14,11 @@ struct DictionariesView: View {
   @State private var error: String?
   @State private var editMode = EditMode.inactive
 
-  private var items: [InstalledDictionary] { library.installed[language, default: []] }
   private var busy: Bool { operation != nil }
 
   var body: some View {
     NavigationStack {
       List {
-        Picker("Language", selection: $language) {
-          ForEach(StudyLanguage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(Color.clear)
-        .disabled(busy || editMode.isEditing)
-
         Section {
           if importing {
             HStack {
@@ -41,13 +33,13 @@ struct DictionariesView: View {
           }
         } footer: {
           Text(
-            "Choose a \(language.rawValue) dictionary from Files. Importing the same title updates it in place."
+            "Choose an English Yomitan v3 dictionary from Files. Importing the same title updates it in place."
           )
         }
 
         if items.isEmpty {
           ContentUnavailableView(
-            "No \(language.rawValue) Dictionaries", systemImage: "books.vertical",
+            "No English Dictionaries", systemImage: "books.vertical",
             description: Text("New cards use the sample dictionary until you import one.")
           )
           .listRowBackground(Color.clear)
@@ -64,7 +56,7 @@ struct DictionariesView: View {
                       return
                     }
                     updated[index].enabled = value
-                    perform { try await library.save(updated, for: language) }
+                    perform { try await save(updated) }
                   })
               )
               .disabled(editMode.isEditing)
@@ -75,14 +67,14 @@ struct DictionariesView: View {
             .onMove { indices, destination in
               var updated = items
               updated.move(fromOffsets: indices, toOffset: destination)
-              perform { try await library.save(updated, for: language) }
+              perform { try await save(updated) }
             }
           } header: {
             Text("Lookup order")
           } footer: {
             if editMode.isEditing {
               Text("Drag a dictionary to change its priority.")
-            } else if library.enabled(language).isEmpty {
+            } else if !items.contains(where: { $0.enabled }) {
               Text("All dictionaries are off. New cards use the sample dictionary.")
             } else if items.count == 1 {
               Text("Swipe left to remove this dictionary. Saved cards keep their definitions.")
@@ -95,7 +87,7 @@ struct DictionariesView: View {
           .disabled(busy)
         }
       }
-      .navigationTitle("Dictionaries")
+      .navigationTitle("English Dictionaries")
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {
           if items.count > 1 { EditButton().disabled(busy) }
@@ -110,7 +102,14 @@ struct DictionariesView: View {
         do {
           let url = try result.get()
           importing = true
-          perform { try await library.install(url, for: language) }
+          perform {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            // Preserve the previous picker order and sample selection before adding a title.
+            try await store.savePreferences(items, for: .english)
+            _ = try await store.importYomitanArchive(at: url, language: .english)
+            update(try await store.installed(for: .english))
+          }
         } catch { self.error = error.localizedDescription }
       }
       .alert(
@@ -120,7 +119,10 @@ struct DictionariesView: View {
         ), presenting: removing
       ) { item in
         Button("Remove", role: .destructive) {
-          perform { try await library.remove(item, for: language) }
+          perform {
+            try await store.removeDictionary(id: item.id, for: .english)
+            update(items.filter { $0.id != item.id })
+          }
         }
         Button("Cancel", role: .cancel) {}
       } message: { item in
@@ -139,6 +141,16 @@ struct DictionariesView: View {
         Text(error ?? "")
       }
     }
+  }
+
+  private func save(_ updated: [InstalledDictionary]) async throws {
+    try await store.savePreferences(updated, for: .english)
+    update(updated)
+  }
+
+  private func update(_ updated: [InstalledDictionary]) {
+    items = updated
+    firstID = updated.first(where: { $0.enabled })?.id ?? ""
   }
 
   private func perform(_ action: @escaping @MainActor () async throws -> Void) {

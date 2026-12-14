@@ -17,6 +17,28 @@ the system picker, record and replay a sentence, and type a word in any order.
 Tap มะม่วง for an example. Thai, Japanese and English have small, built-in
 sample dictionaries. You can also enter a meaning for any word.
 
+For full English lookup choose **English → English Lookup → Dictionaries**.
+Tap **Import Yomitan ZIP** and select an English v3 dictionary from Files. The English-to-English
+[WTY download](https://yomidevs.github.io/wiktionary-to-yomitan/download/) supports
+inflected forms. Reimporting the same title updates its entries in place
+and keeps its position and switch setting.
+
+Use the switches to enable dictionaries. Tap **Edit** to reorder them.
+Earlier dictionaries break ties between equally ranked entries. Your previous
+first dictionary stays first. Turning every dictionary off brings back the
+built-in samples on New Card. Swipe left and confirm to remove a dictionary.
+Saved cards and queued Anki notes keep their definitions.
+
+Use the card’s sentence or paste a new one, choose **Look Up**, then tap a word or select a phrase.
+The headword picker offers alternatives. Mineki searches the enabled English
+dictionaries together.
+
+For a new lookup, every line of the top entry is checked. Compare entries by
+source, tap **Select all** to add another entry, or toggle individual lines.
+**Clear** affects just that entry. Tap **Use on Card** to apply your choices.
+You can also adjust the same checkboxes on New Card. Identical checked text
+appears once on the saved card. Use **Add Sentence Text** to save the sentence.
+
 - **Finish Later** saves a draft even if you only have a photo or recording.
   Open the tray, select a draft and tap **Resume Draft** to continue.
 - **Add Card** requires a word. It saves locally and clears the form for the
@@ -27,33 +49,6 @@ sample dictionaries. You can also enter a meaning for any word.
 
 Run the app tests with Product → Test. Use a physical iPhone to check camera
 capture and microphone quality. In Simulator, use Photo Library to try a photo.
-
-### Manage offline dictionaries
-
-1. In **New Card**, open the language menu and tap **Dictionaries**.
-   Choose Thai, Japanese or English. This changes which dictionaries you
-   manage without changing the language of the current card.
-2. Tap **Import Yomitan ZIP** and choose a v3 dictionary from Files.
-   New dictionaries start enabled. Importing the same title for the same
-   language replaces its entries and keeps its position and switch setting.
-   Cancelling an import leaves the previous version intact.
-3. Use the switches to choose dictionaries and **Edit** to drag them into
-   priority order. Swipe left and confirm to remove a dictionary. Saved cards
-   and queued Anki notes retain their definitions. If all dictionaries for
-   a language are off, New Card uses the sample dictionary.
-
-Type a word in **New Card** to look it up locally. Meanings for the best
-matching headword show their dictionary names. Equal matches use dictionary
-order. Thai and Japanese support direct word lookup here. Sentence suggestions
-still use the system tokenizer and sample entries.
-
-For English, the English-to-English
-[WTY download](https://yomidevs.github.io/wiktionary-to-yomitan/download/) supports
-inflected forms. **English Lookup** uses the same enabled dictionaries and
-keeps your previous selection after upgrading. Use the card’s sentence or
-paste a new one, choose **Look Up**, then tap a word or select a phrase.
-The headword picker offers alternatives by source. Choose a meaning to set
-the card word and definition. Use **Add Sentence Text** to save the sentence.
 
 ### Connect to Anki
 

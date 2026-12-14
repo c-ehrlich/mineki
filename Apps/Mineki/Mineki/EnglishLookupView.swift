@@ -4,41 +4,34 @@ import SwiftUI
 
 struct EnglishLookupView: View {
   @Environment(\.dismiss) private var dismiss
-  let library: DictionaryLibrary
+  @Binding var dictionaryID: String
   let store: LocalDictionary
-  let choose: (String, String) -> Void
+  let currentWord: String
+  let currentSelection: [MeaningLine]?
+  let choose: (String, DefinitionChoices) -> Void
   @State var sentence: String
+  @State private var installed = [InstalledDictionary]()
   @State private var managing = false
   @State private var error: String?
   @State private var reading = false
   @State private var target: LookupTarget?
-  @State private var results: [LookupMatch]?
+  @State private var results: [HeadwordResult] = []
+  @State private var searched = false
   @State private var selected = 0
+  @State private var edits: [String: [MeaningLine]] = [:]
 
   private struct Request: Equatable {
-    let profile: LanguageProfile
-    let revision: Int
+    let id: String
     let managing: Bool
     let text: String
     let target: LookupTarget?
   }
   private var request: Request {
-    Request(
-      profile: library.profile(.english), revision: library.revision[.english, default: 0],
-      managing: managing, text: sentence, target: target)
-  }
-
-  private func headword(_ match: LookupMatch) -> String {
-    let word = match.entry.word.expression
-    guard let id = match.entry.definitions.first?.dictionary,
-      let source = library.enabled(.english).first(where: { $0.id == id }),
-      library.enabled(.english).count > 1
-    else { return word }
-    return word + " · " + source.title
+    Request(id: dictionaryID, managing: managing, text: sentence, target: target)
   }
 
   private var highlightedRanges: [NSRange] {
-    guard let results, results.indices.contains(selected) else { return [] }
+    guard results.indices.contains(selected) else { return [] }
     return results[selected].ranges
   }
 
@@ -48,14 +41,14 @@ struct EnglishLookupView: View {
         Section {
           Button("Dictionaries", systemImage: "books.vertical") { managing = true }
         } footer: {
-          let names = library.enabled(.english).map(\.title)
-          if names.isEmpty {
+          let enabled = installed.filter(\.enabled)
+          if enabled.isEmpty {
             Text("Import or enable an English Yomitan dictionary to look up words offline.")
           } else {
-            Text(names.joined(separator: ", "))
+            Text(enabled.map(\.title).joined(separator: ", "))
           }
         }
-        if !request.profile.dictionaryIDs.isEmpty {
+        if !dictionaryID.isEmpty {
           Section {
             if reading {
               SentenceReader(
@@ -81,32 +74,25 @@ struct EnglishLookupView: View {
             }
           } footer: {
             if reading {
-              Text("Tap a word or select a phrase. Choose a meaning to add it to your card.")
+              Text("Tap a word or select a phrase. Uncheck any lines you want to leave out.")
             }
           }
-          if let results, reading {
+          if reading && searched {
             if results.indices.contains(selected) {
-              let match = results[selected]
               Section {
                 Picker("Headword", selection: $selected) {
                   ForEach(results.indices, id: \.self) { index in
-                    Text(headword(results[index])).tag(index)
-                  }
-                }
-                ForEach(match.entry.definitions, id: \.html) { meaning in
-                  Button {
-                    choose(match.entry.word.expression, meaning.plainText)
-                    dismiss()
-                  } label: {
-                    Text(meaning.plainText).foregroundStyle(.primary)
+                    Text(results[index].word).tag(index)
                   }
                 }
               } footer: {
-                if !match.steps.isEmpty { Text(match.steps.joined(separator: " · ")) }
+                let steps = results[selected].steps
+                if !steps.isEmpty { Text(steps.joined(separator: " · ")) }
               }
+              DefinitionSections(choices: choices(at: selected))
             } else {
-              Text("No match. Try selecting a different word or phrase.").foregroundStyle(
-                .secondary)
+              Text("No match. Try selecting a different word or phrase.")
+                .foregroundStyle(.secondary)
             }
           }
         }
@@ -117,19 +103,37 @@ struct EnglishLookupView: View {
         ToolbarItem(placement: .cancellationAction) {
           Button("Close") { dismiss() }
         }
+        ToolbarItem(placement: .confirmationAction) {
+          if reading && searched && results.indices.contains(selected) {
+            Button("Use on Card") {
+              choose(results[selected].word, results[selected].choices)
+              dismiss()
+            }
+          }
+        }
       }
       .sheet(isPresented: $managing) {
-        DictionariesView(library: library, language: .english)
+        EnglishDictionariesView(store: store, items: $installed, firstID: $dictionaryID)
+      }
+      .task {
+        do { installed = try await store.englishDictionaries(first: dictionaryID) } catch {
+          self.error = error.localizedDescription
+        }
       }
       .task(id: request) {
         let query = request
-        results = nil
+        searched = false
         selected = 0
-        guard !query.managing, let target = query.target, !query.profile.dictionaryIDs.isEmpty
-        else { return }
+        results = []
+        guard !query.managing, let target = query.target, !query.id.isEmpty else { return }
         do {
-          let found = try await store.lookup(query.text, target: target, in: query.profile)
-          if !Task.isCancelled && query == request { results = found }
+          let profile = try await store.englishProfile(first: query.id)
+          let found = try await store.lookup(query.text, target: target, in: profile)
+          guard !Task.isCancelled, query == request else { return }
+          results = HeadwordResult.group(found) { word in
+            edits[word] ?? (word == currentWord ? currentSelection : nil)
+          }
+          searched = true
         } catch {
           if !Task.isCancelled { self.error = error.localizedDescription }
         }
@@ -142,6 +146,17 @@ struct EnglishLookupView: View {
         Text(error ?? "")
       }
     }
+  }
+
+  // Keep deliberate changes when a new tap or a dictionary change reruns the lookup.
+  private func choices(at index: Int) -> Binding<DefinitionChoices> {
+    Binding(
+      get: { results.indices.contains(index) ? results[index].choices : DefinitionChoices() },
+      set: { choices in
+        guard results.indices.contains(index) else { return }
+        results[index].choices = choices
+        edits[results[index].word] = choices.checked
+      })
   }
 
 }

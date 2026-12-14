@@ -13,12 +13,9 @@ struct NewCardView: View {
   @State private var showAnki = false
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
-  @State private var dictionaries = DictionaryLibrary()
-  @State private var managingDictionaries = false
-  @State private var dictionariesLoaded = false
+  @State private var englishStore: LocalDictionary?
   @State private var showingLookup = false
-  @State private var definitions: [String] = []
-  @State private var definitionSources: [String: String] = [:]
+  @AppStorage("englishDictionary") private var englishID = ""
   @State private var photoBusy = false
   @State private var library = false
   @State private var sentenceEditor = false
@@ -32,16 +29,15 @@ struct NewCardView: View {
   private struct Lookup: Equatable {
     var language: StudyLanguage
     var term: String
-    var profile: LanguageProfile
-    var revision: Int
-    var suspended: Bool
+    var dictionary: String
+    var showingLookup: Bool
   }
 
+  private var usingEnglish: Bool { language == .english && !englishID.isEmpty }
   private var lookup: Lookup {
     .init(
-      language: draft.language, term: draft.term, profile: dictionaries.profile(draft.language),
-      revision: dictionaries.revision[draft.language, default: 0],
-      suspended: showingLookup || managingDictionaries || !dictionariesLoaded)
+      language: draft.language, term: draft.term, dictionary: usingEnglish ? englishID : "",
+      showingLookup: showingLookup)
   }
   private var busy: Bool { audio.busy || photoBusy }
 
@@ -103,7 +99,7 @@ struct NewCardView: View {
         .safeAreaInset(edge: .bottom) {
           if focused == nil { saveBar }
         }
-        .onChange(of: definitions) {
+        .onChange(of: draft.choices.groups) {
           if focused == .word {
             withAnimation { reader.scrollTo(Field.word, anchor: .top) }
           }
@@ -121,12 +117,6 @@ struct NewCardView: View {
             Picker("Language", selection: $language) {
               ForEach(StudyLanguage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            Divider()
-            Button("Dictionaries", systemImage: "books.vertical") {
-              focused = nil
-              audio.stopPlaying()
-              managingDictionaries = true
-            }.disabled(dictionaries.store == nil)
           } label: {
             HStack(spacing: 6) {
               Image(systemName: "globe")
@@ -161,20 +151,14 @@ struct NewCardView: View {
           Button("Done") { focused = nil }
         }
       }
-      .task {
-        do { try await dictionaries.load() } catch { self.error = error.localizedDescription }
-        dictionariesLoaded = true
-      }
-      .sheet(isPresented: $managingDictionaries) {
-        DictionariesView(library: dictionaries, language: language)
-      }
       .sheet(isPresented: $showingLookup) {
-        if let store = dictionaries.store {
+        if let englishStore {
           EnglishLookupView(
-            library: dictionaries, store: store,
-            choose: { word, meaning in
+            dictionaryID: $englishID, store: englishStore,
+            currentWord: draft.term, currentSelection: draft.choices.selection,
+            choose: { word, choices in
               update(word: word)
-              draft.selected = [meaning]
+              draft.choices = choices
             }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
         }
       }
@@ -229,7 +213,7 @@ struct NewCardView: View {
       HStack {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
         TextField(
-          language == .english ? "Look up an English word" : "Look up a \(language.rawValue) word",
+          "Look up a \(language.rawValue) word",
           text: Binding(
             get: { draft.word }, set: { update(word: $0) })
         )
@@ -244,65 +228,31 @@ struct NewCardView: View {
       .id(Field.word)
       if language == .english {
         Button("English Lookup", systemImage: "book") {
-          focused = nil
-          audio.stopPlaying()
-          showingLookup = true
+          do {
+            focused = nil
+            audio.stopPlaying()
+            _ = try openEnglishStore()
+            showingLookup = true
+          } catch { self.error = error.localizedDescription }
         }
-        .disabled(busy || dictionaries.store == nil)
+        .disabled(busy)
       }
-      if draft.term.isEmpty && lookup.profile.dictionaryIDs.isEmpty {
+      if draft.term.isEmpty && !usingEnglish {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 10) { examples }
           VStack(alignment: .leading) { examples }
         }
-      } else {
-        ForEach(definitions, id: \.self) { meaning in
-          let selected = draft.selected.contains(meaning)
-          Button {
-            if selected {
-              draft.selected.removeAll { $0 == meaning }
-            } else {
-              draft.selected.append(meaning)
-            }
-          } label: {
-            HStack(spacing: 12) {
-              Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .font(.title3).foregroundStyle(selected ? Color.accentColor : Color.secondary)
-              VStack(alignment: .leading, spacing: 3) {
-                Text(meaning).foregroundStyle(.primary)
-                if let source = definitionSources[meaning] {
-                  Text(source).font(.caption).foregroundStyle(.secondary)
-                }
-              }
-            }
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .accessibilityAddTraits(selected ? .isSelected : [])
-        }
-      }
-      if !draft.term.isEmpty || !draft.meaning.isEmpty {
-        TextField("Add your own meaning", text: $draft.meaning, axis: .vertical)
-          .focused($focused, equals: .meaning).lineLimit(1...5).id(Field.meaning)
       }
     } footer: {
-      if !lookup.profile.dictionaryIDs.isEmpty {
-        if draft.term.isEmpty {
-          Text(
-            "Using \(dictionaries.enabled(language).map(\.title).joined(separator: ", ")). Manage dictionaries in the language menu."
-          )
-        } else if definitions.isEmpty {
-          Text("No matching entry. You can still save this word.")
-        } else {
-          Text("Select one or more meanings.")
-        }
-      } else if draft.term.isEmpty {
-        Text("Try a word from the sample dictionary.")
-      } else if definitions.isEmpty {
+      if !draft.term.isEmpty && draft.choices.groups.isEmpty && !usingEnglish {
         Text("No sample entry. You can still save this word.")
-      } else {
-        Text("Sample dictionary · Select one or more meanings.")
+      }
+    }
+    DefinitionSections(choices: $draft.choices)
+    if !draft.term.isEmpty || !draft.meaning.isEmpty {
+      Section {
+        TextField("Add your own meaning", text: $draft.meaning, axis: .vertical)
+          .focused($focused, equals: .meaning).lineLimit(1...5).id(Field.meaning)
       }
     }
   }
@@ -349,50 +299,34 @@ struct NewCardView: View {
 
   private func update(word: String) {
     confirmation = nil
-    let before = lookup
     draft.changeLookup(word: word, language: language)
-    if before != lookup { definitions = [] }
   }
 
-  private var restoringSelection: Bool {
-    guard let editing else { return false }
-    return editing.word == draft.term && editing.language == draft.language.rawValue
+  private func openEnglishStore() throws -> LocalDictionary {
+    if let englishStore { return englishStore }
+    let folder = try FileManager.default.url(
+      for: .applicationSupportDirectory, in: .userDomainMask,
+      appropriateFor: nil, create: true)
+    let store = try LocalDictionary(url: folder.appending(path: "Dictionaries.sqlite"))
+    englishStore = store
+    return store
   }
 
   private func loadDefinitions() async {
     let key = lookup
-    guard !key.suspended else { return }
+    guard !showingLookup else { return }
     do {
-      var options: [String] = []
-      var labels: [String: String] = [:]
-      if !key.profile.dictionaryIDs.isEmpty, let store = dictionaries.store {
-        if !key.term.isEmpty {
-          let entries = try await store.lookup(key.term, in: key.profile)
-          let titles = Dictionary(
-            uniqueKeysWithValues: dictionaries.enabled(key.language).map { ($0.id, $0.title) })
-          for entry in entries where entry.word == entries.first?.word {
-            for definition in entry.definitions {
-              let text = definition.plainText
-              if labels[text] == nil {
-                labels[text] = titles[definition.dictionary] ?? definition.dictionary
-                options.append(text)
-              }
-            }
-          }
-        }
+      guard !key.term.isEmpty else { return }
+      let entries: [LookupEntry]
+      if usingEnglish {
+        let store = try openEnglishStore()
+        let profile = try await store.englishProfile(first: key.dictionary)
+        entries = try await store.lookup(key.term, in: profile)
       } else {
-        options = try await draft.definitions(using: dictionary)
+        entries = try await draft.entries(using: dictionary)
       }
       guard !Task.isCancelled, key == lookup else { return }
-      if restoringSelection && draft.selected.isEmpty {
-        draft.selected = editing?.selected ?? []
-      } else if draft.selected.isEmpty, let first = options.first {
-        draft.selected = [first]
-      }
-      let previous = draft.selected.filter { !options.contains($0) }
-      for meaning in previous { labels[meaning] = "Previously selected" }
-      definitionSources = labels
-      definitions = options + previous
+      draft.choices = DefinitionChoices(entries: entries, previous: draft.choices.selection)
     } catch {
       if !Task.isCancelled { self.error = error.localizedDescription }
     }
@@ -402,7 +336,6 @@ struct NewCardView: View {
     audio.stopPlaying()
     focused = nil
     draft = CardDraft(language: language)
-    definitions = []
     editing = nil
   }
 

@@ -20,12 +20,12 @@ public struct NoteComposer: Sendable {
     self.definitionField = definitionField
   }
 
-  /// Omit the selection for the first definition, or pass an explicit selection in display order.
+  /// Default to all lines of the first entry. An explicit selection can be empty.
   public func draft(
     for entry: LookupEntry, selecting selection: [Definition]? = nil,
     deck: String, noteType: String, automaticAudioField: String? = nil
   ) -> NoteDraft {
-    let definitions = selection ?? Array(entry.definitions.prefix(1))
+    let definitions = selection ?? entry.definitionGroups.first ?? []
     var fields = [
       expressionField: Self.escape(entry.word.expression),
       definitionField: definitions.map(\.html).joined(separator: "<br>"),
@@ -82,7 +82,7 @@ extension NoteComposer {
       draft.photo = PhotoAttachment(field: field, id: photo)
     }
 
-    let definitions = selection ?? Array(entry.definitions.prefix(1))
+    let definitions = selection ?? entry.definitionGroups.first ?? []
     let text: [FieldTemplate.Token: String] = [
       .word: escape(entry.word.expression),
       .reading: escape(entry.word.reading ?? ""),
