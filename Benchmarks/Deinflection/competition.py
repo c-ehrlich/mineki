@@ -290,7 +290,8 @@ def main():
     corpus_choice.add_argument("--holdout", action="store_true", help="replay KWDLC")
     corpus_choice.add_argument("--wikipedia", action="store_true", help="exclude both prior suites")
     corpus_choice.add_argument("--examples", action="store_true", help="disjoint dictionary examples")
-    corpus_choice.add_argument("--vocabulary", action="store_true", help="disjoint forward morphology")
+    corpus_choice.add_argument("--vocabulary", type=int, choices=(1, 2), nargs="?", const=1,
+                               help="disjoint forward morphology sample (default 1)")
     parser.add_argument("--lexicon", default="jmdict", choices=("jmdict", "japanese", "combined"),
                         help="optional additional dictionary headwords (see Coverage.md)")
     reference = parser.add_mutually_exclusive_group()
@@ -315,7 +316,11 @@ def main():
         if args.vocabulary:
             from vocabulary import vocabulary
             previous.extend(row for rows in examples([]).values() for row in rows)
-            split, data = "vocabulary", vocabulary(dictionary(), previous)
+            index = dictionary()
+            split, data = "vocabulary", vocabulary(index, previous)
+            if args.vocabulary == 2:
+                previous.extend(row for rows in data.values() for row in rows)
+                split, data = "vocabulary2", vocabulary(index, previous)
         else:
             split, data = "examples", examples(previous)
     if not all(data.values()):

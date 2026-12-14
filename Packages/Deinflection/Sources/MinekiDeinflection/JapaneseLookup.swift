@@ -226,10 +226,21 @@ extension JapaneseDeinflector {
     // Direct continuative and geminate forms compete with nouns.
     if tags.contains("v5t"), span.hasPrefix(stem + "っ") { score += 2 }
     if tags.contains("v5u"), span == stem + "い" { score += 1 }
-    // A longer -jiru stem with its own past or connective ending can
-    // stand on its own alongside the literary -zuru analysis.
+    // A direct godan sound change explains the entire span without
+    // reading -tte as a quotation or -nda as a sentence ending.
+    if span.hasPrefix(stem) {
+      let tail = span.dropFirst(stem.count)
+      if (tail == "った" || tail == "って") && !tags.isDisjoint(with: ["v5r", "v5u", "v5t", "v5k-s"])
+        || (tail == "んだ" || tail == "んで") && !tags.isDisjoint(with: ["v5m", "v5b", "v5n"])
+      {
+        score += 6
+      }
+    }
+    // A longer -jiru stem can stand on its own alongside the literary
+    // -zuru analysis, including before the polite auxiliary.
     if tags.contains("v1"), word.hasSuffix("じる"), stem.count >= 3,
-      span.hasPrefix(stem + "て") || span.hasPrefix(stem + "た")
+      span == stem || span.hasPrefix(stem + "て") || span.hasPrefix(stem + "た")
+        || span.hasPrefix(stem + "ま")
     {
       score += 6
     }

@@ -164,3 +164,26 @@ private let japanese = JapaneseDeinflector()
     #expect(japanese.ranked([other, noun], for: text) == [noun, other])
   }
 }
+
+@Test func directSoundChangesOutrankSentenceEndings() {
+  for (text, first, other) in [
+    (
+      "かぶって", JapaneseEntry(spelling: "かぶる", tags: ["v5r"]),
+      JapaneseEntry(spelling: "かぶ", tags: ["n"], common: true)
+    ),
+    (
+      "くすんだ", JapaneseEntry(spelling: "くすむ", tags: ["v5m"]),
+      JapaneseEntry(spelling: "くす", tags: ["v5s"], common: true)
+    ),
+    (
+      "いった", JapaneseEntry(spelling: "いく", tags: ["v5k-s"], common: true),
+      JapaneseEntry(spelling: "いう", tags: ["v5u"], common: true)
+    ),
+    (
+      "重んじます", JapaneseEntry(spelling: "重んじる", tags: ["v1"]),
+      JapaneseEntry(spelling: "重んずる", tags: ["vz"])
+    ),
+  ] {
+    #expect(japanese.ranked([other, first], for: text) == [first, other])
+  }
+}
