@@ -5,7 +5,30 @@ Look up a word locally, choose definitions and audio, and save the note even
 when both the phone and laptop are offline. Desktop Anki receives notes through
 AnkiConnect over Tailscale and handles AnkiWeb sync. Review stays in Anki.
 
-## Build
+## iPhone app
+
+Open [Mineki.xcodeproj](Apps/Mineki/Mineki.xcodeproj) in Xcode 16 or later
+and run the **Mineki** scheme on iOS 17 or later. For a physical iPhone,
+choose your signing team and a unique bundle identifier. The app references
+the Swift package at the repository root.
+
+**New Card** opens in Thai on first launch. Take a photo or choose one from
+the system picker, record and replay a sentence, and type a word in any order.
+Tap มะม่วง for an example. Thai, Japanese and English have small, built-in
+sample dictionaries. You can also enter a meaning for any word.
+
+- **Finish Later** saves a draft even if you only have a photo or recording.
+  Open the tray, select a draft and tap **Resume Draft** to continue.
+- **Add Card** requires a word. It saves locally and clears the form for the
+  next word. Use the tray to review cards or swipe to delete.
+- Use either save action before closing the app. The current form is in memory.
+  Saved cards and media live in a local SwiftData library separate from the
+  Anki outbox. This version does not sync them or fetch word pronunciations.
+
+Run the app tests with Product → Test. Use a physical iPhone to check camera
+capture and microphone quality. In Simulator, use Photo Library to try a photo.
+
+## Swift package
 
 Open [Package.swift](Package.swift) in Xcode or run `swift test` with Swift 6.
 For a single module, use `swift build --target WordAudio` or
@@ -15,8 +38,8 @@ isolated local servers using Python 3. Linux also needs SQLite development
 headers (`libsqlite3-dev` on Debian).
 
 The package implements note composition, SQLite storage, shared media,
-AnkiConnect discovery and delivery. The iOS app, share extension, dictionary
-engine, pronunciation provider and microphone recorder are still to come.
+AnkiConnect discovery and delivery. The share extension, dictionary engine,
+pronunciation provider and app integration with delivery are still to come.
 
 ## Modules
 

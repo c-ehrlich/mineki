@@ -1,0 +1,117 @@
+import AVFoundation
+import SwiftData
+import Testing
+import UIKit
+
+@testable import Mineki
+
+@MainActor
+struct CaptureTests {
+  @Test func sampleEntriesAreScopedToTheStudyLanguage() async throws {
+    let lookup = SampleDictionary()
+    for language in StudyLanguage.allCases {
+      for word in language.examples {
+        let draft = CardDraft(language: language, word: word)
+        let meanings = try await draft.definitions(using: lookup)
+        #expect(!meanings.isEmpty)
+      }
+    }
+    var draft = CardDraft(word: " มะม่วง\n", meaning: "At the market", photo: Data([1]))
+    draft.selected = try await draft.definitions(using: lookup)
+    #expect(draft.selected == ["mango", "mango tree"])
+    draft.changeLookup(word: "มะม่วง", language: .thai)
+    #expect(draft.selected.count == 2)
+    draft.changeLookup(word: "มะม่วง", language: .english)
+    #expect(draft.selected.isEmpty)
+    #expect(draft.meaning == "At the market")
+    #expect(draft.photo == Data([1]))
+    let missing = try await draft.definitions(using: lookup)
+    #expect(missing.isEmpty)
+  }
+
+  @Test func draftSurvivesReopeningAndFinishesInPlace() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let config = ModelConfiguration(
+      url: folder.appending(path: "Test.store"), cloudKitDatabase: .none)
+    let draft = CardDraft(photo: Data(repeating: 123, count: 200_000), recording: Data([2, 3, 4]))
+    do {
+      let container = try ModelContainer(for: LocalCard.self, configurations: config)
+      let context = container.mainContext
+      #expect(throws: (any Error).self) {
+        try LocalCard.save(CardDraft(word: "   "), finishing: false, replacing: nil, in: context)
+      }
+      #expect(throws: (any Error).self) {
+        try LocalCard.save(draft, finishing: true, replacing: nil, in: context)
+      }
+      try LocalCard.save(draft, finishing: false, replacing: nil, in: context)
+    }
+    let container = try ModelContainer(for: LocalCard.self, configurations: config)
+    let context = container.mainContext
+    let fetch = FetchDescriptor<LocalCard>()
+    let saved = try #require(try context.fetch(fetch).first)
+    #expect(saved.isDraft)
+    #expect(saved.content == draft)
+    var updated = saved.content
+    updated.word = "  มะม่วง "
+    updated.selected = ["mango"]
+    updated.meaning = "At the market"
+    try LocalCard.save(updated, finishing: true, replacing: saved, in: context)
+    let items = try context.fetch(fetch)
+    #expect(items.count == 1)
+    let card = try #require(items.first)
+    #expect(!card.isDraft)
+    updated.word = "มะม่วง"
+    #expect(card.content == updated)
+  }
+
+  @Test func downsamplesLibraryImagesAndRejectsInvalidData() async throws {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2000, height: 1000), format: format)
+    let original = renderer.pngData { ctx in
+      UIColor.blue.setFill()
+      ctx.fill(CGRect(x: 0, y: 0, width: 2000, height: 1000))
+    }
+    let bytes = await ContextPhoto.thumbnail(original)
+    let jpeg = try #require(bytes)
+    let image = try #require(UIImage(data: jpeg))
+    #expect(image.size == CGSize(width: 1800, height: 900))
+    let invalid = await ContextPhoto.thumbnail(Data([1]))
+    #expect(invalid == nil)
+  }
+
+  @Test func recordingDataCanBePlayedAfterSaving() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).m4a")
+    defer { try? FileManager.default.removeItem(at: url) }
+    do {
+      let file = try AVAudioFile(
+        forWriting: url,
+        settings: [
+          AVFormatIDKey: kAudioFormatMPEG4AAC,
+          AVSampleRateKey: 44_100,
+          AVNumberOfChannelsKey: 1,
+        ])
+      let buffer = try #require(
+        AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44100))
+      buffer.frameLength = 44100
+      buffer.floatChannelData?[0].update(repeating: 0, count: 44100)
+      try file.write(from: buffer)
+    }
+    let input = try Data(contentsOf: url)
+    let config = ModelConfiguration(isStoredInMemoryOnly: true)
+    let container = try ModelContainer(for: LocalCard.self, configurations: config)
+    let context = container.mainContext
+    try LocalCard.save(
+      CardDraft(word: "test", recording: input), finishing: true, replacing: nil, in: context)
+    let card = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
+    let data = try #require(card.recording)
+    #expect(SentenceAudio.duration(data) >= 0.9)
+    let audio = SentenceAudio()
+    try audio.play(data)
+    #expect(audio.player?.isPlaying == true)
+    audio.stopPlaying()
+    #expect(audio.player == nil)
+  }
+}
