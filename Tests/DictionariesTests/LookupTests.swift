@@ -195,3 +195,70 @@ private func archive(
   #expect(stream.finished)
   #expect(words == ["🌊", "boats"])
 }
+
+@Test func formEvidenceBeatsDuplicateLinksWithoutSystemAnalysis() async throws {
+  try await fixture { dir, db in
+    let plural = row("axes", ["axis", ["plural"]], "n")
+    let url = try archive(
+      dir,
+      [
+        plural, plural, plural, row("axis", "a line of rotation", "n"),
+        row("axes", ["axe", ["third-person", "singular", "present", "indicative"]], "v"),
+        row("axe", "to cut", "v"),
+        row("kine", "a collective", "n"), row("kine", ["cow", ["plural"]], "n"),
+        row("cow", "an animal", "n"), row("kines", ["kine", ["plural"]], "n"),
+        row("tines", "a separate sense", "n"), row("tines", ["tine", ["plural"]], "n"),
+        row("tine", "a prong", "n"),
+      ])
+    let id = try await db.importYomitanArchive(at: url, language: .english)
+    let profile = LanguageProfile(language: .english, dictionaryIDs: [id])
+    for (input, expected) in [
+      ("axes", ["axe", "axis"]), ("kine", ["kine", "cow"]), ("tines", ["tine", "tines"]),
+    ] {
+      let results = try await db.lookup(input, in: profile)
+      #expect(results.map(\.word.expression) == expected)
+    }
+  }
+}
+
+@Test func separatedVerbUsesObjectShapeAndDictionaryPartOfSpeech() async throws {
+  try await fixture { dir, db in
+    let url = try archive(
+      dir,
+      [
+        row("send", "dispatch", "v"), row("sent", ["send", ["past"]], "v"),
+        row("send back", "return", "v"), row("back", "behind", "adv"),
+        row("line", "mark", "v"), row("line up", "a roster", "n"), row("up", "above", "adv"),
+      ])
+    let id = try await db.importYomitanArchive(at: url, language: .english)
+    let p = LanguageProfile(language: .english, dictionaryIDs: [id])
+    for text in ["I sent them back.", "I sent the blue parcel back."] {
+      let ranges = ["sent", "back"].map { (text as NSString).range(of: $0) }
+      for range in ranges {
+        let results = try await db.lookup(text, target: .tap(range.location), in: p)
+        #expect(results.first?.entry.word.expression == "send back")
+        #expect(results.first?.ranges == ranges)
+      }
+    }
+    let nounOnly = try await db.lookup("We line them up.", target: .tap(3), in: p)
+    #expect(nounOnly.first?.entry.word.expression == "line")
+    let split = try await db.lookup("I sent them. Back home.", target: .tap(2), in: p)
+    #expect(!split.contains { $0.entry.word.expression == "send back" })
+  }
+}
+
+@Test func normalizeFormLinksAndRecoverFromDanglingLinks() async throws {
+  try await fixture { dir, db in
+    let url = try archive(
+      dir,
+      [
+        row("runners‑up", ["runner-up", ["plural"]], "n"), row("runner‑up", "second", "n"),
+        row("cycles", "rhythms", "n"), row("cycles", ["missing", ["plural"]], "n"),
+        row("cycle", "ride a bicycle", "v"),
+      ])
+    let id = try await db.importYomitanArchive(at: url, language: .english)
+    let p = LanguageProfile(language: .english, dictionaryIDs: [id])
+    #expect(try await db.lookup("runners-up", in: p).first?.word.expression == "runner‑up")
+    #expect(try await db.lookup("cycles", in: p).map(\.word.expression) == ["cycles", "cycle"])
+  }
+}

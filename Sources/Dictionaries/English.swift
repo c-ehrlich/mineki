@@ -41,6 +41,7 @@ final class EnglishTagger {
         case .preposition: "prep"
         case .determiner: "det"
         case .conjunction: "conj"
+        case .number: "num"
         default: nil
         }
       return Analysis(lemma: tag(.lemma)?.rawValue, pos: pos)
@@ -64,6 +65,21 @@ struct English {
   // Apostrophes stay inside a token. Hyphens also allow component lookups.
   private static let pattern = try! NSRegularExpression(
     pattern: #"[\p{L}\p{M}\p{N}]+(?:['’‘][\p{L}\p{M}\p{N}]+)*(?:(?<=[sS])['’])?"#)
+  // Modal auxiliaries are independent headwords even when an analyzer relates
+  // their past forms to another modal. Keep the relation as an alternative.
+  static let modals: Set<String> = [
+    "can", "could", "may", "might", "must", "shall", "should", "will", "would",
+  ]
+
+  private static let objectPronouns: Set<String> = [
+    "me", "you", "him", "her", "it", "us", "them", "myself", "yourself", "himself", "herself",
+    "itself", "ourselves", "yourselves", "themselves",
+  ]
+  private static let determiners: Set<String> = [
+    "a", "an", "the", "my", "your", "his", "her", "its", "our", "their", "this", "these", "that",
+    "those",
+  ]
+
   private static let particles: Set<String> = [
     "about", "across", "after", "along", "apart", "around", "aside", "away", "back",
     "by", "down", "forth", "in", "off", "on", "out", "over", "through", "together", "up",
@@ -120,9 +136,16 @@ struct English {
       context[i] = result
       return result
     }
+    func separatedBySpace(_ i: Int) -> Bool {
+      guard i >= 0, i + 1 < words.count else { return false }
+      let start = NSMaxRange(words[i])
+      let gap = NSRange(location: start, length: words[i + 1].location - start)
+      return gap.length > 0
+        && ns.substring(with: gap).allSatisfy { $0.isWhitespace && !$0.isNewline }
+    }
     var analysis = analyze(anchor)
-    analysis.preceding = analyze(anchor - 1).pos
-    analysis.following = analyze(anchor + 1).pos
+    analysis.preceding = separatedBySpace(anchor - 1) ? analyze(anchor - 1).pos : nil
+    analysis.following = separatedBySpace(anchor) ? analyze(anchor + 1).pos : nil
     let key = string(token)
     let bonus = selected == token ? 100 : 0
     if selected == token { probes.removeAll() }
@@ -158,14 +181,28 @@ struct English {
         // unlikely to be a direct object. Keep uncertain senses below the token.
         let adjacent = j == i + 1
         let gap = (i + 1..<j).compactMap { analyze($0).pos }
-        let object = gap.contains { ["pron", "n", "det"].contains($0) }
+        let gapStart = string(words[i + 1]).lowercased()
+        let object =
+          gap.contains { ["pron", "n", "det"].contains($0) }
+          || (gap.isEmpty && !adjacent
+            && (j == i + 2
+              ? Self.objectPronouns.contains(gapStart) : Self.determiners.contains(gapStart)))
         let clause = gap.contains { ["v", "prep", "conj"].contains($0) }
         let part = analyze(j).pos
         let directional = ["up", "off", "out", "away", "back", "down"].contains(particle)
-        let next = analyze(j + 1).pos
-        let hasComplement = next == "det" || next == "pron" || next == "n" || next == "adj"
-        let prepositional = part == "prep" && !directional && hasComplement
-        let possibleVerb = verb.pos == "v" || verb.pos == nil
+        let continues = separatedBySpace(j)
+        let next = continues ? analyze(j + 1).pos : nil
+        let hasComplement =
+          ["det", "pron", "n", "v", "num"].contains(next)
+          || (next == "adj" && separatedBySpace(j + 1) && analyze(j + 2).pos == "n")
+        let article =
+          next == nil && continues && Self.determiners.contains(string(words[j + 1]).lowercased())
+        let prepositional =
+          (!directional && ((part == "prep" && hasComplement) || article))
+          || (next == "num" && part == "adv")
+        let possibleVerb =
+          verb.pos == "v" || verb.pos == nil
+          || (separatedBySpace(i - 1) && analyze(i - 1).pos == "conj")
         let likely =
           adjacent
           ? (possibleVerb && !prepositional)
@@ -214,6 +251,28 @@ struct English {
         priority: bonus + ($0 == base ? (possessive ? 16 : -18) : -40),
         steps: [suffix], forms: $0 == base)
     }
+  }
+
+  /// A possible plural or third-person singular. The caller must verify the
+  /// reverse link, so irregular forms and spelling exceptions remain optional.
+  static func sForm(_ word: String) -> String {
+    if word.hasSuffix("y"), let before = word.dropLast().last, !"aeiou".contains(before) {
+      return String(word.dropLast()) + "ies"
+    }
+    return word + (["s", "x", "z", "ch", "sh"].contains(where: word.hasSuffix) ? "es" : "s")
+  }
+
+  /// Without lexical analysis, prefer specific grammatical evidence to
+  /// counting rows. Dictionaries may repeat a link with unrelated labels.
+  static func inflectionBonus(_ link: Term, for surface: String, among rows: [Term]) -> Int {
+    if link.body.contains("indicative") || link.body.contains("simple") {
+      let person = rows.contains { $0.target == link.target && $0.body.contains("person") }
+      return person ? 20 : 18
+    }
+    if link.body.contains("past") { return 12 }
+    if link.body == "plural" && link.tags.hasPrefix("n ") { return 11 }
+    if link.body.contains("participle") && surface.hasSuffix("ing") { return 10 }
+    return 0
   }
 
   /// Low-priority one-step guesses for dictionaries without form records.

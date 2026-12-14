@@ -120,6 +120,30 @@ private final class Search {
       acronym || $0.lowercased() == probe.key.lowercased() ? nil : $0
     }
     let pos = probe.analysis.pos
+    let lower = probe.key.lowercased()
+    // An apparent inflection may itself be a productive headword. Look for
+    // an inflected form pointing back to this exact noun or verb.
+    var independentNoun = false
+    var independentVerb = false
+    if probe.forms {
+      // Preserve agreement between a regular plural link and the system lemma.
+      if pos != "v" && direct.contains(where: { !$0.target.isEmpty && $0.body == "plural" })
+        && lemma.map(English.sForm) != lower
+        && direct.contains(where: { $0.target.isEmpty && $0.tags.hasPrefix("n ") })
+      {
+        independentNoun = try rows(English.sForm(lower)).contains {
+          $0.target == lower && $0.body == "plural"
+        }
+      }
+      if pos == nil && direct.contains(where: { !$0.target.isEmpty && $0.body.contains("past") })
+        && direct.contains(where: { $0.target.isEmpty && $0.tags.hasPrefix("v ") })
+      {
+        independentVerb = try rows(English.sForm(lower)).contains {
+          $0.target == lower && $0.body.contains("third-person")
+        }
+      }
+    }
+    let modal = (pos == "v" || pos == nil) && English.modals.contains(lower)
     let attributive =
       probe.analysis.following == "n" && pos == "adv"
       && direct.contains { $0.body == "comparative" || $0.body == "superlative" }
@@ -129,6 +153,12 @@ private final class Search {
     func record(_ term: Term, key: String, score: Int, steps: [String], formPOS: Substring? = nil) {
       let tags = term.tags.split(separator: " ")
       var value = score + probe.priority
+      // A noun-only phrase cannot justify treating a gap as a verb object.
+      if !probe.forms && pos == "v" && !tags.contains("v")
+        && tags.contains(where: { ["n", "adj", "adv", "name", "prep"].contains($0) })
+      {
+        value -= 48
+      }
       if let preferred, tags.contains(Substring(preferred)) { value += 6 }
       if let formPOS, tags.contains(formPOS) { value += 2 }
       if steps.isEmpty && term.spelling == key && key.first?.isUppercase == true
@@ -138,8 +168,16 @@ private final class Search {
       }
       if tags.contains("inf") || tags.contains("dialect") { value -= 3 }
       if steps.isEmpty && acronym && term.spelling == probe.key { value += 25 }
-      if steps.isEmpty && (tags.contains("pl-only") || (tags.contains("aux") && pos == "v")) {
-        value += 28
+      if steps.isEmpty && probe.forms {
+        if (tags.contains("n") && independentNoun)
+          || (modal && tags.contains("v") && term.spelling == probe.key)
+        {
+          value += 36
+        } else if independentVerb && tags.contains("v") {
+          value += 6
+        } else if pos != nil && (tags.contains("pl-only") || (tags.contains("aux") && pos == "v")) {
+          value += 28
+        }
       }
       if tags.contains(where: { $0 == "obs" || $0 == "rare" || $0 == "arch" }) {
         value -= 10
@@ -165,6 +203,7 @@ private final class Search {
 
     // Follow one more link only if the first spelling lacks definitions.
     var visited: Set<String> = [probe.key]
+    var resolved = false
     var remainingLinks = 128
     func follow(_ link: Term, depth: Int, steps: [String]) throws {
       let key = Term.key(link.target)
@@ -172,7 +211,7 @@ private final class Search {
       remainingLinks -= 1
       visited.insert(key)
       defer { visited.remove(key) }
-      let targets = try rows(key).filter { $0.spelling == link.target }
+      let targets = try rows(key).filter { Term.key($0.spelling) == key }
       let definitions = targets.filter { $0.target.isEmpty }
       let path = steps + [link.body.isEmpty ? "form" : link.body]
       if definitions.isEmpty {
@@ -183,13 +222,22 @@ private final class Search {
         && (link.body.contains("past") || link.body.contains("plural")
           || link.body.contains("participle") || link.body.contains("singular"))
       {
-        let supported = direct.lazy.filter { $0.target == link.target }.prefix(3).count
-        if pos == nil && probe.forms && !acronym { value += 7 + supported * 3 }
+        if depth == 1 && pos == nil && probe.forms && !acronym {
+          value += English.inflectionBonus(link, for: lower, among: direct)
+        }
         if pos == "n" && link.body == "plural" && !steps.isEmpty { value += 8 }
-        if pos == "v" && link.tags.hasPrefix("v ") && probe.key.hasSuffix("ed") { value += 12 }
+        if pos == "v" && link.tags.hasPrefix("v ") && lower.hasSuffix("ed") { value += 12 }
       }
       if let pos, link.tags.split(separator: " ").contains(Substring(pos)) { value += 5 }
       let degree = link.body.contains("comparative") || link.body.contains("superlative")
+      if degree && pos == nil && probe.forms && link.tags.hasPrefix("adj ")
+        && (lower.hasSuffix("er") || lower.hasSuffix("est"))
+        && direct.contains(where: {
+          $0.target.isEmpty && ($0.tags.hasPrefix("adj ") || $0.tags.hasPrefix("adv "))
+        })
+      {
+        value = max(value, 52)
+      }
       if degree, let pos, pos == "adj" || pos == "adv", probe.analysis.preceding != "particle",
         probe.key.hasSuffix("er") || probe.key.hasSuffix("est")
       {
@@ -197,7 +245,7 @@ private final class Search {
         if link.tags.hasPrefix(expected + " ") { value = max(value, 67) }
       }
       if pos == "v" && link.body.contains("past") && probe.analysis.preceding == "pron"
-        && probe.analysis.following == "pron"
+        && (probe.analysis.following == "pron" || probe.analysis.following == "det")
       {
         value = max(value, 61)
       }
@@ -206,15 +254,18 @@ private final class Search {
         value -= 15
       }
       for term in definitions {
+        resolved = true
         record(
           term, key: key, score: value, steps: path, formPOS: link.tags.split(separator: " ").first)
       }
     }
     let links = direct.filter {
-      !$0.target.isEmpty && ($0.spelling == probe.key || $0.spelling == probe.key.lowercased())
+      guard !$0.target.isEmpty else { return false }
+      let spelling = Term.key($0.spelling)
+      return spelling == probe.key || spelling == lower
     }
     for link in links { try follow(link, depth: 1, steps: probe.steps) }
-    if probe.forms && (links.isEmpty || hits.isEmpty) {
+    if probe.forms && !resolved {
       for root in English.roots(probe.key).sorted() {
         for term in try rows(root) where term.target.isEmpty && term.spelling == root {
           record(term, key: root, score: 12, steps: probe.steps + ["spelling"])
