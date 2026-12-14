@@ -181,14 +181,6 @@ final class DictionaryLibrary {
     return try await store.lookup(term, in: profile)
   }
 
-  func meaning(for word: String, in language: StudyLanguage) async -> String? {
-    guard let entries = try? await lookup(word, in: language),
-      let definition = entries.first?.definitions.first
-    else { return nil }
-    let text = definition.plainText.replacingOccurrences(of: "\n", with: " · ")
-    return text.count > 120 ? String(text.prefix(117)) + "…" : text
-  }
-
   func thaiIndex() async -> ThaiLookup {
     if let thaiCache { return thaiCache }
     let current = revision
