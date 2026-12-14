@@ -62,18 +62,31 @@ private struct Search {
   // already inflected predicate. Look up both without treating the remainder
   // as an untyped dictionary hit.
   private mutating func analyzePredicate(_ text: String) {
+    analyzeAdvice(text)
     for tail in [
       "です", "でしょう", "でしょ", "だろう", "らしい", "そうです", "ようです",
       "ように", "ようだ", "ような", "ようで", "べき", "べきだ", "なら", "よ", "ね", "よね", "んです", "のです", "らしいです",
-      "かもしれない",
+      "かもしれない", "べく", "べきで", "べきです", "よう", "そうだ", "そうだった", "そうでした",
+      "じゃないです", "じゃない", "ではない",
     ]
     where text.hasSuffix(tail) && text.count > tail.count {
       let predicate = String(text.dropLast(tail.count))
+      analyzeAdvice(predicate)
       for (suffix, tag) in Endings.japanese.plainForms where predicate.hasSuffix(suffix) {
         if tag == "v1" && !canEndIchidanStem(predicate.dropLast().last) { continue }
         add(predicate, tag)
       }
       matchEndings(predicate, outer: nil)
+    }
+  }
+
+  // A conditional followed by "good" expresses a suggestion.
+  private mutating func analyzeAdvice(_ text: String) {
+    for adjective in ["いい", "よい", "良い"] where text.hasSuffix(adjective) {
+      let conditional = String(text.dropLast(adjective.count))
+      if conditional.hasSuffix("ば") || conditional.hasSuffix("たら") || conditional.hasSuffix("だら") {
+        matchEndings(conditional, outer: nil)
+      }
     }
   }
 

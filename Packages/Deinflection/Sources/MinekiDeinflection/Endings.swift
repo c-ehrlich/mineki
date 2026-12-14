@@ -54,11 +54,22 @@ struct Endings {
     register("vs-s", "する", ["すんな"])
     register("v5r", "る", ["んな"])
     register("v1", "る", ["んな"])
+    // Literary ra-hen attributive and the short form of suru compounds.
+    register("vr", "り", ["る", "れ", "らず"])
+    register("vs-c", "す", ["し", "して", "した", "せず", "せば"])
+    register("vs-c", "す", ["される", "させる"], outer: "v1")
     adjectives()
   }
 
   private mutating func adjectives() {
-    register("adj-ku", "し", ["き", "く", "けれ"])
+    register("adj-ku", "し", ["き", "く", "けれ", "からず", "かり", "かる"])
+    register("adj-shiku", "し", ["しき", "しく", "しけれ", "しからず", "しかり", "しかる"])
+    // Polite u-onbin changes -aku to -ō and -shiku to -shū.
+    for (a, o) in zip("あかがさざただなはばぱまやらわ", "おこごそぞとどのほぼぽもよろお") {
+      register("adj-i", String(a) + "い", [String(o) + "う"])
+    }
+    register("adj-i", "しい", ["しゅう"])
+    register("adj-i", "い", ["かっ", "そうだ", "そうな", "そうで", "そうでした", "そうだった"])
     register(
       "adj-na", "",
       [
@@ -107,7 +118,7 @@ struct Endings {
       "ないと", "なければならない",
     ]
     let classicalStem = dictionary == "する" ? "せ" : (dictionary == "ずる" ? "ぜ" : negative)
-    let politeForms = ["ます", "ました", "ません", "ませんでした", "ましょう", "なさい"]
+    let politeForms = ["ます", "ました", "ません", "ませんでした", "ましょう", "ませ", "ますた", "なさい"]
     func add(_ endings: [String], outer: String? = nil) {
       register(tag, dictionary, endings, standalone: standalone, outer: outer)
     }
@@ -120,13 +131,17 @@ struct Endings {
     add(["ず", "ずに", "ざる", "ぬ"].map { classicalStem + $0 })
     add(negativeForms.map { negative + $0 })
     add(politeForms.map { polite + $0 })
-    add([polite + "たい", polite + "やすい", polite + "易い", polite + "にくい"], outer: "adj-i")
+    add(["たい", "やすい", "易い", "にくい", "づらい", "辛い", "がましい"].map { polite + $0 },
+        outer: "adj-i")
     add([polite + "たがる"], outer: "v5r")
     add([polite + "そう", polite + "そうだ", polite + "そうです"])
     add(["すぎる", "過ぎる", "始める", "はじめる", "続ける", "つづける"].map { polite + $0 }, outer: "v1")
     add([polite + "終わる", polite + "おわる"], outer: "v5r")
     // Humble constructions can be segmented after the honorific prefix.
     add([polite + "する"], outer: "vs-i")
+    add(["ください", "下さい", "でない", "ではない", "でき", "出来"].map { polite + $0 })
+    add([polite + "できる", polite + "出来る"], outer: "v1")
+    add([polite + "いただく", polite + "頂く"], outer: "v5k")
     add([polite + "いたす", polite + "致す"], outer: "v5s")
 
     // Auxiliary verbs follow the te-form. Contractions preserve voicing.
@@ -140,7 +155,7 @@ struct Endings {
     add([te + "ある"], outer: "v5r-i")
     add(["いる", "る", "みる", "くれる", "あげる"].map { te + $0 }, outer: "v1")
     add([te + "くださる", te + "下さる"], outer: "v5aru")
-    add([te + "いただく", te + "おく", base + (voiced ? "どく" : "とく")], outer: "v5k")
+    add([te + "いただく", te + "頂く", te + "おく", base + (voiced ? "どく" : "とく")], outer: "v5k")
     add(
       [
         te + "しまう", te + "もらう", base + (voiced ? "じゃう" : "ちゃう"),
