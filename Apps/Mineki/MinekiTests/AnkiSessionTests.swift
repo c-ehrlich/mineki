@@ -4,6 +4,7 @@ import MinekiCore
 import Outbox
 import SwiftData
 import Testing
+import UIKit
 
 @testable import Mineki
 
@@ -12,7 +13,7 @@ struct AnkiSessionTests {
   private let catalog = AnkiCatalog(
     decks: ["Thai": 11],
     noteTypes: [
-      "Vocabulary": .init(id: 21, fields: ["Word", "Meaning", "Sentence", "Voice"])
+      "Vocabulary": .init(id: 21, fields: ["Word", "Meaning", "Sentence", "Voice", "Photo"])
     ])
   private let preset = MiningPreset(
     name: "Daily", language: .thai, deck: "Thai",
@@ -111,4 +112,43 @@ struct AnkiSessionTests {
     #expect(!skip.note.needsWordAudio)
   }
 
+  @Test func contextPhotoIsOptInAndUsesTheCapturedJPEG() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = try await offlineSession(root: root)
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 16))
+    let jpeg = renderer.jpegData(withCompressionQuality: 0.85) { ctx in
+      UIColor.orange.setFill()
+      ctx.fill(CGRect(x: 0, y: 0, width: 24, height: 16))
+    }
+    var draft = CardDraft(word: "มะม่วง", selected: ["mango"], photo: jpeg)
+    func capture() throws -> CapturedNote {
+      let bytes = try #require(try session.export(draft))
+      return try JSONDecoder().decode(CardExport.self, from: bytes).note
+    }
+    try await session.setActive(preset, for: .thai)
+    #expect(try capture().draft.photo == nil)
+    var enabled = preset
+    enabled.photo = "Word"
+    await #expect(throws: SetupError.invalidMapping) {
+      try await session.setActive(enabled, for: .thai)
+    }
+    enabled.photo = "Photo"
+    try await session.setActive(enabled, for: .thai)
+    let note = try capture()
+    let store = try #require(session.store)
+    try await store.enqueue(note)
+    let photo = try #require(note.draft.photo)
+    #expect(photo.field == "Photo")
+    #expect(note.draft.fields["Photo"] == nil)
+    draft.photo = nil
+    #expect(try capture().draft.photo == nil)
+    enabled.photo = "Meaning"
+    try await session.setActive(enabled, for: .thai)
+    let reopened = try await offlineSession(root: root)
+    #expect(reopened.active(.thai)?.photo == "Meaning")
+    let restored = try #require(reopened.store)
+    #expect(try await restored.item(id: note.id)?.note.draft.photo == photo)
+    #expect(try Data(contentsOf: restored.media.url(for: photo.file)) == jpeg)
+  }
 }

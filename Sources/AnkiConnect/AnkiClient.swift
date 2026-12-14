@@ -1,15 +1,15 @@
 import MinekiCore
 
-/// Fully rendered fields including sound markers. No pending audio requests cross this boundary.
+/// Fully rendered fields including sound markers and image tags. No pending audio requests cross this boundary.
 public struct AnkiNote: Equatable, Sendable {
   public let deck: String
   public let noteType: String
   public let fields: [String: String]
   public let tags: [String]
-  public let files: [AudioFile]
+  public let files: [MediaFile]
 
   public init(
-    deck: String, noteType: String, fields: [String: String], tags: [String], files: [AudioFile]
+    deck: String, noteType: String, fields: [String: String], tags: [String], files: [MediaFile]
   ) {
     self.deck = deck
     self.noteType = noteType
@@ -24,7 +24,7 @@ public protocol AnkiClient: Sendable {
   func findNotes(tag: String) async throws -> [Int64]
   /// The caller validates field names against the catalog. Return false only for duplicates.
   func canAdd(_ note: AnkiNote) async throws -> Bool
-  func storeMediaFile(_ file: AudioFile) async throws
+  func storeMediaFile(_ file: MediaFile) async throws
   func add(_ note: AnkiNote) async throws -> Int64
 }
 

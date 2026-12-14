@@ -87,6 +87,62 @@
         attachments: attachments))
   }
 
+  @Test(arguments: ["Photo", "Meaning"])
+  func photoDeliveryRetriesWithTheSameJPEGAndOneImageTag(field: String) async throws {
+    try await withServer { server in
+      let store = try SQLiteOutbox(directory: server.directory)
+      let jpeg = Data([0xff, 0xd8, 0xff, 1, 2, 3, 0xff, 0xd9])
+      let photo = PhotoAttachment(field: field, id: try store.media.saveJPEG(jpeg))
+      var note = thai()
+      note.draft.photo = photo
+      try await store.enqueue(note)
+      try await server.configure(fault: "storeMediaFile")
+      await #expect(throws: AnkiError.http(503)) { try await server.worker(store).flush() }
+      #expect(try await server.state().notes.isEmpty)
+      let reopened = try SQLiteOutbox(directory: server.directory)
+      #expect(try await reopened.item(id: note.id) == OutboxItem(note: note, state: .pending))
+      try await server.configure(fault: "afterAdd")
+      await #expect(throws: AnkiError.http(503)) { try await server.worker(reopened).flush() }
+      try await server.worker(reopened).flush()
+      let state = try await server.state()
+      #expect(state.actions.filter { $0 == "addNote" }.count == 1)
+      #expect(
+        state.media == [
+          photo.file.filename: "e548f4fb1b116c93b36672b8c35429c3c20697b299a1a6b52de535046bd9695f"
+        ])
+      let expected =
+        (field == "Meaning" ? "<b>cat</b><br>" : "") + "<img src=\"\(photo.file.filename)\">"
+      #expect(state.notes.values.first?.fields[field] == expected)
+      #expect(try await reopened.history().first?.note.draft == note.draft)
+    }
+  }
+
+  @Test func missingPhotosAndRemovedFieldsBlockOnlyTheirOwnNote() async throws {
+    try await withServer { server in
+      let store = try SQLiteOutbox(directory: server.directory)
+      var missing = thai("missing")
+      let photo = PhotoAttachment(
+        field: "Photo", id: try store.media.saveJPEG(Data([0xff, 0xd8, 0xff, 0xd9])))
+      missing.draft.photo = photo
+      try await store.enqueue(missing)
+      try FileManager.default.removeItem(at: store.media.url(for: photo.file))
+      var renamed = thai("renamed")
+      renamed.draft.photo = PhotoAttachment(
+        field: "OldPhoto", id: try store.media.saveJPEG(Data([0xff, 0xd8, 0xff, 0xd9])))
+      try await store.enqueue(renamed)
+      try await store.enqueue(thai())
+      try await server.worker(store).flush()
+      #expect(
+        try await store.item(id: missing.id)?.state
+          == .failed("Missing local media: \(photo.file.filename)"))
+      #expect(
+        try await store.item(id: renamed.id)?.state == .failed("Missing Anki field: OldPhoto"))
+      let state = try await server.state()
+      #expect(state.media.isEmpty)
+      #expect(state.notes.count == 1)
+    }
+  }
+
   @Test func setupPreservesLastCompleteCatalogOnFailure() async throws {
     try await withServer { server in
       let store = try SQLiteOutbox(directory: server.directory)

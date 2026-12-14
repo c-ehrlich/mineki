@@ -61,6 +61,7 @@ extension NoteComposer {
     }
     let fields = [
       preset.expression, preset.definition, preset.reading, preset.pronunciation, preset.recording,
+      preset.photo,
     ]
     try catalog.validate(
       deck: preset.deck, noteType: preset.noteType, fields: fields.compactMap { $0 })

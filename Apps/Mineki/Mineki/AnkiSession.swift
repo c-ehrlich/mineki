@@ -36,7 +36,7 @@ enum SetupError: LocalizedError, Equatable {
     case .address: "Enter an HTTPS address or the loopback address of a local server."
     case .disconnected: "Connect to Anki and refresh the list of decks first."
     case .pending: "Finish syncing or remove queued notes before disconnecting."
-    case .invalidMapping: "Choose a different field for each part of the card."
+    case .invalidMapping: "Only Meaning and Context Photo can share an Anki field."
     case .destinationChanged: "This card was saved for a different Anki server."
     }
   }
@@ -162,7 +162,13 @@ final class AnkiSession {
       let fields = [preset.expression, preset.definition, preset.pronunciation, preset.recording]
         .compactMap { $0 }
       guard Set(fields).count == fields.count else { throw SetupError.invalidMapping }
-      try catalog.validate(deck: preset.deck, noteType: preset.noteType, fields: fields)
+      // Allow Basic notes to append a photo below the meaning.
+      if let photo = preset.photo, fields.contains(photo), photo != preset.definition {
+        throw SetupError.invalidMapping
+      }
+      try catalog.validate(
+        deck: preset.deck, noteType: preset.noteType,
+        fields: fields + [preset.photo].compactMap { $0 })
       updated.presets.removeAll { $0.id == preset.id }
       updated.presets.append(preset)
     }
@@ -195,6 +201,9 @@ final class AnkiSession {
     if let recording = draft.recording, let field = preset.recording {
       let file = try store.media.save(recording, format: .m4a)
       note.attachments.append(AudioAttachment(field: field, audio: .local(file)))
+    }
+    if let photo = draft.photo, let field = preset.photo {
+      note.photo = PhotoAttachment(field: field, id: try store.media.saveJPEG(photo))
     }
     return try JSONEncoder().encode(
       CardExport(
@@ -286,6 +295,8 @@ final class AnkiSession {
 
   static func message(_ error: Error) -> String {
     switch error {
+    case StorageError.invalidJPEG:
+      "The photo couldn’t be saved for Anki. Choose another photo or remove it."
     case AnkiError.remote(let message): message
     case AnkiError.http(let status): "AnkiConnect returned HTTP \(status)."
     case AnkiError.incompatibleVersion: "AnkiConnect version 6 or newer is required."

@@ -140,7 +140,7 @@ public struct HTTPAnkiClient: AnkiClient, CatalogProvider {
     throw AnkiError.invalidNote(reason)
   }
 
-  public func storeMediaFile(_ file: AudioFile) async throws {
+  public func storeMediaFile(_ file: MediaFile) async throws {
     let url = try await media.url(for: file)
     let data = try Data(contentsOf: url).base64EncodedString()
     let name: String = try await call(

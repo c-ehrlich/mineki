@@ -38,6 +38,13 @@ struct NewCardView: View {
           Section {
             ContextPhoto(data: $draft.photo, busy: $photoBusy, error: $error)
               .disabled(busy)
+            if draft.photo != nil, let preset = anki.active(language) {
+              Label(
+                preset.photo.map { "Send photo to Anki · " + $0 } ?? "Photo stays on iPhone",
+                systemImage: preset.photo == nil ? "iphone" : "photo"
+              )
+              .font(.footnote).foregroundStyle(.secondary)
+            }
           }
           Section {
             SentenceControl(data: $draft.recording, error: $error, audio: audio)
