@@ -28,15 +28,23 @@ private struct Search {
 
   mutating func analyze(_ candidate: Candidate) {
     let text = candidate.lemma
+    if candidate.partOfSpeech == nil {
+      if canEndIchidanStem(text.last) { add(text + "る", "v1") }
+      add(text + "い", "adj-i")
+    }
     for ending in Endings.byLast[text.last] ?? [] {
       // Only peel an auxiliary if the outer conjugation agrees with its class.
       guard candidate.partOfSpeech == nil || candidate.partOfSpeech == ending.outerTag,
             text.hasSuffix(ending.surface) else { continue }
       let root = text.dropLast(ending.surface.count)
       guard !root.isEmpty || ending.allowsEmptyRoot else { continue }
-      if ending.tag == "v1", let last = root.last, ("ぁ"..."ゖ").contains(last),
-         !"いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ".contains(last) { continue }
+      if ending.tag == "v1" && !canEndIchidanStem(root.last) { continue }
       add(root + ending.dictionary, ending.tag)
     }
+  }
+
+  private func canEndIchidanStem(_ last: Character?) -> Bool {
+    guard let last else { return false }
+    return !("ぁ"..."ゖ").contains(last) || "いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ".contains(last)
   }
 }

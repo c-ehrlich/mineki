@@ -28,15 +28,21 @@ struct Endings {
          other: ["れば", "よう", "ろ", "よ", "られる", "させる", "れる"])
     verb("vs-i", "する", negative: "し", polite: "し", te: "して",
          other: ["すれば", "しよう", "しろ", "せよ", "される", "させる"], standalone: true)
+    verb("vs-s", "する", negative: "し", polite: "し", te: "して",
+         other: ["すれば", "しよう", "しろ", "せよ", "される", "させる", "せられる"])
+    verb("vz", "ずる", negative: "じ", polite: "じ", te: "じて",
+         other: ["ずれば", "じよう", "じろ", "ぜよ", "じられる", "じさせる"])
     verb("vk", "くる", negative: "こ", polite: "き", te: "きて",
          other: ["くれば", "こよう", "こい", "こられる", "こさせる", "これる"], standalone: true)
     verb("vk", "来る", negative: "来", polite: "来", te: "来て",
          other: ["来れば", "来よう", "来い", "来られる", "来させる", "来れる"], standalone: true)
     verb("v5aru", "る", negative: "ら", polite: "い", te: "って",
          other: ["い", "れば", "ろう", "られる", "らせる"])
+    register("adj-na", "", ["な", "なら", "で", "だ", "です", "でした", "だった", "だったら",
+                           "ではない", "ではなかった", "じゃない", "じゃなかった", "ではありません"])
     register("adj-i", "い", ["く", "くて", "かった", "かったら", "かったり", "ければ",
                               "くない", "くなかった", "くなければ", "くありませんでした",
-                              "そう", "さ", "くありません", "くても"])
+                              "そう", "さ", "くありません", "くても", "さそう"])
     register("adj-i", "い", ["すぎる"], outer: "v1")
     register("adj-i", "い", ["がる"], outer: "v5r")
   }
@@ -59,12 +65,13 @@ struct Endings {
       register(tag, dictionary, endings, standalone: standalone, outer: outer)
     }
 
+    if !polite.isEmpty { add([polite]) }
     add(other.filter { !$0.hasSuffix("る") })
     add(other.filter { $0.hasSuffix("る") }, outer: "v1")
     add([te, past, past + "ら", past + "り", dictionary + "な"])
     add(negativeForms.map { negative + $0 })
     add(politeForms.map { polite + $0 })
-    add([polite + "たい", polite + "やすい", polite + "にくい"], outer: "adj-i")
+    add([polite + "たい", polite + "やすい", polite + "易い", polite + "にくい"], outer: "adj-i")
     add([polite + "たがる"], outer: "v5r")
     add([polite + "すぎる"], outer: "v1")
 
