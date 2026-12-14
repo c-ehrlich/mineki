@@ -7,7 +7,7 @@
 | Concern | Approach | Prior art |
 |---|---|---|
 | Anki collection, review, scheduling (FSRS), sync, media | Embed Anki's Rust core (`rslib`) as an xcframework behind a 4-function C bridge taking protobuf bytes, the same pattern as AnkiDroid's `Anki-Android-Backend` (`open` / `close` / `runMethodRaw`) | [antigluten/amgi](https://github.com/antigluten/amgi) (SwiftUI + rslib, AGPL, active) |
-| Sync target | Self-hosted `anki --syncserver` (over Tailscale). **AnkiWeb forbids third-party clients**, so desktop and AnkiMobile need to point at the same server | Amgi removed AnkiWeb sync 2026-12-13 after talking to the Anki team |
+| Sync target | Self-hosted `anki --syncserver` (over Tailscale). **AnkiWeb only allows approved clients**: Anki, AnkiMobile, AnkiDroid and AnkiUniversal, all official or semi-official. No new client has been approved, so desktop and AnkiMobile need to point at the same self-hosted server | Amgi removed AnkiWeb sync 2026-12-13 after talking to the Anki team |
 | Yomitan dictionaries (import, deinflection, lookup) | [hoshidicts](https://github.com/Manhhao/hoshidicts), a C++ library packaged with Swift Package Manager that imports Yomitan zips and does Yomitan-style deinflection. Alternative: run [yomitan-core](https://github.com/louismollick/yomitan-core) in JavaScriptCore | Hoshi Reader (App Store, GPL) |
 | Glossary rendering (structured content) | WKWebView + Yomitan's `structured-content-generator.js`, ported to emit HTML strings (as Hoshi does) | Hoshi `Features/Popup/popup.js` |
 | Audio sources | S3 bucket holds the raw files; the app ships or downloads `entries.db` (the local-audio-yomichan SQLite index) and builds signed URLs locally. Optionally add a tiny Worker/Lambda that speaks the Yomitan `audioSourceList` JSON so desktop Yomitan can share the bucket | [local-audio-yomichan](https://github.com/yomidevs/local-audio-yomichan) |
@@ -34,7 +34,7 @@ Amgi is already a SwiftUI Anki client on rslib with review, decks, sync, and wid
 
 ## Licensing
 
-Anki (rslib) is AGPL-3.0, while Yomitan, hoshidicts `main` and AnkiDroid are GPL-3.0. Personal use and sideloading carry no obligations. Sharing builds via TestFlight means publishing the source. The App Store is effectively off the table: GPL/AGPL conflicts with Apple's terms, and the Anki team objects.
+Anki (rslib) is AGPL-3.0, while Yomitan, hoshidicts `main` and AnkiDroid are GPL-3.0. AnkiMobile can be on the App Store because Ankitects owns the copyright. They aren't bound by the AGPL they grant to others, and outside contributors license their code under BSD-3 (see `CONTRIBUTORS`) so it can be reused in AnkiMobile and AnkiWeb. The AGPL only restricts *us* as licensees. Personal use and sideloading carry no obligations. Sharing builds via TestFlight means publishing the source. The App Store is effectively off the table: GPL/AGPL conflicts with Apple's terms, and the Anki team objects.
 
 ## Fallback without the rslib engine
 
