@@ -87,3 +87,32 @@ The two vocabulary samples use the same JMdict release under the same
 CC BY-SA 4.0 terms. The benchmark applies independently written forward
 conjugation rules to sampled spellings. Generated inputs and reports stay
 in the ignored cache. The Swift package contains no sample data.
+
+## Six-text transfer audit
+
+The first five sources come from Aozora Bunko. Each linked text carries
+[CC BY 2.1 Japan](https://creativecommons.org/licenses/by/2.1/jp/).
+For translations the credit applies to the Japanese translation.
+
+- [本の未来](https://www.aozora.gr.jp/cards/000055/files/56499_51225.html) by 富田倫生.
+- [人生は擬似体験ゲーム](https://www.aozora.gr.jp/cards/001955/files/58807_63585.html) by 太田健一.
+- [サセックスの吸血鬼](https://www.aozora.gr.jp/cards/000009/files/55882_50046.html) by Arthur Conan Doyle, translated by 大久保ゆう.
+- [モペットちゃんのものがたり](https://www.aozora.gr.jp/cards/001505/files/54918_53258.html) by Beatrix Potter, translated by おおくぼ ゆう.
+- [ぼくら　ふたり](https://www.aozora.gr.jp/cards/001960/files/58821_62674.html) by A. A. Milne, translated by 大久保ゆう.
+
+[SCP-040-JP — ねこですよろしくおねがいします](https://scp-jp.wikidot.com/scp-040-jp)
+by © Ikr_4185, revision 31 on SCP-JP, carries
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+Preserve the attribution and share-alike terms for adaptations.
+
+The audit strips markup, illustrations, ruby readings and editorial
+annotations, then segments text and assigns provisional labels locally.
+It pins file hashes for Aozora and the extracted article hash for SCP-JP
+to tolerate dynamic page elements. Only aggregate results are published.
+Retain the original licenses and credits with any reused data.
+
+The optional labeler uses [fugashi 1.4.0](https://pypi.org/project/fugashi/1.4.0/)
+(MIT) with MeCab (BSD option), and [unidic-lite 1.0.8](https://github.com/polm/unidic-lite)
+with UniDic 2.1.2 (UniDic Consortium, BSD option). See the installed
+LICENSE, LICENSE.mecab and dictionary COPYING and BSD notices.
+These dependencies stay outside the Swift package.

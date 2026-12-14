@@ -284,6 +284,56 @@ def coverage_audit(report, index, sources):
     return ceiling
 
 
+def evaluate(data, split, lexicon, reference=None, broad=False, timing=False):
+    """Run all engines once for the union of requested spellings and their prefixes."""
+    terms = sorted({p for rows in data.values() for _, t, _ in rows for p in prefixes(t)})
+    path = CACHE / f"competition-{split}.txt"
+    path.write_text("".join(t + "\n" for t in terms))
+    runner = reference
+    if not runner:
+        project = ROOT / "Runner"
+        build = ["swift", "build", "-c", "release", "--package-path", project]
+        subprocess.run(build, check=True)
+        runner = Path(subprocess.check_output(build + ["--show-bin-path"], text=True).strip()) / "Runner"
+    if timing:
+        time_engines(runner, path, len(terms), not reference)
+        return None
+    index = dictionary()
+    common = set(json.loads((CACHE / "common.json").read_text()))
+    yt = yomitan(path)
+    swift = json.loads(subprocess.check_output([runner, "--with-fragments"], input=path.read_bytes()))
+    # Earlier runners ignore the switch and return the original flat map.
+    if isinstance(swift.get("primary"), dict):
+        swift, fragments = swift["primary"], swift["fragments"]
+    else:
+        fragments = {}
+    engines = {"jiten": baseline(path), "yomitan": yt["results"], "swift": swift}
+    if any(forms.keys() != set(terms) for forms in engines.values()):
+        raise ValueError("Missing terms")
+    sources = {}
+    raw = None
+    if lexicon != "jmdict":
+        from lexicon import reverse_glosses, japanese_dictionary, supplement
+        japanese = japanese_dictionary()
+        english = reverse_glosses() if lexicon == "combined" else {}
+        keys = {word for engine in engines.values() for forms in engine.values() for word, _ in forms}
+        keys.update(word for forms in fragments.values() for word, _ in forms)
+        if not reference and not broad:
+            raw = {}
+        sources = supplement(keys, index, japanese, english, raw)
+    include_fragments(swift, fragments, index, broad)
+    report = compete(data, engines, yt["flags"], index, common, runner, broad)
+    if not broad:
+        verify_lookup(runner, data, engines["swift"], index, common, report["ranked"], raw)
+    # Only after ranking, check whether a missing target would have a
+    # dictionary entry. These audit-only lookups cannot affect any results.
+    if lexicon != "jmdict":
+        targets = {w for rows in data.values() for _, _, labels in rows for w in labels}
+        sources.update(supplement(targets, index, japanese, english))
+    coverage_audit(report, index, sources)
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     corpus_choice = parser.add_mutually_exclusive_group()
@@ -325,51 +375,10 @@ def main():
             split, data = "examples", examples(previous)
     if not all(data.values()):
         raise ValueError(f"Empty group in {split}")
-    terms = sorted({p for rows in data.values() for _, t, _ in rows for p in prefixes(t)})
-    path = CACHE / f"competition-{split}.txt"
-    path.write_text("".join(t + "\n" for t in terms))
-    runner = args.runner
-    if not runner:
-        project = ROOT / "Runner"
-        build = ["swift", "build", "-c", "release", "--package-path", project]
-        subprocess.run(build, check=True)
-        runner = Path(subprocess.check_output(build + ["--show-bin-path"], text=True).strip()) / "Runner"
+    report = evaluate(data, split, args.lexicon, args.runner, args.family, args.time)
     if args.time:
-        return time_engines(runner, path, len(terms), not args.runner)
-    index = dictionary()
-    common = set(json.loads((CACHE / "common.json").read_text()))
-    yt = yomitan(path)
-    swift = json.loads(subprocess.check_output([runner, "--with-fragments"], input=path.read_bytes()))
-    # Earlier runners ignore the switch and return the original flat map.
-    if isinstance(swift.get("primary"), dict):
-        swift, fragments = swift["primary"], swift["fragments"]
-    else:
-        fragments = {}
-    engines = {"jiten": baseline(path), "yomitan": yt["results"], "swift": swift}
-    if any(forms.keys() != set(terms) for forms in engines.values()):
-        raise ValueError("Missing terms")
-    sources = {}
-    raw = None
-    if args.lexicon != "jmdict":
-        from lexicon import reverse_glosses, japanese_dictionary, supplement
-        japanese = japanese_dictionary()
-        english = reverse_glosses() if args.lexicon == "combined" else {}
-        keys = {word for engine in engines.values() for forms in engine.values() for word, _ in forms}
-        keys.update(word for forms in fragments.values() for word, _ in forms)
-        if not args.runner and not args.family:
-            raw = {}
-        sources = supplement(keys, index, japanese, english, raw)
-    include_fragments(swift, fragments, index, args.family)
-    report = compete(data, engines, yt["flags"], index, common, runner, args.family)
-    if not args.family:
-        verify_lookup(runner, data, engines["swift"], index, common, report["ranked"], raw)
+        return
     passed = passes(report)
-    # Only after ranking, check whether a missing target would have a
-    # dictionary entry. These audit-only lookups cannot affect any results.
-    if args.lexicon != "jmdict":
-        targets = {w for rows in data.values() for _, _, labels in rows for w in labels}
-        sources.update(supplement(targets, index, japanese, english))
-    coverage_audit(report, index, sources)
     suffix = "" if args.lexicon == "jmdict" else f"-{args.lexicon}"
     if args.family:
         suffix += "-family"
