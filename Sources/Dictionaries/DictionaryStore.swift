@@ -230,6 +230,7 @@ extension DictionaryStore: DictionaryLookup {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, !profile.dictionaryIDs.isEmpty else { return [] }
     let enabled = try enabledDictionaries(for: profile.dictionaryIDs)
+      .filter { $0.0.kind != .pitch }
     guard !enabled.isEmpty else { return [] }
     switch profile.language {
     case .japanese:

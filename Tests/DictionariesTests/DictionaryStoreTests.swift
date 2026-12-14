@@ -168,6 +168,28 @@ struct DictionaryStoreTests {
     #expect(entries.first?.definitions.map(\.text) == ["to see"])
   }
 
+  @Test func pitchBanksDoNotBecomeDefinitions() async throws {
+    let folder = try makeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let meanings = try zip([
+      ("index.json", json(["title": "Meaning Test", "format": 3])),
+      ("term_bank_0.json", json([["見る", "みる", "", "", 0, ["to see"], 0, ""]])),
+    ])
+    let pitch = try zip([
+      ("index.json", json(["title": "Pitch Test", "format": 3])),
+      ("term_bank_0.json", json([["見る", "みる", "", "", 0, ["LHH"], 0, ""]])),
+    ])
+    let store = try DictionaryStore(directory: folder.appending(path: "Dictionaries"))
+    let terms = try await store.importArchive(at: meanings)
+    let pitchDictionary = try await store.importArchive(at: pitch, archiveName: "pitch-test.zip")
+    #expect(pitchDictionary.kind == .pitch)
+
+    let profile = LanguageProfile(
+      language: .japanese, dictionaryIDs: [pitchDictionary.id, terms.id])
+    let entries = try await store.lookup("みる", in: profile)
+    #expect(entries.first?.definitions.map(\.text) == ["to see"])
+  }
+
   @Test func reimportingTheSameDictionaryReplacesIt() async throws {
     let folder = try makeFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
