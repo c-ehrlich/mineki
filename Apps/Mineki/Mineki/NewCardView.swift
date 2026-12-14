@@ -12,6 +12,7 @@ struct NewCardView: View {
   @State private var definitions: [String] = []
   @State private var photoBusy = false
   @State private var library = false
+  @State private var sentenceEditor = false
   @State private var discard = false
   @State private var error: String?
   @State private var confirmation: String?
@@ -38,6 +39,29 @@ struct NewCardView: View {
           Section {
             SentenceControl(data: $draft.recording, error: $error, audio: audio)
               .disabled(photoBusy)
+            Button {
+              audio.stopPlaying()
+              focused = nil
+              sentenceEditor = true
+            } label: {
+              HStack(spacing: 12) {
+                Image(systemName: "text.quote").foregroundStyle(.tint).frame(width: 44)
+                if draft.sentence.isEmpty {
+                  Text(draft.recording == nil ? "Add Sentence Text" : "Transcribe or Type Sentence")
+                    .foregroundStyle(.tint)
+                } else {
+                  SentenceText(sentence: draft.sentence, word: draft.term).lineLimit(3)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                  .foregroundStyle(.tertiary)
+              }
+              .frame(minHeight: 36)
+              .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Edit the sentence or choose a word")
+            .disabled(busy)
           }
           wordSection
           if !draft.term.isEmpty && !audioSources.ids(for: language).isEmpty {
@@ -95,6 +119,13 @@ struct NewCardView: View {
         ToolbarItemGroup(placement: .keyboard) {
           Spacer()
           Button("Done") { focused = nil }
+        }
+      }
+      .sheet(isPresented: $sentenceEditor) {
+        SentenceEditor(draft: draft) { text, word in
+          confirmation = nil
+          draft.sentence = text
+          if let word { update(word: word) }
         }
       }
       .sheet(isPresented: $library) {

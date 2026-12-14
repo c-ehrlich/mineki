@@ -29,6 +29,28 @@ sample dictionaries. You can also enter a meaning for any word.
 Run the app tests with Product → Test. Use a physical iPhone to check camera
 capture and microphone quality. In Simulator, use Photo Library to try a photo.
 
+### Choose a word from a sentence
+
+Tap **Add Sentence Text** to type or paste a sentence. If you have a recording,
+tap **Transcribe or Type Sentence** to replay it and optionally transcribe it.
+Mineki [requires on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition).
+Language support depends on the device. If unavailable or permission is
+denied, the recording stays on the card and you can still type.
+
+Try **มะม่วงลูกนี้หวานอร่อยมาก** in Thai. Tap **หวาน** to look up “sweet”
+and keep the full sentence as context. **Done** keeps the current word.
+**Finish Later** also works with just a sentence. A draft can be resumed
+from the library.
+
+Word suggestions combine Apple's word tokenizer with the built-in sample
+entries. Thai uses the local [ThaiLookup package](Packages/ThaiLookup) to
+find dictionary spellings in unspaced text. The word field stays editable
+when the suggestions miss a word or split it incorrectly.
+
+[Choose a word](docs/screenshots/sentence/suggestions.png) ·
+[Review the card](docs/screenshots/sentence/selected.png) ·
+[Open it in the library](docs/screenshots/sentence/library.png)
+
 ### Word audio at sync
 
 1. Install [Local Audio Server for Yomichan](https://ankiweb.net/shared/info/1045800357)

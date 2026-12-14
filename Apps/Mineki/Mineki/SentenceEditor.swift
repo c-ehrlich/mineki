@@ -1,0 +1,151 @@
+import SwiftUI
+
+struct SentenceText: View {
+  let sentence: String
+  let word: String
+
+  var body: some View {
+    Text(highlighted)
+  }
+
+  private var highlighted: AttributedString {
+    var value = AttributedString(sentence)
+    if !word.isEmpty, let range = value.range(of: word, options: .caseInsensitive) {
+      value[range].foregroundColor = .accentColor
+      value[range].inlinePresentationIntent = .stronglyEmphasized
+    }
+    return value
+  }
+}
+
+struct SentenceEditor: View {
+  let draft: CardDraft
+  let apply: (String, String?) -> Void
+  @State private var text: String
+  @State private var suggestions: [SentenceWord] = []
+  @State private var audio = SentenceAudio()
+  @State private var transcribing = false
+  @State private var confirmReplace = false
+  @State private var error: String?
+  @Environment(\.dismiss) private var dismiss
+  @FocusState private var editing: Bool
+
+  init(draft: CardDraft, apply: @escaping (String, String?) -> Void) {
+    self.draft = draft
+    self.apply = apply
+    _text = State(initialValue: draft.sentence)
+  }
+
+  var body: some View {
+    NavigationStack {
+      List {
+        if let recording = draft.recording {
+          Section {
+            SentenceControl(
+              data: .constant(recording), error: $error, audio: audio, mode: .sentence
+            )
+            .disabled(transcribing)
+            if transcribing {
+              HStack {
+                ProgressView()
+                Text("Transcribing…")
+                Spacer()
+                Button("Stop") { transcribing = false }.buttonStyle(.borderless)
+              }
+            } else {
+              Button("Transcribe on This iPhone", systemImage: "waveform.and.mic") {
+                if text.isEmpty { transcribing = true } else { confirmReplace = true }
+              }
+              .confirmationDialog(
+                "Replace sentence text?", isPresented: $confirmReplace, titleVisibility: .visible
+              ) {
+                Button("Replace with Transcript") { transcribing = true }
+              }
+            }
+          } footer: {
+            if let error { Text(error) }
+          }
+        }
+
+        Section(draft.language.rawValue) {
+          TextField("Type or paste a sentence", text: $text, axis: .vertical)
+            .lineLimit(2...6).font(.title3).focused($editing).disabled(transcribing)
+        }
+        if !suggestions.isEmpty {
+          Section {
+            ForEach(suggestions, id: \.word) { suggestion in
+              Button {
+                finish(word: suggestion.word)
+              } label: {
+                HStack(spacing: 12) {
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text(suggestion.word).font(.headline).foregroundStyle(.primary)
+                    if let meaning = suggestion.meaning {
+                      Text(meaning).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                  }
+                  Spacer()
+                  Image(systemName: suggestion.word == draft.term ? "checkmark" : "arrow.up.left")
+                    .foregroundStyle(Color.accentColor).accessibilityHidden(true)
+                }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .accessibilityHint("Use this word on the card")
+              .accessibilityAddTraits(suggestion.word == draft.term ? .isSelected : [])
+            }
+          } header: {
+            Text("Choose a Word")
+          } footer: {
+            Text("Tap a word to look it up. Done saves the sentence without changing the word.")
+          }
+          .disabled(transcribing)
+        }
+      }
+      .scrollDismissesKeyboard(.interactively)
+      .navigationTitle("Sentence")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") { finish(word: nil) }.disabled(transcribing)
+        }
+      }
+      .interactiveDismissDisabled(text != draft.sentence)
+      .onAppear { editing = text.isEmpty && draft.recording == nil }
+      .task(id: text) {
+        suggestions = []
+        guard !text.isEmpty else { return }
+        let sentence = text
+        do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+        let results = await SentenceWord.suggestions(in: sentence, language: draft.language)
+        guard !Task.isCancelled, text == sentence else { return }
+        suggestions = results
+      }
+      .task(id: transcribing) {
+        guard transcribing, let recording = draft.recording else { return }
+        audio.stopPlaying()
+        editing = false
+        error = nil
+        do {
+          let result = try await SentenceTranscription.transcribe(
+            recording, language: draft.language)
+          guard !Task.isCancelled else { return }
+          text = result
+        } catch {
+          guard !Task.isCancelled else { return }
+          self.error = error.localizedDescription
+        }
+        transcribing = false
+      }
+    }
+  }
+
+  private func finish(word: String?) {
+    apply(text.trimmingCharacters(in: .whitespacesAndNewlines), word)
+    dismiss()
+  }
+}
