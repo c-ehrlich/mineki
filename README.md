@@ -17,8 +17,11 @@ the system picker, record and replay a sentence, and type a word in any order.
 When you stop a sentence or word recording, Mineki trims the silence before
 and after your voice, keeping a short margin so the first and last sounds
 stay intact. Recordings without clear silence keep their full length.
-Mineki saves new photos as JPEGs at 85% quality. It limits the longest side
-to 1200 pixels and keeps smaller photos at their original size.
+Mineki saves new photos as JPEGs of at most 200 KB, so they upload quickly
+even through a Tailscale relay. It limits the longest side to 1200 pixels and
+keeps smaller photos at their original size. A detailed photo is saved at
+lower quality first (75%, 60%, then 50%), then at 1000, 800 or 640 pixels
+until it fits.
 
 Open **Dictionaries** from the language menu, Library, or English Lookup.
 Select Thai, Japanese or English and choose **Import Yomitan ZIP** to add one
@@ -118,7 +121,8 @@ capture and microphone quality. In Simulator, use Photo Library to try a photo.
    selected when the card was saved. Changes to the library copy do not
    change a queued note.
 4. Mineki tries to deliver when a card is queued, the app becomes active,
-   or connectivity returns. Open **Settings → Sync → Outbox** to check
+   or connectivity returns. While the app is open and notes are waiting, a
+   failed try is repeated after 1, 2, 4 and 8 minutes, then every 15 minutes. Open **Settings → Sync → Outbox** to check
    pending notes, retry blocked notes, send without a missing pronunciation,
    or swipe to remove an unsent note. A note leaves the outbox once Anki has
    it. **Sync Now** retries manually. Use **Refresh Decks and Note Types**
@@ -128,7 +132,12 @@ capture and microphone quality. In Simulator, use Photo Library to try a photo.
    saved while its language didn't send to Anki stays on the iPhone. Open it
    and tap **Send to Anki**, or use **Send Cards to Anki** at the top of the
    Library to send all of them with each language's current fields. Removing
-   a note from the outbox puts its card back to **On iPhone only**.
+   a note from the outbox puts its card back to **On iPhone only**. While
+   cards are waiting, the top of the Library and the card's page show the
+   last error, the time of the next automatic try, and **Sync Now**.
+
+   [Waiting cards](docs/screenshots/sync/library-waiting.png) ·
+   [Waiting card](docs/screenshots/sync/card-waiting.png)
 
    [Library](docs/screenshots/library/send-all.png) ·
    [Card](docs/screenshots/library/card.png) ·

@@ -100,6 +100,29 @@ struct CaptureTests {
     #expect(image.size == CGSize(width: 900, height: 1200))
   }
 
+  @Test func detailedPhotoIsReencodedUnderTheSizeLimit() async throws {
+    // Random pixels are the worst case for JPEG, like a busy street photo.
+    var generator = SystemRandomNumberGenerator()
+    let width = 1600
+    let height = 1200
+    var pixels = [UInt8](repeating: 255, count: width * height * 4)
+    for index in pixels.indices where index % 4 != 3 {
+      pixels[index] = UInt8.random(in: 0...255, using: &generator)
+    }
+    let image = try pixels.withUnsafeMutableBytes { buffer in
+      let context = try #require(
+        CGContext(
+          data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+      return UIImage(cgImage: try #require(context.makeImage()))
+    }
+    let jpeg = try #require(await ContextPhoto.thumbnail(image))
+    #expect(jpeg.count <= ContextPhoto.maxBytes)
+    let decoded = try #require(UIImage(data: jpeg))
+    #expect(decoded.size.width <= 1200 && decoded.size.width / decoded.size.height == 4 / 3)
+  }
+
   @Test func smallLibraryJPEGKeepsItsDimensions() async throws {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1

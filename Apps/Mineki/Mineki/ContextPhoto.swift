@@ -118,6 +118,10 @@ struct ContextPhoto: View {
   }
 
   private nonisolated static let maxPixelSize = 1200
+  /// Attachments are re-encoded until they fit, so every photo uploads in a few seconds.
+  nonisolated static let maxBytes = 200_000
+  private nonisolated static let sides = [maxPixelSize, 1000, 800, 640]
+  private nonisolated static let qualities: [CGFloat] = [0.75, 0.6, 0.5]
 
   nonisolated static func thumbnail(_ bytes: Data) async -> Data? {
     guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
@@ -136,21 +140,30 @@ struct ContextPhoto: View {
   nonisolated static func thumbnail(_ image: UIImage) async -> Data? {
     let size = image.size
     guard size.width > 0, size.height > 0 else { return nil }
-    let scale = min(image.scale, CGFloat(maxPixelSize) / max(size.width, size.height))
-    let bounds = CGRect(
-      x: 0, y: 0, width: max(1, (size.width * scale).rounded()),
-      height: max(1, (size.height * scale).rounded()))
-
-    // Render at pixel scale and give transparent areas a white background for JPEG.
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.opaque = true
-    return UIGraphicsImageRenderer(bounds: bounds, format: format)
-      .jpegData(withCompressionQuality: 0.85) { context in
+    var smallest: Data?
+    // Keep the full size while lowering quality, then shrink. Photos stay small
+    // enough to upload quickly over a Tailscale relay.
+    for side in sides {
+      let scale = min(image.scale, CGFloat(side) / max(size.width, size.height))
+      let bounds = CGRect(
+        x: 0, y: 0, width: max(1, (size.width * scale).rounded()),
+        height: max(1, (size.height * scale).rounded()))
+      // Render at pixel scale and give transparent areas a white background for JPEG.
+      let format = UIGraphicsImageRendererFormat()
+      format.scale = 1
+      format.opaque = true
+      let rendered = UIGraphicsImageRenderer(bounds: bounds, format: format).image { context in
         UIColor.white.setFill()
         context.fill(bounds)
         image.draw(in: bounds)
       }
+      for quality in qualities {
+        guard let data = rendered.jpegData(compressionQuality: quality) else { return nil }
+        if data.count <= maxBytes { return data }
+        smallest = data
+      }
+    }
+    return smallest
   }
 }
 

@@ -152,6 +152,39 @@ struct AnkiSessionTests {
     #expect(card.pendingExport == nil)
   }
 
+  @Test func failedSyncKeepsRetryingWithLongerWaits() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    // Nothing listens on this port, so every pass fails like an unreachable computer.
+    let session = AnkiSession(
+      root: root, retryDelays: [.milliseconds(100), .milliseconds(300)], deliveryRetryDelays: [])
+    let endpoint = try #require(URL(string: "http://127.0.0.1:18888/"))
+    try await session.open(AnkiConnection(endpoint: endpoint), verify: false)
+    try await session.store?.saveCatalog(catalog)
+    await session.reload()
+    try await session.setActive(preset, for: .thai)
+    let container = try ModelContainer(
+      for: LocalCard.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+    let context = container.mainContext
+    let draft = CardDraft(word: "กิน")
+    try LocalCard.save(
+      draft, finishing: true, replacing: nil, export: try session.export(draft), in: context)
+
+    await session.sync(in: context)
+    #expect(session.issue?.hasPrefix("Couldn’t reach Anki.") == true)
+    #expect(session.hasUndelivered)
+    let first = try #require(session.lastAttempt)
+    let firstWait = try #require(session.nextRetry).timeIntervalSince(first)
+    #expect(firstWait > 0.05 && firstWait < 0.2)
+
+    try await Task.sleep(for: .milliseconds(250))
+    let second = try #require(session.lastAttempt)
+    #expect(second > first)
+    let secondWait = try #require(session.nextRetry).timeIntervalSince(second)
+    #expect(secondWait > 0.2)
+  }
+
   @Test func contextPhotoIsOptInAndUsesTheCapturedJPEG() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
