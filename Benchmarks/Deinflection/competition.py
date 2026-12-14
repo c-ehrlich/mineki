@@ -129,6 +129,21 @@ def rank(runner, matches, index, common):
     return ranked
 
 
+def verify_lookup(runner, data, forms, index, common, ranked):
+    # Replay the public lookup API independently of the Python filter.
+    # Include rejected spellings so a POS mismatch cannot go unnoticed.
+    terms = sorted({t for rows in data.values() for _, t, _ in rows})
+    words = {w for candidates in forms.values() for w, _ in candidates if w in index}
+    entries = {w: dict(spelling=w, tags=index[w], common=w in common) for w in words}
+    batch = json.dumps(dict(terms=terms, entries=entries)).encode()
+    results = json.loads(subprocess.check_output([runner, "--lookup"], input=batch))
+    for position, mode in enumerate(("whole", "prefix")):
+        for group in data:
+            for row in ranked[mode]["swift"][group]["rows"]:
+                if results[row["term"]][position] != row["found"]:
+                    raise ValueError(f"Swift lookup differs from benchmark for {row['term']} ({mode})")
+
+
 def passes(results):
     for mode in ("whole", "prefix"):
         best = results["ranked"][mode]["swift"]["balanced"]
@@ -173,7 +188,7 @@ def time_engines(runner, path, n):
     ]:
         samples = [list(map(int, s.split())) for s in invoke().splitlines() if s[:1].isdigit()]
         if (len(samples) != 16 or sum(size for _, _, size in samples[:9]) != n
-                or len(set(map(tuple, (s[1:] for s in samples[9:])))) != 1
+                or {(count, size) for _, count, size in samples[9:]} != {(samples[-1][1], n)}
                 or sum(count for _, count, _ in samples[:9]) != samples[-1][1]):
             raise ValueError(f"Unstable output for {name}")
         times = [ns / (1000 * size) for ns, count, size in samples]
@@ -189,11 +204,14 @@ def main():
     parser.add_argument("--time", action="store_true", help="measure warmed generation instead")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    if args.time and (args.check or args.family):
+        parser.error("--time measures generation only")
     data = development()
     if args.holdout:
         data = holdout(data)
     terms = sorted({p for rows in data.values() for _, t, _ in rows for p in prefixes(t)})
-    path = CACHE / "competition.txt"
+    split = "blind" if args.holdout else "dev"
+    path = CACHE / f"competition-{split}.txt"
     path.write_text("".join(t + "\n" for t in terms))
     project = ROOT / "Runner"
     build = ["swift", "build", "-c", "release", "--package-path", project]
@@ -209,8 +227,9 @@ def main():
     if any(forms.keys() != set(terms) for forms in engines.values()):
         raise ValueError("Missing terms")
     report = compete(data, engines, yt["flags"], index, common, runner, args.family)
+    if not args.family:
+        verify_lookup(runner, data, engines["swift"], index, common, report["ranked"])
     passed = passes(report)
-    split = "blind" if args.holdout else "dev"
     suffix = "-family" if args.family else ""
     output = CACHE / f"competition-{split}{suffix}.json"
     output.write_text(json.dumps(report, ensure_ascii=False) + "\n")

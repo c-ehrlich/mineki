@@ -2,6 +2,22 @@ import Foundation
 import MinekiDeinflection
 
 let japanese = JapaneseDeinflector()
+if CommandLine.arguments.contains("--lookup") {
+  struct Batch: Decodable {
+    let terms: [String]
+    let entries: [String: JapaneseEntry]
+  }
+  let payload = FileHandle.standardInput.readDataToEndOfFile()
+  let batch = try JSONDecoder().decode(Batch.self, from: payload)
+  var result: [String: [[String]]] = [:]
+  for term in batch.terms {
+    result[term] = [false, true].map { scan in
+      japanese.lookup(term, includingPrefixes: scan) { batch.entries[$0] }.map(\.entry.spelling)
+    }
+  }
+  FileHandle.standardOutput.write(try JSONEncoder().encode(result))
+  exit(0)
+}
 if CommandLine.arguments.contains("--rank") {
   let payload = FileHandle.standardInput.readDataToEndOfFile()
   let rows = try JSONDecoder().decode([String: [JapaneseEntry]].self, from: payload)
