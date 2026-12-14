@@ -17,6 +17,14 @@ the system picker, record and replay a sentence, and type a word in any order.
 Tap มะม่วง for an example. Thai, Japanese and English have small, built-in
 sample dictionaries. You can also enter a meaning for any word.
 
+For full English lookup choose **English → English Lookup → Import Yomitan ZIP**
+and select an English v3 dictionary from Files. The English-to-English
+[WTY download](https://yomidevs.github.io/wiktionary-to-yomitan/download/) supports
+inflected forms. Reimporting the same title replaces its local entries.
+Paste a sentence, choose **Look Up**, then tap a word or select a phrase.
+The headword picker offers alternatives. Choose a meaning to set the card
+word and definition. The sentence is temporary lookup context.
+
 - **Finish Later** saves a draft even if you only have a photo or recording.
   Open the tray, select a draft and tap **Resume Draft** to continue.
 - **Add Card** requires a word. It saves locally and clears the form for the
@@ -35,10 +43,10 @@ For a single module, use `swift build --target WordAudio` or
 `swift test --filter DeliveryTests`. No credentials, dictionaries or live Anki
 profile are needed for the tests. On macOS and Linux the HTTP tests start
 isolated local servers using Python 3. Linux also needs SQLite development
-headers (`libsqlite3-dev` on Debian).
+and zlib headers (`libsqlite3-dev` and `zlib1g-dev` on Debian).
 
 The package implements note composition, SQLite storage, shared media,
-AnkiConnect discovery and delivery. The share extension, dictionary engine,
+AnkiConnect discovery and delivery. The share extension,
 pronunciation provider and app integration with delivery are still to come.
 
 ## Modules
@@ -51,7 +59,7 @@ worker or contacting the laptop.
 | --- | --- | --- |
 | [MinekiCore](Sources/MinekiCore) | Language profiles, words, editable drafts, captured notes and durable media references | Foundation |
 | [Deinflection](Sources/Deinflection) | Generate Japanese dictionary candidates with grammatical tags and inflection steps | Foundation |
-| [Dictionaries](Sources/Dictionaries) | Import Yomitan archives and look up inflected words locally | MinekiCore |
+| [Dictionaries](Sources/Dictionaries) | Index Yomitan v3 terms and rank English words and expressions locally | MinekiCore, SQLite, ZIPFoundation, optional NaturalLanguage |
 | [Composer](Sources/Composer) | Map definitions into editable Anki fields | MinekiCore, Dictionaries |
 | [WordAudio](Sources/WordAudio) | List voices from a local index and resolve a choice from cache or S3 | MinekiCore |
 | [Recording](Sources/Recording) | Record, finish or cancel a microphone clip | MinekiCore |
@@ -71,6 +79,24 @@ With no audio source configured, the composer skips automatic pronunciation.
 You can still record your own clip. When automatic audio is requested, a
 queued note keeps its original language and ordered source IDs even if you
 switch profiles while offline.
+
+### English lookup
+
+`LocalDictionary` implements `DictionaryImporter`, `DictionaryLookup` and
+`TextLookup`. Supply original UTF-16 offsets. Results include the dictionary
+entry, the matched ranges in the source string and any transformation steps.
+
+```swift
+let local = try LocalDictionary(url: databaseURL)
+let id = try await local.importYomitanArchive(at: zipURL, language: .english)
+let profile = LanguageProfile(language: .english, dictionaryIDs: [id])
+let matches = try await local.lookup("She handed it over.", target: .tap(15), in: profile)
+```
+
+Import once and reuse the returned ID. Lookup consults enabled dictionaries,
+uses available system language assets and works offline. The importer keeps
+text senses and structured form links, omitting images, CSS and media.
+See the [English benchmark](Benchmarks/English) for coverage and limits.
 
 ### Japanese lookup
 

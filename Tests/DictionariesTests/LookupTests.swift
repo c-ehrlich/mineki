@@ -1,0 +1,197 @@
+import Foundation
+import MinekiCore
+import Testing
+import ZIPFoundation
+
+@testable import Dictionaries
+
+private func row(_ word: String, _ meaning: Any, _ rule: String = "") -> [Any] {
+  [word, "", "", rule, 0, [meaning], -1, ""]
+}
+
+private func fixture(_ test: (URL, LocalDictionary) async throws -> Void) async throws {
+  let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  try await test(
+    dir, LocalDictionary(url: dir.appending(path: "terms.db"), useSystemAnalysis: false))
+}
+
+private func archive(
+  _ dir: URL, _ rows: [[Any]], title: String = "First",
+  source: String = "en", invalidTail: Bool = false
+) throws -> URL {
+  let url = dir.appending(path: UUID().uuidString + ".zip")
+  let zip = try Archive(url: url, accessMode: .create)
+  func add(_ path: String, _ data: Data) throws {
+    try zip.addEntry(
+      with: path, type: .file, uncompressedSize: Int64(data.count),
+      compressionMethod: .deflate
+    ) { offset, count in
+      data.subdata(in: Int(offset)..<Int(offset) + count)
+    }
+  }
+  try add(
+    "index.json",
+    JSONSerialization.data(withJSONObject: [
+      "title": title, "sourceLanguage": source, "format": 3,
+    ]))
+  try add("term_bank_1.json", JSONSerialization.data(withJSONObject: rows))
+  if invalidTail { try add("term_bank_2.json", Data("[[".utf8)) }
+  return url
+}
+
+@Test func bodyAndFormLinksCoexistAndSurviveReopening() async throws {
+  try await fixture { dir, db in
+    let contents: [Any] = [
+      ["tag": "div", "data": ["content": "preamble"], "content": "skip"],
+      [
+        "tag": "ol",
+        "content": [
+          [
+            "tag": "li",
+            "content": [
+              [
+                "tag": "div", "data": ["content": "tags"],
+                "content": [
+                  ["tag": "span", "data": ["content": "tag"], "content": "vt"]
+                ],
+              ],
+              "A < B & C", ["tag": "img", "path": "foo"],
+            ],
+          ],
+          ["tag": "li", "content": "another"],
+        ],
+      ],
+    ]
+    let url = try archive(
+      dir,
+      [
+        row("wound", "an injury", "n"), row("wound", ["wind", ["past"]], "v"),
+        row("wind", ["type": "structured-content", "content": contents], "v"),
+        row("wind", ["wound", ["alternative"]]), row("wound", ["wind", ["participle"]]),
+      ])
+    let id = try await db.importYomitanArchive(at: url, language: .english)
+    let reopened = try LocalDictionary(
+      url: dir.appending(path: "terms.db"), useSystemAnalysis: false)
+    let profile = LanguageProfile(language: .init(rawValue: "en-US"), dictionaryIDs: [id])
+    let entries = try await reopened.lookup("wound", in: profile)
+    #expect(entries.count == 2)
+    let wind = try #require(entries.first { $0.word.expression == "wind" })
+    #expect(wind.definitions.map(\.html) == ["(vt) A &lt; B &amp; C", "another"])
+    #expect(wind.definitions.first?.plainText == "(vt) A < B & C")
+  }
+}
+
+@Test func failedReplacementAndProfiles() async throws {
+  try await fixture { dir, db in
+    let url = try archive(dir, [row("abide", "keep")])
+    let a = try await db.importYomitanArchive(at: url, language: .english)
+    let b = try await db.importYomitanArchive(
+      at: archive(dir, [row("abide", "tolerate")], title: "Second"), language: .english)
+    for bad in [
+      try archive(dir, [row("abide", "different")], invalidTail: true),
+      try archive(dir, [row("abide", "other")], source: "th"),
+    ] {
+      await #expect(throws: DictionaryError.self) {
+        try await db.importYomitanArchive(at: bad, language: .english)
+      }
+    }
+    let profile = LanguageProfile(language: .english, dictionaryIDs: [b, a])
+    let entries = try await db.lookup("abide", in: profile)
+    #expect(entries.flatMap(\.definitions).map(\.html) == ["tolerate", "keep"])
+    for other in [
+      LanguageProfile(language: .thai, dictionaryIDs: [a]),
+      LanguageProfile(language: .english, dictionaryIDs: []),
+    ] {
+      #expect(try await db.lookup("abide", in: other).isEmpty)
+    }
+    let replacement = try archive(dir, [row("adore", "love")])
+    #expect(try await db.importYomitanArchive(at: replacement, language: .english) == a)
+    #expect(try await db.lookup("abide", in: profile).count == 1)
+  }
+}
+
+@Test func tapAndSelectionUseOriginalUTF16() async throws {
+  try await fixture { dir, db in
+    let url = try archive(
+      dir,
+      [
+        row("tore", ["tear", ["past"]], "v"), row("tear up", "rip"),
+        row("hand over", "give"), row("hand", "part"), row("over", "above"),
+        row("runner-up", "second place"), row("can't", "cannot"), row("can", "able"),
+        row("not", "negation"), row("Brno", "city"), row("us", "pronoun"), row("US", "name"),
+      ])
+    let id = try await db.importYomitanArchive(at: url, language: .english)
+    let p = LanguageProfile(language: .english, dictionaryIDs: [id])
+    let sentence = "🪐 She handed it over."
+    let ranges = ["handed", "over"].map { (sentence as NSString).range(of: $0) }
+    for span in ranges {
+      for offset in span.location..<NSMaxRange(span) {
+        let hits = try await db.lookup(sentence, target: .tap(offset), in: p)
+        #expect(hits.contains { $0.ranges == ranges && $0.entry.word.expression == "hand over" })
+      }
+    }
+    for tap in [5, 14] {
+      let torn = try await db.lookup("They tore it up.", target: .tap(tap), in: p)
+      #expect(torn.first?.entry.word.expression == "tear up")
+    }
+    let picked = try await db.lookup(sentence, target: .selection(ranges[1]), in: p)
+    #expect(picked.first?.entry.word.expression == "over")
+    for target in [
+      LookupTarget.tap(-1), .tap(Int.max), .selection(NSRange(location: 0, length: 1)),
+      .selection(NSRange(location: NSNotFound, length: Int.max)),
+    ] {
+      #expect(try await db.lookup(sentence, target: target, in: p).isEmpty)
+    }
+    let phrase = "a runner‑up"
+    for tap in 2..<phrase.utf16.count {
+      let result = try await db.lookup(phrase, target: .tap(tap), in: p)
+      #expect(result.first?.entry.word.expression == "runner-up")
+      #expect(result.first?.ranges == [NSRange(location: 2, length: 9)])
+    }
+    let contraction = try await db.lookup("can’t", in: p)
+    #expect(contraction.first?.word.expression == "can't")
+    #expect(Set(contraction.map(\.word.expression)) == ["can't", "can", "not"])
+    #expect(try await db.lookup("US", in: p).first?.word.expression == "US")
+    #expect(try await db.lookup("Brno’s", in: p).contains { $0.word.expression == "Brno" })
+  }
+}
+
+@Test func validatedSpellingAndCyclicLinksWithoutSystemAssets() async throws {
+  try await fixture { dir, db in
+    let url = try archive(
+      dir,
+      [
+        row("tug", "pull"), row("brave", "bold"), row("party", "gathering"),
+        row("arrived", ["arrival", ["alternative"]]), row("arrival", ["arrived", ["cycle"]]),
+        row("arrived", ["missing", ["unresolved"]]), row("arrival", ["reach", ["variant"]]),
+        row("reach", "attain"),
+      ])
+    let id = try await db.importYomitanArchive(at: url, language: .english)
+    let p = LanguageProfile(language: .english, dictionaryIDs: [id])
+    for (input, result) in [
+      ("tugged", "tug"), ("tugging", "tug"), ("bravest", "brave"),
+      ("parties", "party"), ("arrived", "reach"),
+    ] {
+      #expect(try await db.lookup(input, in: p).map(\.word.expression) == [result])
+    }
+    #expect(try await db.lookup("unknowns", in: p).isEmpty)
+  }
+}
+
+@Test func rowFramingAcrossEveryByte() throws {
+  let json = try JSONSerialization.data(withJSONObject: [
+    row("🌊", String(repeating: "[\"a\\]b]", count: 200)), row("boats", ["boat", ["plural"]]),
+  ])
+  var stream = BankStream()
+  var words = [String]()
+  for byte in json {
+    try stream.push(Data([byte])) { row in
+      let fields = try #require(try JSONSerialization.jsonObject(with: row) as? [Any])
+      words.append(try #require(fields.first as? String))
+    }
+  }
+  #expect(stream.finished)
+  #expect(words == ["🌊", "boats"])
+}
