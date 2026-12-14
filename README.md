@@ -76,8 +76,9 @@ switch profiles while offline.
 
 The independently MIT-licensed [MinekiDeinflection](Packages/Deinflection)
 package has its own SwiftPM manifest. Run `swift test --package-path Packages/Deinflection`
-to test it. See the [reproducible benchmark](Benchmarks/Deinflection) for the
-comparison with Jiten and the held-out results.
+to test it. Its ranked lookup API accepts a local spelling and part-of-speech
+index and can scan prefixes. See the [comparison with Jiten and Yomitan](Benchmarks/Deinflection/Competition.md)
+and the [coverage benchmark](Benchmarks/Deinflection).
 
 The root package continues to expose the [Deinflection](Sources/Deinflection) target.
 Create one `JapaneseDeinflector` and reuse it across lookups.
