@@ -15,7 +15,8 @@ struct EnglishDictionariesTests {
     let db = try LocalDictionary(url: url)
     for title in ["First", "Second", "Third"] {
       _ = try await db.importYomitanArchive(
-        at: dictionaryFixture(in: dir, title: title, meaning: title, extra: false), language: .english)
+        at: dictionaryFixture(in: dir, title: title, meaning: title, extra: false),
+        language: .english)
     }
     #expect(try await db.englishProfile(first: "").dictionaryIDs.isEmpty)
     let previous = try await db.englishProfile(first: "en:Second")

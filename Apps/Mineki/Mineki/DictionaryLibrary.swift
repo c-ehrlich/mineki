@@ -35,7 +35,8 @@ final class DictionaryLibrary {
 
   nonisolated static func bundledArchives(in bundle: Bundle = .main) -> [(name: String, url: URL)] {
     bundledDictionaryNames.compactMap { name in
-      let url = bundle.url(forResource: name, withExtension: "zip")
+      let url =
+        bundle.url(forResource: name, withExtension: "zip")
         ?? bundle.url(forResource: name, withExtension: "zip", subdirectory: "BundledDictionaries")
       return url.map { (name, $0) }
     }
@@ -45,19 +46,6 @@ final class DictionaryLibrary {
     guard installing == nil else { return }
     defer { installing = nil }
     loadError = nil
-    let key = "seededBundledDictionaries"
-    var seeded = Set(defaults.stringArray(forKey: key) ?? [])
-    for (name, url) in archives where !seeded.contains(name) {
-      installing = name
-      do {
-        _ = try await store.importArchive(at: url)
-        seeded.insert(name)
-        defaults.set(Array(seeded), forKey: key)
-      } catch {
-        loadError = "Couldn’t install \(name). \(error.localizedDescription)"
-      }
-    }
-
     do {
       let first = defaults.string(forKey: "englishDictionary")
       let sources: [InstalledDictionary]
@@ -66,27 +54,51 @@ final class DictionaryLibrary {
       } else {
         sources = try await english.installed(for: .english)
       }
-      let installed = try await store.installed()
       inventory[.english] = sources.map {
         Item(id: $0.id, title: $0.title, kind: .terms, count: nil, enabled: $0.enabled)
       }
-      for language in [StudyLanguage.thai, .japanese] {
-        let key = language.tag.rawValue
-        let order = defaults.stringArray(forKey: "dictionaryOrder." + key) ?? []
-        let disabled = Set(defaults.stringArray(forKey: "disabledDictionaries." + key) ?? [])
-        inventory[language] = installed.filter { $0.language == language.tag }.map {
-          Item(
-            id: $0.id, title: $0.title, kind: $0.kind, count: $0.termCount,
-            enabled: $0.kind != .pitch && !disabled.contains($0.id))
-        }.sorted {
-          (order.firstIndex(of: $0.id) ?? Int.max) < (order.firstIndex(of: $1.id) ?? Int.max)
-        }
-      }
-      thaiCache = nil
-      revision += 1
+      try await refreshImportedDictionaries()
     } catch {
       loadError = error.localizedDescription
+      return
     }
+    let key = "seededBundledDictionaries"
+    var seeded = Set(defaults.stringArray(forKey: key) ?? [])
+    for (name, url) in archives where !seeded.contains(name) {
+      installing = name
+      do {
+        _ = try await store.importArchive(at: url)
+        seeded.insert(name)
+        defaults.set(Array(seeded), forKey: key)
+        try await refreshImportedDictionaries()
+      } catch {
+        loadError = "Couldn’t install \(name). \(error.localizedDescription)"
+      }
+    }
+
+  }
+
+  private func refreshImportedDictionaries() async throws {
+    let installed = try await store.installed()
+    let legacy = defaults.data(forKey: "enabledDictionaryIDs").flatMap {
+      try? JSONDecoder().decode([String: [String]].self, from: $0)
+    }
+    for language in [StudyLanguage.thai, .japanese] {
+      let key = language.tag.rawValue
+      let savedOrder = defaults.stringArray(forKey: "dictionaryOrder." + key)
+      let previous = savedOrder == nil ? legacy?[key] : nil
+      let order = savedOrder ?? previous ?? []
+      let disabled = Set(defaults.stringArray(forKey: "disabledDictionaries." + key) ?? [])
+      inventory[language] = installed.filter { $0.language == language.tag }.map {
+        Item(
+          id: $0.id, title: $0.title, kind: $0.kind, count: $0.termCount,
+          enabled: $0.kind != .pitch && (previous?.contains($0.id) ?? !disabled.contains($0.id)))
+      }.sorted {
+        (order.firstIndex(of: $0.id) ?? Int.max) < (order.firstIndex(of: $1.id) ?? Int.max)
+      }
+    }
+    thaiCache = nil
+    revision += 1
   }
 
   func items(for language: StudyLanguage) -> [Item] { inventory[language] ?? [] }
@@ -188,7 +200,9 @@ final class DictionaryLibrary {
         (try? await store.headwords(for: .thai, dictionaryIDs: profile(for: .thai).dictionaryIDs))
         ?? []
     }
-    let index = ThaiLookup(words.map { ThaiTerm($0) })
+    let index = await Task.detached(priority: .userInitiated) {
+      ThaiLookup(words.map { ThaiTerm($0) })
+    }.value
     if revision == current { thaiCache = index }
     return index
   }

@@ -14,26 +14,22 @@ the Swift package at the repository root.
 
 **New Card** opens in Thai on first launch. Take a photo or choose one from
 the system picker, record and replay a sentence, and type a word in any order.
-Tap มะม่วง for an example. Thai, Japanese and English start with a small,
-built-in sample set. Import real Yomitan dictionaries from
-**Library → Dictionaries** and the word field uses them offline. You can also
-enter a meaning for any word.
+Open **Dictionaries** from the language menu, Library, or English Lookup.
+Select Thai, Japanese or English and choose **Import Yomitan ZIP** to add one
+or more format 3 dictionaries from Files. Each language keeps its own switches
+and lookup order. A declared source language must match your selection.
 
-For full English lookup choose **English → English Lookup → Dictionaries**.
-Tap **Import Yomitan ZIP** and select an English v3 dictionary from Files. The English-to-English
-[WTY download](https://yomidevs.github.io/wiktionary-to-yomitan/download/) supports
-inflected forms. Reimporting the same title updates its entries in place
-and keeps its position and switch setting.
+Tap **Edit** and drag to set priority among equally ranked results. Importing
+the same title in the same language updates it in place and keeps its switch
+and position. Swipe left and confirm to remove a dictionary. Saved cards and
+queued Anki notes keep their definitions. If no definitions are enabled for
+a language, New Card offers sample entries and manual input.
 
-Use the switches to enable dictionaries. Tap **Edit** to reorder them.
-Earlier dictionaries break ties between equally ranked entries. Your previous
-first dictionary stays first. Turning every dictionary off brings back the
-built-in samples on New Card. Swipe left and confirm to remove a dictionary.
-Saved cards and queued Anki notes keep their definitions.
-
-Use the card’s sentence or paste a new one, choose **Look Up**, then tap a word or select a phrase.
-The headword picker offers alternatives. Mineki searches the enabled English
-dictionaries together.
+For English, import a dictionary such as the English-to-English
+[WTY edition](https://yomidevs.github.io/wiktionary-to-yomitan/download/).
+Choose **English Lookup**, use the card’s sentence or paste a new one, then
+choose **Look Up** and tap a word or select a phrase. The headword picker
+offers alternatives from your enabled English dictionaries.
 
 For a new lookup, every line of the top entry is checked. Compare entries by
 source, tap **Select all** to add another entry, or toggle individual lines.
@@ -183,23 +179,15 @@ or split it incorrectly.
 
 Jitendex (Japanese–English) and LEXiTRON (Thai–English) are bundled with the
 app and imported on first launch, so Thai and Japanese lookups work without a
-download. Swipe a dictionary away in **Library → Dictionaries** to reclaim its
-storage; Mineki records that choice and does not reinstall it. Other Yomitan
-dictionaries are added manually with **Import Yomitan Dictionary**.
+download. Removing one frees its index and Mineki remembers the deletion
+across launches. Its original archive remains in the app bundle.
 
-The importer supports the ZIP methods Yomitan archives use, including entries
-with a top-level folder, and infers Thai or Japanese from the headwords when
-`index.json` has no `sourceLanguage`. Definitions are rendered to plain text
-for the list and to sanitized HTML for note fields. Japanese lookup
-deinflects the input and matches JMdict part-of-speech tags in the `rules`
-column, including Jitendex's generic `v5` tag.
-
-Each archive becomes a SQLite file under the app's Application Support
-directory. Turn a dictionary on to use it for lookups in that language; the
-list order is the definition order. Frequency banks rank homographs without
-adding definitions, and pitch banks are stored for later use. Import stays
-entirely on the device, and the app keeps showing the last saved definitions
-while offline.
+English dictionaries share a local SQLite index of terms and form links.
+Thai and Japanese use a separate SQLite file per dictionary. Their importer
+accepts an enclosing folder in a ZIP. Japanese lookup uses the rules column
+to filter deinflections, including generic verb tags. Frequency dictionaries
+can rank homographs. Pitch dictionaries are stored for future use.
+The app shows plain text and saves the lines you choose.
 
 Jitendex is © Stephen Kraus, licensed CC BY-SA 4.0. LEXiTRON is published by
 NECTEC; its open-data portal marks the dataset public but does not state a
@@ -209,8 +197,7 @@ databases add about 610 MB after first launch. Delete the files in
 `Apps/Mineki/Mineki/BundledDictionaries` before building to ship an app with
 no bundled dictionaries.
 
-For a simulator or a prepared device, the package also has a command-line
-importer. Pass the app's `Application Support/Dictionaries` folder:
+To prepare Thai and Japanese dictionaries from the command line, pass the app’s `Application Support/Dictionaries` folder:
 
 ```sh
 swift run dictionary-import \
@@ -219,12 +206,11 @@ swift run dictionary-import \
 
 Use `--lookup <folder> ja 食べた` to check a lookup from the terminal.
 
-[Browse dictionaries](docs/screenshots/dictionaries/library-thai.png) ·
-[Bundled dictionaries first launch](docs/screenshots/dictionaries/first-launch-install.png) ·
-[Bundled attribution](docs/screenshots/dictionaries/bundled-attribution.png) ·
-[Thai lookup](docs/screenshots/dictionaries/thai-lookup.png) ·
-[Japanese lookup](docs/screenshots/dictionaries/japanese-lookup.png) ·
-[Choose a word from a sentence](docs/screenshots/dictionaries/sentence-suggestions.png)
+[Manage dictionaries](docs/screenshots/shared-dictionaries/manager.png) ·
+[Set priority](docs/screenshots/shared-dictionaries/priority.png) ·
+[Thai](docs/screenshots/shared-dictionaries/thai.png) ·
+[Japanese](docs/screenshots/shared-dictionaries/japanese.png) ·
+[Compare entries](docs/screenshots/shared-dictionaries/definitions.png)
 
 ## Swift package
 
@@ -250,7 +236,7 @@ worker or contacting the laptop.
 | --- | --- | --- |
 | [MinekiCore](Sources/MinekiCore) | Language profiles, words, editable drafts, captured notes and durable media references | Foundation |
 | [Deinflection](Sources/Deinflection) | Generate Japanese dictionary candidates with grammatical tags and inflection steps | Foundation |
-| [Dictionaries](Sources/Dictionaries) | Index Yomitan v3 terms and rank English words and expressions locally | MinekiCore, SQLite, ZIPFoundation, optional NaturalLanguage |
+| [Dictionaries](Sources/Dictionaries) | Index Yomitan v3 dictionaries and look up English, Thai and Japanese terms locally | MinekiCore, MinekiDeinflection, SQLite, ZIPFoundation, optional NaturalLanguage |
 | [Composer](Sources/Composer) | Map definitions into editable Anki fields | MinekiCore, Dictionaries |
 | [WordAudio](Sources/WordAudio) | Resolve pronunciations from the desktop add-on during sync | MinekiCore |
 | [Recording](Sources/Recording) | Record, finish or cancel a microphone clip | MinekiCore |

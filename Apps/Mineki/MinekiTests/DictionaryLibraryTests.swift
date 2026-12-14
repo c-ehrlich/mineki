@@ -8,7 +8,8 @@ import ZIPFoundation
 @MainActor
 struct DictionaryLibraryTests {
   @Test func bundledArchivesArePackagedWithTheApp() {
-    #expect(DictionaryLibrary.bundledArchives().map(\.name) == DictionaryLibrary.bundledDictionaryNames)
+    #expect(
+      DictionaryLibrary.bundledArchives().map(\.name) == DictionaryLibrary.bundledDictionaryNames)
   }
 
   @Test func installationAndSettingsSurviveRelaunch() async throws {
@@ -18,18 +19,27 @@ struct DictionaryLibraryTests {
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     func open() throws -> DictionaryLibrary {
-      try DictionaryLibrary(store: DictionaryStore(directory: folder.appending(path: "Dictionaries")), defaults: defaults)
+      try DictionaryLibrary(
+        store: DictionaryStore(directory: folder.appending(path: "Dictionaries")),
+        defaults: defaults)
     }
     let library = try open()
     let examples: [(StudyLanguage, String)] = [(.english, "cat"), (.japanese, "猫"), (.thai, "แมว")]
     let seeds = try examples.dropFirst().map { language, word in
-      (language.rawValue, try dictionaryFixture(in: folder, title: "First", meaning: "Original", language: language.tag.rawValue, word: word))
+      (
+        language.rawValue,
+        try dictionaryFixture(
+          in: folder, title: "First", meaning: "Original", language: language.tag.rawValue,
+          word: word)
+      )
     }
     await library.load(archives: seeds)
     #expect(library.loadError == nil)
     for (language, word) in examples {
       func archive(_ title: String, revision: String = "1") throws -> URL {
-        try dictionaryFixture(in: folder, title: title, meaning: title + revision, language: language.tag.rawValue, word: word, revision: revision)
+        try dictionaryFixture(
+          in: folder, title: title, meaning: title + revision, language: language.tag.rawValue,
+          word: word, revision: revision)
       }
       if language == .english { try await library.importArchive(archive("First"), for: language) }
       try await library.importArchive(archive("Second"), for: language)
@@ -47,7 +57,10 @@ struct DictionaryLibraryTests {
       try await library.importArchive(archive("Second", revision: "2"), for: language)
       let remaining = try await library.lookup(word, in: language)
       #expect(remaining.count == 1)
-      #expect(DefinitionChoices(entries: remaining, previous: choices.selection).checked.map(\.text) == ["Second1"])
+      #expect(
+        DefinitionChoices(entries: remaining, previous: choices.selection).checked.map(\.text) == [
+          "Second1"
+        ])
     }
     let reopened = try open()
     await reopened.load(archives: seeds)
@@ -71,7 +84,10 @@ struct DictionaryLibraryTests {
   }
 }
 
-func dictionaryFixture(in dir: URL, title: String, meaning: String, language: String = "en", word: String = "cat", revision: String = "1", extra: Bool = true) throws -> URL {
+func dictionaryFixture(
+  in dir: URL, title: String, meaning: String, language: String = "en", word: String = "cat",
+  revision: String = "1", extra: Bool = true
+) throws -> URL {
   let url = dir.appending(path: UUID().uuidString + ".zip")
   let zip = try Archive(url: url, accessMode: .create)
   func add(_ path: String, _ json: Any) throws {
@@ -80,7 +96,9 @@ func dictionaryFixture(in dir: URL, title: String, meaning: String, language: St
       data.subdata(in: Int(start)..<(Int(start) + size))
     }
   }
-  try add("index.json", ["format": 3, "title": title, "sourceLanguage": language, "revision": revision])
-  try add("term_bank_1.json", [[word, "", "", "", 0, extra ? [meaning, "Extra"] : [meaning], -1, ""]])
+  try add(
+    "index.json", ["format": 3, "title": title, "sourceLanguage": language, "revision": revision])
+  try add(
+    "term_bank_1.json", [[word, "", "", "", 0, extra ? [meaning, "Extra"] : [meaning], -1, ""]])
   return url
 }

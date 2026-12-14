@@ -136,9 +136,16 @@ public actor DictionaryStore {
       ?? Self.inferLanguage(
         archive: archive, index: index, banks: termBanks + metaBanks)
     let kind: DictionaryKind
-    if archiveName.lowercased().contains("pitch") || index.title.lowercased().contains("pitch") {
+    if termBanks.isEmpty, let first = metaBanks.first,
+      let rows = try JSONSerialization.jsonObject(with: archive.data(for: first)) as? [[Any]],
+      let row = rows.first, row.count >= 2, let mode = row[1] as? String, mode == "pitch"
+    {
       kind = .pitch
-    } else if index.frequencyMode != nil || !metaBanks.isEmpty {
+    } else if archiveName.lowercased().contains("pitch")
+      || index.title.lowercased().contains("pitch")
+    {
+      kind = .pitch
+    } else if index.frequencyMode != nil || termBanks.isEmpty {
       kind = .frequency
     } else {
       kind = .terms
@@ -148,8 +155,12 @@ public actor DictionaryStore {
       existing.first { $0.title == index.title && $0.language == resolvedLanguage }?.id
       ?? DictionaryDatabase.dictionaryID(for: index, language: resolvedLanguage)
     let finalURL = directory.appending(path: id).appendingPathExtension("sqlite")
-    let temporaryURL = directory.appending(path: ".\(id).\(UUID().uuidString).tmp")
-    defer { try? FileManager.default.removeItem(at: temporaryURL) }
+    // A process killed during a large import must not leave a partial database
+    // in Application Support. Stage on the same volume for atomic replacement.
+    let staging = try FileManager.default.url(
+      for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: directory, create: true)
+    defer { try? FileManager.default.removeItem(at: staging) }
+    let temporaryURL = staging.appending(path: "import.sqlite")
     let dictionary = try DictionaryDatabase.create(
       at: temporaryURL, id: id, index: index, archive: archive, language: resolvedLanguage,
       kind: kind,
@@ -192,7 +203,8 @@ public actor DictionaryStore {
         let rows = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
       else { continue }
       for row in rows.prefix(2000) {
-        guard let fields = row as? [Any], fields.count >= 2, let expression = fields[0] as? String else { continue }
+        guard let fields = row as? [Any], fields.count >= 2, let expression = fields[0] as? String
+        else { continue }
         sampled += 1
         for scalar in (expression + " " + ((fields[1] as? String) ?? "")).unicodeScalars {
           switch scalar.value {
@@ -290,7 +302,7 @@ extension DictionaryStore: DictionaryLookup {
     let deinflectedLemmas = Set(
       deinflector.candidates(for: text).filter { $0.partOfSpeech != nil }.map(\.lemma))
 
-    let ids = dictionaries.map { $0.0.id }
+    let ids = dictionaries.filter { $0.0.kind == .terms }.map { $0.0.id }
     let matched = try deinflector.lookup(text) { lemma in
       var tags: Set<String> = []
       var found = false
@@ -326,7 +338,7 @@ extension DictionaryStore: DictionaryLookup {
     var seen = Set<String>()
     for match in matched {
       var rows: [(ImportedDictionary, ParsedRow)] = []
-      for (dictionary, database) in dictionaries {
+      for (dictionary, database) in dictionaries where dictionary.kind == .terms {
         for row in try database.lookupRows(
           expression: match.entry.spelling, reading: match.entry.spelling)
         {
@@ -372,7 +384,7 @@ extension DictionaryStore: DictionaryLookup {
   ) throws -> [LookupEntry] {
     var groups: [WordGroup] = []
     var index: [String: Int] = [:]
-    for (dictionary, database) in dictionaries {
+    for (dictionary, database) in dictionaries where dictionary.kind == .terms {
       for row in try database.lookupRows(expression: text, reading: text) {
         guard let parsed = ParsedRow(row: row) else { continue }
         // Keep exact matches for the requested spelling; the Latin fallback

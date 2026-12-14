@@ -158,7 +158,8 @@ struct NewCardView: View {
       .sheet(isPresented: $managing) { DictionariesView(language: language) }
       .sheet(isPresented: $showingLookup) {
         EnglishLookupView(
-          currentWord: draft.term, currentSelection: draft.choices.selection,
+          currentWord: draft.term,
+          currentSelection: draft.choices.preserveSelection ? draft.choices.selection : nil,
           choose: { word, choices in
             update(word: word)
             draft.choices = choices
@@ -216,7 +217,7 @@ struct NewCardView: View {
       HStack {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
         TextField(
-          "Look up a \(language.rawValue) word",
+          language == .english ? "Look up an English word" : "Look up a \(language.rawValue) word",
           text: Binding(
             get: { draft.word }, set: { update(word: $0) })
         )
@@ -237,7 +238,8 @@ struct NewCardView: View {
         }
         .disabled(busy)
       }
-      if draft.term.isEmpty && dictionaries.usesSamples(language) && dictionaries.installing == nil {
+      if draft.term.isEmpty && dictionaries.usesSamples(language) && dictionaries.installing == nil
+      {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 10) { examples }
           VStack(alignment: .leading) { examples }
@@ -246,7 +248,9 @@ struct NewCardView: View {
     } footer: {
       if dictionaries.installing != nil {
         Text("Installing bundled dictionaries… This happens once.")
-      } else if !draft.term.isEmpty && draft.choices.groups.isEmpty && dictionaries.usesSamples(language) {
+      } else if !draft.term.isEmpty && draft.choices.groups.isEmpty
+        && dictionaries.usesSamples(language)
+      {
         Text("No sample entry. You can still save this word.")
       }
     }

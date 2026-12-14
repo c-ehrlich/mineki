@@ -24,7 +24,7 @@ struct DictionariesView: View {
             ForEach(StudyLanguage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
           }
           .pickerStyle(.segmented)
-          .disabled(busy || editMode.isEditing)
+          .disabled(operation != nil || editMode.isEditing)
           if let name = library.installing {
             ProgressView("Installing \(name)…")
           } else if let importing {
@@ -58,27 +58,36 @@ struct DictionariesView: View {
         } else if !items.isEmpty {
           Section {
             ForEach(items) { item in
-              Toggle(
-                isOn: Binding(
-                  get: { item.enabled },
-                  set: { value in
-                    var updated = items
-                    guard let i = updated.firstIndex(where: { $0.id == item.id }) else { return }
-                    updated[i].enabled = value
-                    perform { try await library.save(updated, for: language) }
-                  })
-              ) {
-                VStack(alignment: .leading, spacing: 4) {
-                  Text(item.title)
-                  if item.kind == .pitch {
+              Group {
+                if item.kind == .pitch {
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title)
                     Text("Pitch accent · Stored only").font(.caption).foregroundStyle(.secondary)
-                  } else if let count = item.count {
-                    Text("\(item.kind.label) · \(count.formatted()) entries")
-                      .font(.caption).foregroundStyle(.secondary)
                   }
+                } else {
+                  Toggle(
+                    isOn: Binding(
+                      get: { item.enabled },
+                      set: { value in
+                        var updated = items
+                        guard let i = updated.firstIndex(where: { $0.id == item.id }) else {
+                          return
+                        }
+                        updated[i].enabled = value
+                        perform { try await library.save(updated, for: language) }
+                      })
+                  ) {
+                    VStack(alignment: .leading, spacing: 4) {
+                      Text(item.title)
+                      if let count = item.count {
+                        Text("\(item.kind.label) · \(count.formatted()) entries")
+                          .font(.caption).foregroundStyle(.secondary)
+                      }
+                    }
+                  }
+                  .disabled(editMode.isEditing)
                 }
               }
-              .disabled(editMode.isEditing || item.kind == .pitch)
               .swipeActions(allowsFullSwipe: false) {
                 Button("Remove", systemImage: "trash", role: .destructive) { removing = item }
               }
@@ -106,10 +115,13 @@ struct DictionariesView: View {
         }
         if language != .english {
           Section {
-            Text(language == .japanese
-              ? "Jitendex © Stephen Kraus · CC BY-SA 4.0"
-              : "LEXiTRON © NECTEC · Yomitan conversion by Foxmean")
-          } header: { Text("Bundled dictionary") } footer: {
+            Text(
+              language == .japanese
+                ? "Jitendex © Stephen Kraus · CC BY-SA 4.0"
+                : "LEXiTRON © NECTEC · Yomitan conversion by Foxmean")
+          } header: {
+            Text("Bundled dictionary")
+          } footer: {
             Text("If you remove it, Mineki won’t reinstall it automatically.")
           }
         }
@@ -120,11 +132,11 @@ struct DictionariesView: View {
           if items.count > 1 { EditButton().disabled(busy) }
         }
         ToolbarItem(placement: .confirmationAction) {
-          if !editMode.isEditing { Button("Done") { dismiss() }.disabled(busy) }
+          if !editMode.isEditing { Button("Done") { dismiss() }.disabled(operation != nil) }
         }
       }
       .environment(\.editMode, $editMode)
-      .interactiveDismissDisabled(busy)
+      .interactiveDismissDisabled(operation != nil)
       .fileImporter(
         isPresented: $picker, allowedContentTypes: [.zip], allowsMultipleSelection: true
       ) { result in

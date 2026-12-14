@@ -289,6 +289,28 @@ struct DictionaryStoreTests {
     #expect(output.text.contains("unsafe"))
   }
 
+  @Test func malformedReplacementAndWrongLanguageLeaveInstalledEntriesIntact() async throws {
+    let folder = try makeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = try DictionaryStore(directory: folder)
+    let index = try json(["title": "Example", "format": 3, "sourceLanguage": "th"])
+    let good = try zip([
+      ("index.json", index), ("term_bank_1.json", json([["แมว", "", "", "", 0, ["cat"], 0, ""]])),
+    ])
+    let item = try await store.importArchive(at: good, language: .thai)
+    let profile = LanguageProfile(language: .thai, dictionaryIDs: [item.id])
+    _ = try await store.lookup("แมว", in: profile)
+    let bad = try zip([("index.json", index), ("term_bank_1.json", json([[]]))])
+    await #expect(throws: DictionaryError.self) {
+      try await store.importArchive(at: bad, language: .thai)
+    }
+    await #expect(throws: DictionaryError.self) {
+      try await store.importArchive(at: good, language: .japanese)
+    }
+    #expect(try await store.lookup("แมว", in: profile).first?.definitions.first?.text == "cat")
+    #expect(try await store.installed().map(\.id) == [item.id])
+  }
+
   @Test func marksFrequencyBanks() async throws {
     let folder = try makeFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
