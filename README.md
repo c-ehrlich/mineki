@@ -14,6 +14,12 @@ the Swift package at the repository root.
 
 **New Card** opens in Thai on first launch. Take a photo or choose one from
 the system picker, record and replay a sentence, and type a word in any order.
+When you stop a sentence or word recording, Mineki trims the silence before
+and after your voice, keeping a short margin so the first and last sounds
+stay intact. Recordings without clear silence keep their full length.
+Mineki saves new photos as JPEGs at 85% quality. It limits the longest side
+to 1200 pixels and keeps smaller photos at their original size.
+
 Open **Dictionaries** from the language menu, Library, or English Lookup.
 Select Thai, Japanese or English and choose **Import Yomitan ZIP** to add one
 or more format 3 dictionaries from Files. Each language keeps its own switches
@@ -154,8 +160,8 @@ A short tone and a tap mark the start of each recording. Mineki waits for
 the tone to end so it isn't recorded. A live waveform shows that the
 microphone is picking up your voice. Tap anywhere on the row to stop.
 
-Each recording opens for review before it joins the card. Play it back and
-check the waveform, then choose **Use Recording**, **Retake** or the trash
+Each recording opens for review before it joins the card, already trimmed
+of leading and trailing silence. Play it back and check the waveform, then choose **Use Recording**, **Retake** or the trash
 button. Retaking or discarding a new recording keeps the previous clip.
 An interruption or moving to the background keeps the clip and skips review.
 

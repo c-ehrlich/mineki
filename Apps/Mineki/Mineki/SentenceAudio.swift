@@ -23,6 +23,13 @@ final class SentenceAudio {
 
   var busy: Bool { starting || recorder != nil || take != nil }
 
+  static let settings: [String: Any] = [
+    AVFormatIDKey: kAudioFormatMPEG4AAC,
+    AVSampleRateKey: 44_100,
+    AVNumberOfChannelsKey: 1,
+    AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+  ]
+
   enum Failure: LocalizedError {
     case permission, record, play
 
@@ -50,14 +57,7 @@ final class SentenceAudio {
       try session.setCategory(
         .playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
       try session.setActive(true)
-      let audio = try AVAudioRecorder(
-        url: url,
-        settings: [
-          AVFormatIDKey: kAudioFormatMPEG4AAC,
-          AVSampleRateKey: 44_100,
-          AVNumberOfChannelsKey: 1,
-          AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-        ])
+      let audio = try AVAudioRecorder(url: url, settings: Self.settings)
       audio.isMeteringEnabled = true
       guard audio.prepareToRecord() else { throw Failure.record }
       // Let the tone finish first so it never ends up in the clip.
@@ -99,7 +99,9 @@ final class SentenceAudio {
     self.recorder = nil
     if cue { playStopCue() } else { deactivate() }
     defer { try? FileManager.default.removeItem(at: recorder.url) }
-    let data = try Data(contentsOf: recorder.url)
+    // Keep the untrimmed clip if trimming fails; it is still a usable recording.
+    let trimmed = try? SilenceTrim.trimmed(recorder.url, settings: Self.settings)
+    let data = try trimmed ?? Data(contentsOf: recorder.url)
     guard Self.duration(data) > 0 else { throw Failure.record }
     hold(data, word: recordingWord)
   }
