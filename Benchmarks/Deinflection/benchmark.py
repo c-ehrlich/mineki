@@ -2,6 +2,7 @@
 import argparse
 from collections import defaultdict
 import json
+from pathlib import Path
 import subprocess
 
 from prepare import CACHE, ROOT, baseline, corpus, dictionary
@@ -10,7 +11,10 @@ from prepare import CACHE, ROOT, baseline, corpus, dictionary
 def read_tsv(path):
     for line in path.read_text().splitlines():
         group, term, lemmas = line.split("\t")
-        yield group, term, set(lemmas.split(","))
+        wanted = set(lemmas.split(","))
+        if not term or "" in wanted:
+            raise ValueError(f"Empty input or label in {path}")
+        yield group, term, wanted
 
 
 def extract(paths):
@@ -84,18 +88,20 @@ def score(rows, matches, scan, require_all):
                 extras=sum(len(d["extras"]) for d in details), rows=details)
 
 
-def compare(data, engines, index):
+def compare(data, engines, index, challenger="swift"):
     matches = {name: {term: lookup(term, forms, index) for term, forms in results.items()}
                for name, results in engines.items()}
     passed = True
     report = {}
-    print("suite       mode        n    Jiten hit/extra    Swift hit/extra")
+    print(f"suite       mode        n    Jiten hit/extra    {challenger.title()} hit/extra")
     for name, rows in data.items():
+        if not rows:
+            raise ValueError(f"Empty suite: {name}")
         report[name] = {}
         for mode in ("whole", "prefix"):
             pair = {k: score(rows, v, mode == "prefix", name == "ambiguous")
                     for k, v in matches.items()}
-            a, b = pair["jiten"], pair["swift"]
+            a, b = pair["jiten"], pair[challenger]
             ok = b["hits"] >= a["hits"] and b["extras"] <= a["extras"]
             passed &= ok
             print(f"{name:11} {mode:6} {len(rows):6}    {a['hits']:5}/{a['extras']:<7}"
@@ -106,22 +112,32 @@ def compare(data, engines, index):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--validate", action="store_true", help="score only the held-out split")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--validate", action="store_true", help="score only the held-out split")
+    source.add_argument("--suite", type=Path, help="score a custom three-column TSV instead")
+    parser.add_argument("--runner", type=Path, help="candidate executable instead of SwiftPM")
     parser.add_argument("--check", action="store_true", help="fail if any guard regresses")
     args = parser.parse_args()
-    data = suites(args.validate)
+    data = {"custom": list(read_tsv(args.suite))} if args.suite else suites(args.validate)
+    if not all(data.values()):
+        parser.error("Each suite must contain at least one row")
+    CACHE.mkdir(exist_ok=True)
     terms = sorted({p for rows in data.values() for _, term, _ in rows for p in prefixes(term)})
     inputs = CACHE / "terms.txt"
     inputs.write_text("".join(term + "\n" for term in terms))
     index = dictionary()
     jiten = baseline(inputs)
-    result = subprocess.run(["swift", "run", "--package-path", ROOT / "Runner", "-c", "release"],
-                            input=inputs.read_bytes(), stdout=subprocess.PIPE, check=True)
-    swift = json.loads(result.stdout)
-    if set(terms) != jiten.keys() or set(terms) != swift.keys():
+    command = [args.runner.resolve()] if args.runner else [
+        "swift", "run", "--package-path", ROOT / "Runner", "-c", "release"
+    ]
+    result = subprocess.run(command, input=inputs.read_bytes(), stdout=subprocess.PIPE, check=True)
+    candidates = json.loads(result.stdout)
+    if set(terms) != jiten.keys() or set(terms) != candidates.keys():
         raise ValueError("Engine output does not cover the input terms")
-    passed, report = compare(data, {"jiten": jiten, "swift": swift}, index)
-    output = CACHE / ("validation.json" if args.validate else "development.json")
+    name = "challenger" if args.runner else "swift"
+    passed, report = compare(data, {"jiten": jiten, name: candidates}, index, name)
+    split = "custom" if args.suite else ("validation" if args.validate else "development")
+    output = CACHE / f"{split}.json"
     output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     if args.check and not passed:
         raise SystemExit(1)

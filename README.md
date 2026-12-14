@@ -51,7 +51,12 @@ switch profiles while offline.
 
 ### Japanese lookup
 
-Use the standalone [Deinflection](Sources/Deinflection) target for Japanese input.
+The independently MIT-licensed [MinekiDeinflection](Packages/Deinflection)
+package has its own SwiftPM manifest. Run `swift test --package-path Packages/Deinflection`
+to test it. See the [reproducible benchmark](Benchmarks/Deinflection) for the
+comparison with Jiten and the held-out results.
+
+The root package continues to expose the [Deinflection](Sources/Deinflection) target.
 Create one `JapaneseDeinflector` and reuse it across lookups.
 
 ```swift

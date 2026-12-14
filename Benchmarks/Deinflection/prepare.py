@@ -51,7 +51,7 @@ def dictionary():
         "e7c338cdec0beea69fc26d6274a41ad9db1a94719ad9b3285df9f2efd41419d0",
     )
     index = CACHE / "dictionary.json"
-    if not index.exists() or index.stat().st_mtime < Path(__file__).stat().st_mtime:
+    if not index.exists() or index.stat().st_mtime < max(archive.stat().st_mtime, Path(__file__).stat().st_mtime):
         tags = defaultdict(set)
         with tarfile.open(archive) as tar:
             data = tar.extractfile("jmdict-eng-3.6.2.json")
@@ -65,7 +65,10 @@ def dictionary():
                     if "vs" in pos:
                         tags[form["text"] + "する"].add("vs-i")
         index.write_text(json.dumps({k: sorted(v) for k, v in tags.items()}, ensure_ascii=False))
-    return json.loads(index.read_text())
+    result = json.loads(index.read_text())
+    if len(result) != 497310:
+        raise ValueError("Unexpected spelling count in pinned JMdict")
+    return result
 
 
 def baseline(terms):
@@ -77,7 +80,8 @@ def baseline(terms):
         fetch(f"https://raw.githubusercontent.com/Sirush/Jiten/{JITEN}/{source}", target, digest)
 
     key = hashlib.sha256(terms.read_bytes() + JITEN.encode())
-    for path in (ROOT / "Baseline").glob("*.*"):
+    for name in ("Baseline.csproj", "Program.cs"):
+        path = ROOT / "Baseline" / name
         shutil.copyfile(path, project / path.name)
         key.update(path.read_bytes())
     output = CACHE / f"jiten-{key.hexdigest()}.json"
