@@ -15,7 +15,8 @@ struct EnglishDictionariesTests {
     let db = try LocalDictionary(url: url)
     for title in ["First", "Second", "Third"] {
       _ = try await db.importYomitanArchive(
-        at: dictionaryFixture(in: dir, title: title, meaning: title), language: .english)
+        at: dictionaryFixture(in: dir, title: title, meaning: title, extra: false),
+        language: .english)
     }
     #expect(try await db.englishProfile(first: "").dictionaryIDs.isEmpty)
     let previous = try await db.englishProfile(first: "en:Second")
@@ -34,18 +35,4 @@ struct EnglishDictionariesTests {
     try await reopened.removeDictionary(id: "en:Third", for: .english)
     #expect(try await reopened.englishProfile(first: "en:Third").dictionaryIDs == ["en:Second"])
   }
-}
-
-private func dictionaryFixture(in dir: URL, title: String, meaning: String) throws -> URL {
-  let url = dir.appending(path: UUID().uuidString + ".zip")
-  let zip = try Archive(url: url, accessMode: .create)
-  func add(_ path: String, _ json: Any) throws {
-    let data = try JSONSerialization.data(withJSONObject: json)
-    try zip.addEntry(with: path, type: .file, uncompressedSize: Int64(data.count)) { start, size in
-      data.subdata(in: Int(start)..<(Int(start) + size))
-    }
-  }
-  try add("index.json", ["format": 3, "title": title, "sourceLanguage": "en"])
-  try add("term_bank_1.json", [["cat", "", "", "", 0, [meaning], -1, ""]])
-  return url
 }

@@ -18,11 +18,13 @@ struct MeaningLine: Hashable, Codable {
 
 struct DefinitionChoices: Equatable {
   var groups: [[MeaningLine]] = []
+  var preserveSelection = false
   private(set) var selection: [MeaningLine]?
   var checked: [MeaningLine] { selection ?? [] }
 
   init(saved: [MeaningLine]? = nil) {
     selection = saved
+    preserveSelection = saved != nil
   }
 
   init(entries: [LookupEntry], previous: [MeaningLine]? = nil) {
@@ -32,17 +34,25 @@ struct DefinitionChoices: Equatable {
         // identifier keeps them independent when context changes their order.
         let body = group.map(\.html).joined(separator: "\n")
         let id = Data(SHA256.hash(data: Data(body.utf8)))
-        return group.map {
-          MeaningLine(
-            source: $0.dictionary, word: entry.word.expression,
-            reading: entry.word.reading, text: $0.plainText, entryID: id)
+        var seen = Set<String>()
+        return group.flatMap { definition in
+          definition.plainText.split(whereSeparator: \.isNewline).compactMap {
+            line -> MeaningLine? in
+            let text = line.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty, seen.insert(text).inserted else { return nil }
+            return MeaningLine(
+              source: definition.dictionary, word: entry.word.expression,
+              reading: entry.word.reading, text: text, entryID: id)
+          }
         }
       }
     }
+    groups.removeAll { $0.isEmpty }
     guard let previous else {
       selection = groups.first
       return
     }
+    preserveSelection = true
     // Older drafts stored text without a source. Match each line once.
     let available = groups.flatMap { $0 }
     selection = previous.map { line in
@@ -62,6 +72,7 @@ struct DefinitionChoices: Equatable {
   }
 
   mutating func toggle(_ lines: [MeaningLine]) {
+    preserveSelection = true
     var checked = Set(self.checked)
     if lines.allSatisfy(checked.contains) {
       checked.subtract(lines)
