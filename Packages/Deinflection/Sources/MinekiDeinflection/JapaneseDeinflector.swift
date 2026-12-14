@@ -30,11 +30,20 @@ private struct Search {
     let text = candidate.lemma
     if candidate.partOfSpeech == nil {
       if canEndIchidanStem(text.last) { add(text + "る", "v1") }
-      add(text + "い", "adj-i")
+      // A bare adjective stem has no inflectional cue. Require a written kanji
+      // anchor rather than extending arbitrary kana fragments.
+      if text.unicodeScalars.contains(where: { $0.properties.isIdeographic }) {
+        add(text + "い", "adj-i")
+      }
+      analyzePredicate(text)
     }
+    matchEndings(text, outer: candidate.partOfSpeech)
+  }
+
+  private mutating func matchEndings(_ text: String, outer: String?) {
     for ending in Endings.byLast[text.last] ?? [] {
       // Only peel an auxiliary if the outer conjugation agrees with its class.
-      guard candidate.partOfSpeech == nil || candidate.partOfSpeech == ending.outerTag,
+      guard outer == nil || outer == ending.outerTag,
             text.hasSuffix(ending.surface) else { continue }
       let root = text.dropLast(ending.surface.count)
       guard !root.isEmpty || ending.allowsEmptyRoot else { continue }
@@ -43,8 +52,32 @@ private struct Search {
     }
   }
 
+  // Sentence-final auxiliaries can follow a plain dictionary form or an
+  // already inflected predicate. Look up both without treating the remainder
+  // as an untyped dictionary hit.
+  private mutating func analyzePredicate(_ text: String) {
+    for tail in ["です", "でしょう", "でしょ", "だろう", "らしい", "そうです", "ようです",
+                 "ように", "ようだ", "ような", "ようで", "べき", "べきだ", "なら", "よ", "ね"]
+      where text.hasSuffix(tail) && text.count > tail.count {
+      let predicate = String(text.dropLast(tail.count))
+      for (suffix, tag) in Self.plainForms where predicate.hasSuffix(suffix) {
+        if tag == "v1" && !canEndIchidanStem(predicate.dropLast().last) { continue }
+        add(predicate, tag)
+      }
+      matchEndings(predicate, outer: nil)
+    }
+  }
+
+  private static let plainForms = [
+    ("い", "adj-i"), ("う", "v5u"), ("う", "v5u-s"), ("く", "v5k"), ("く", "v5k-s"),
+    ("ぐ", "v5g"), ("す", "v5s"), ("つ", "v5t"), ("ぬ", "v5n"), ("ぶ", "v5b"),
+    ("む", "v5m"), ("る", "v5r"), ("る", "v5r-i"), ("る", "v5aru"), ("る", "v1"),
+    ("する", "vs-i"), ("する", "vs-s"), ("ずる", "vz"), ("来る", "vk"), ("くる", "vk"),
+  ]
+
   private func canEndIchidanStem(_ last: Character?) -> Bool {
     guard let last else { return false }
-    return !("ぁ"..."ゖ").contains(last) || "いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ".contains(last)
+    return last.unicodeScalars.first?.properties.isIdeographic == true ||
+      ("ァ"..."ヺ").contains(last) || "いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ".contains(last)
   }
 }

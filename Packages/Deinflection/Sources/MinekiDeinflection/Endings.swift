@@ -38,13 +38,31 @@ struct Endings {
          other: ["来れば", "来よう", "来い", "来られる", "来させる", "来れる"], standalone: true)
     verb("v5aru", "る", negative: "ら", polite: "い", te: "って",
          other: ["い", "れば", "ろう", "られる", "らせる"])
+    register("v5aru", "る", ["り"])
+    register("v5r", "ござる", ["ございます", "ございました", "ございません", "ございませんでした"],
+             standalone: true)
+    register("vs-i", "する", ["すんな", "せず", "せずに", "せざる"], standalone: true)
+    register("vs-s", "する", ["すんな", "せず", "せずに", "せざる"])
+    register("v5r", "る", ["んな"])
+    register("v1", "る", ["んな"])
     register("adj-na", "", ["な", "なら", "で", "だ", "です", "でした", "だった", "だったら",
                            "ではない", "ではなかった", "じゃない", "じゃなかった", "ではありません"])
     register("adj-i", "い", ["く", "くて", "かった", "かったら", "かったり", "ければ",
                               "くない", "くなかった", "くなければ", "くありませんでした",
-                              "そう", "さ", "くありません", "くても", "さそう"])
+                              "そう", "さ", "くありません", "くても", "さそう", "くなさそう"])
     register("adj-i", "い", ["すぎる"], outer: "v1")
     register("adj-i", "い", ["がる"], outer: "v5r")
+
+    // Informal vowel fusion, e.g. /ai/ and /oi/ can both become a long /e/.
+    for (short, long) in zip("あかがさざただなはばぱまやらわ", "えけげせぜてでねへべぺめえれえ") {
+      let forms = ["え", "ぇ", "ー"].map { String(long) + $0 }
+      register("adj-i", String(short) + "い", forms)
+    }
+    for (short, long) in zip("おこごそぞとどのほぼぽもよろ", "えけげせぜてでねへべぺめえれ") {
+      let forms = ["え", "ぇ", "ー"].map { String(long) + $0 }
+      register("adj-i", String(short) + "い", forms)
+    }
+    register("adj-i", "い", ["え", "ぇ", "ー"])
   }
 
   private mutating func godan(
@@ -67,6 +85,7 @@ struct Endings {
 
     if !polite.isEmpty { add([polite]) }
     add(other.filter { !$0.hasSuffix("る") })
+    add(other.filter { $0.hasSuffix("う") }.map { $0 + "とする" }, outer: "vs-i")
     add(other.filter { $0.hasSuffix("る") }, outer: "v1")
     add([te, past, past + "ら", past + "り", dictionary + "な"])
     add(negativeForms.map { negative + $0 })
@@ -78,6 +97,7 @@ struct Endings {
     // Auxiliary verbs follow the te-form. Contractions preserve voicing.
     let voiced = te.last == "で"
     let base = String(te.dropLast())
+    if base.hasSuffix("っ") { add([base]) }
     add([te + "ください", te + "ほしい"])
     add(["いる", "る", "みる", "くれる", "あげる"].map { te + $0 }, outer: "v1")
     add([te + "くださる", te + "下さる"], outer: "v5aru")
