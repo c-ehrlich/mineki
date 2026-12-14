@@ -33,3 +33,37 @@ public protocol DictionaryImporter: Sendable {
 public protocol DictionaryLookup: Sendable {
   func lookup(_ text: String, in profile: LanguageProfile) async throws -> [LookupEntry]
 }
+
+/// UTF-16 coordinates in the unchanged source string, as in UITextView.
+public enum LookupTarget: Equatable, Sendable {
+  case tap(Int)
+  case selection(NSRange)
+}
+
+public struct LookupMatch: Equatable, Sendable {
+  /// Ordered pieces, omitting the object of a separated phrasal verb.
+  public let ranges: [NSRange]
+  public let entry: LookupEntry
+  public let steps: [String]
+}
+
+public protocol TextLookup: Sendable {
+  func lookup(_ text: String, target: LookupTarget, in profile: LanguageProfile) async throws
+    -> [LookupMatch]
+}
+
+extension Definition {
+  /// Decode only the text entities emitted by the local dictionary.
+  public var plainText: String {
+    html.replacingOccurrences(of: "&lt;", with: "<")
+      .replacingOccurrences(of: "&gt;", with: ">")
+      .replacingOccurrences(of: "&amp;", with: "&")
+  }
+
+  init(dictionary: String, text: String) {
+    self.init(
+      dictionary: dictionary,
+      html: text.replacingOccurrences(of: "&", with: "&amp;")
+        .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;"))
+  }
+}

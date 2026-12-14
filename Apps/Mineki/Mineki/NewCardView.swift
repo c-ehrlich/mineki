@@ -1,4 +1,5 @@
 import Dictionaries
+import MinekiCore
 import SwiftData
 import SwiftUI
 
@@ -12,6 +13,9 @@ struct NewCardView: View {
   @State private var showAnki = false
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
+  @State private var englishStore: LocalDictionary?
+  @State private var showingLookup = false
+  @AppStorage("englishDictionary") private var englishID = ""
   @State private var definitions: [String] = []
   @State private var photoBusy = false
   @State private var library = false
@@ -26,9 +30,16 @@ struct NewCardView: View {
   private struct Lookup: Equatable {
     var language: StudyLanguage
     var term: String
+    var dictionary: String
+    var showingLookup: Bool
   }
 
-  private var lookup: Lookup { .init(language: draft.language, term: draft.term) }
+  private var usingEnglish: Bool { language == .english && !englishID.isEmpty }
+  private var lookup: Lookup {
+    .init(
+      language: draft.language, term: draft.term, dictionary: usingEnglish ? englishID : "",
+      showingLookup: showingLookup)
+  }
   private var busy: Bool { audio.busy || photoBusy }
 
   var body: some View {
@@ -138,6 +149,16 @@ struct NewCardView: View {
           Button("Done") { focused = nil }
         }
       }
+      .sheet(isPresented: $showingLookup) {
+        if let englishStore {
+          EnglishLookupView(
+            dictionaryID: $englishID, store: englishStore,
+            choose: { word, meaning in
+              update(word: word)
+              draft.selected = [meaning]
+            }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
+        }
+      }
       .task { await anki.restore(in: context) }
       .onChange(of: scenePhase) {
         if scenePhase == .active, anki.ready { anki.requestSync(in: context) }
@@ -202,7 +223,18 @@ struct NewCardView: View {
       }
       .frame(minHeight: 36)
       .id(Field.word)
-      if draft.term.isEmpty {
+      if language == .english {
+        Button("English Lookup", systemImage: "book") {
+          do {
+            focused = nil
+            audio.stopPlaying()
+            _ = try openEnglishStore()
+            showingLookup = true
+          } catch { self.error = error.localizedDescription }
+        }
+        .disabled(busy)
+      }
+      if draft.term.isEmpty && !usingEnglish {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 10) { examples }
           VStack(alignment: .leading) { examples }
@@ -234,7 +266,11 @@ struct NewCardView: View {
           .focused($focused, equals: .meaning).lineLimit(1...5).id(Field.meaning)
       }
     } footer: {
-      if draft.term.isEmpty {
+      if usingEnglish {
+        Text(
+          "\(englishID.dropFirst(3)) · Use English Lookup to choose a headword or change dictionaries."
+        )
+      } else if draft.term.isEmpty {
         Text("Try a word from the sample dictionary.")
       } else if definitions.isEmpty {
         Text("No sample entry. You can still save this word.")
@@ -296,17 +332,35 @@ struct NewCardView: View {
     return editing.word == draft.term && editing.language == draft.language.rawValue
   }
 
+  private func openEnglishStore() throws -> LocalDictionary {
+    if let englishStore { return englishStore }
+    let folder = try FileManager.default.url(
+      for: .applicationSupportDirectory, in: .userDomainMask,
+      appropriateFor: nil, create: true)
+    let store = try LocalDictionary(url: folder.appending(path: "Dictionaries.sqlite"))
+    englishStore = store
+    return store
+  }
+
   private func loadDefinitions() async {
     let key = lookup
+    guard !showingLookup else { return }
     do {
-      let options = try await draft.definitions(using: dictionary)
+      let options: [String]
+      if usingEnglish {
+        let profile = LanguageProfile(language: .english, dictionaryIDs: [englishID])
+        let entries = try await openEnglishStore().lookup(key.term, in: profile)
+        options = entries.first?.definitions.map(\.plainText) ?? []
+      } else {
+        options = try await draft.definitions(using: dictionary)
+      }
       guard !Task.isCancelled, key == lookup else { return }
-      definitions = options
-      if restoringSelection {
+      if restoringSelection && draft.selected.isEmpty {
         draft.selected = editing?.selected ?? []
       } else if draft.selected.isEmpty, let first = options.first {
         draft.selected = [first]
       }
+      definitions = options + draft.selected.filter { !options.contains($0) }
     } catch {
       if !Task.isCancelled { self.error = error.localizedDescription }
     }
