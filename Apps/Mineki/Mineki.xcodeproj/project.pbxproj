@@ -13,6 +13,7 @@
 		100000000000000000000001 /* Dictionaries in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000001 /* Dictionaries */; };
 		100000000000000000000002 /* MinekiCore in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000002 /* MinekiCore */; };
 		1A0000000000000000000005 /* WordAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000005 /* WordAudio */; };
+		1A0000000000000000000006 /* ThaiLookup in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000006 /* ThaiLookup */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -38,7 +39,7 @@
 /* Begin PBXFrameworksBuildPhase section */
 		500000000000000000000001 = {
 			isa = PBXFrameworksBuildPhase;
-			files = (100000000000000000000001, 1A0000000000000000000005, 1B0000000000000000000004, 1B0000000000000000000003, 1B0000000000000000000002, 1B0000000000000000000001, 100000000000000000000002,);
+			files = (100000000000000000000001, 100000000000000000000002, 1A0000000000000000000005, 1A0000000000000000000006, 1B0000000000000000000004, 1B0000000000000000000003, 1B0000000000000000000002, 1B0000000000000000000001,);
 		};
 		500000000000000000000002 = {isa = PBXFrameworksBuildPhase; files = (); };
 /* End PBXFrameworksBuildPhase section */
@@ -65,7 +66,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (300000000000000000000003,);
 			name = Mineki;
-			packageProductDependencies = (200000000000000000000001, 200000000000000000000005, 2B0000000000000000000004, 2B0000000000000000000003, 2B0000000000000000000002, 2B0000000000000000000001, 200000000000000000000002,);
+			packageProductDependencies = (200000000000000000000001, 200000000000000000000002, 200000000000000000000005, 200000000000000000000006, 2B0000000000000000000004, 2B0000000000000000000003, 2B0000000000000000000002, 2B0000000000000000000001,);
 			productName = Mineki;
 			productReference = 300000000000000000000001;
 			productType = "com.apple.product-type.application";
@@ -91,7 +92,7 @@
 			developmentRegion = en;
 			knownRegions = (en, Base,);
 			mainGroup = 300000000000000000000005;
-			packageReferences = (200000000000000000000003,);
+			packageReferences = (200000000000000000000003, 200000000000000000000007,);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 300000000000000000000006;
 			projectDirPath = "";
@@ -124,6 +125,7 @@
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to Anki on your computer to discover decks and deliver queued notes.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a context photo for a vocabulary card.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a spoken sentence for your vocabulary card.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn a sentence recording into editable text on this iPhone so you can choose a word.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -143,6 +145,7 @@
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to Anki on your computer to discover decks and deliver queued notes.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a context photo for a vocabulary card.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a spoken sentence for your vocabulary card.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn a sentence recording into editable text on this iPhone so you can choose a word.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -230,6 +233,7 @@
 
 /* Begin XCLocalSwiftPackageReference section */
 		200000000000000000000003 = {isa = XCLocalSwiftPackageReference; relativePath = ../..; };
+		200000000000000000000007 = {isa = XCLocalSwiftPackageReference; relativePath = ../../Packages/ThaiLookup; };
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -240,6 +244,7 @@
 		200000000000000000000001 /* Dictionaries */ = {isa = XCSwiftPackageProductDependency; productName = Dictionaries; };
 		200000000000000000000002 /* MinekiCore */ = {isa = XCSwiftPackageProductDependency; productName = MinekiCore; };
 		200000000000000000000005 /* WordAudio */ = {isa = XCSwiftPackageProductDependency; productName = WordAudio; };
+		200000000000000000000006 /* ThaiLookup */ = {isa = XCSwiftPackageProductDependency; productName = ThaiLookup; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 100000000000000000000004;
