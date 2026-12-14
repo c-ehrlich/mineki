@@ -123,11 +123,23 @@ only affects future captures.
 
 ### Choose a word from a sentence
 
-Tap **Add Sentence Text** to type or paste a sentence. If you have a recording,
-tap **Transcribe or Type Sentence** to replay it and optionally transcribe it.
+Tap **Record Sentence**, then **Stop Recording**. Mineki opens the sentence
+editor and starts transcription if the sentence is empty. Review or correct
+the text and choose a word or expression. The card keeps the recording and
+the full sentence, fills in the headword and selects every line from the
+first matching entry. **Done** keeps the sentence and leaves the word alone.
+
 Mineki [requires on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition).
-Language support depends on the device. If unavailable or permission is
-denied, the recording stays on the card and you can still type.
+Support varies by device and language. If recognition is unavailable or
+permission is denied, the audio stays on the card. Type the sentence or
+retry from the editor. A new recording never replaces existing sentence
+text without confirmation. Interrupted recordings and reopening a draft
+do not trigger a speech permission prompt.
+
+You can also tap **Add Sentence Text** and type or paste a sentence.
+With an English dictionary that covers the phrase, “She handed it over.”
+offers **handed … over → hand over** alongside individual words. The picker
+uses the same enabled dictionaries for typed and transcribed text.
 
 Try **มะม่วงลูกนี้หวานอร่อยมาก** in Thai. Tap **หวาน** to look up “sweet”
 and keep the full sentence as context. **Done** keeps the current word.
@@ -140,7 +152,10 @@ find dictionary spellings in unspaced text and Japanese deinflects the tokens
 before lookup. The word field stays editable when the suggestions miss a word
 or split it incorrectly.
 
-[Choose a word](docs/screenshots/sentence/suggestions.png) ·
+[Record](docs/screenshots/record-to-word/start.png) ·
+[Choose an expression](docs/screenshots/record-to-word/picker.png) ·
+[Review definitions](docs/screenshots/record-to-word/selected.png) ·
+[Choose a Thai word](docs/screenshots/sentence/suggestions.png) ·
 [Review the card](docs/screenshots/sentence/selected.png) ·
 [Open it in the library](docs/screenshots/sentence/library.png)
 

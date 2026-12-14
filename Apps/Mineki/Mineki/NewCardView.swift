@@ -18,7 +18,7 @@ struct NewCardView: View {
   @State private var showingLookup = false
   @State private var photoBusy = false
   @State private var library = false
-  @State private var sentenceEditor = false
+  @State private var sentenceEditor: SentenceEditor.Mode?
   @State private var discard = false
   @State private var error: String?
   @State private var confirmation: String?
@@ -58,12 +58,15 @@ struct NewCardView: View {
             }
           }
           Section {
-            SentenceControl(data: $draft.recording, error: $error, audio: audio)
-              .disabled(photoBusy)
+            SentenceControl(data: $draft.recording, error: $error, audio: audio) {
+              focused = nil
+              sentenceEditor = .recorded
+            }
+            .disabled(photoBusy)
             Button {
               audio.stopPlaying()
               focused = nil
-              sentenceEditor = true
+              sentenceEditor = .manual
             } label: {
               HStack(spacing: 12) {
                 Image(systemName: "text.quote").foregroundStyle(.tint).frame(width: 44)
@@ -171,11 +174,10 @@ struct NewCardView: View {
         if scenePhase == .active, anki.ready { anki.requestSync(in: context) }
       }
       .sheet(isPresented: $showAnki) { AnkiSettingsView(session: anki) }
-      .sheet(isPresented: $sentenceEditor) {
-        SentenceEditor(draft: draft) { text, word in
+      .sheet(item: $sentenceEditor) { mode in
+        SentenceEditor(draft: draft, mode: mode) { text, selection in
           confirmation = nil
-          draft.sentence = text
-          if let word { update(word: word) }
+          draft.applySentence(text, selection: selection)
         }
       }
       .sheet(isPresented: $library) {
