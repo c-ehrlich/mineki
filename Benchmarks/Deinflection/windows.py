@@ -77,10 +77,17 @@ def main():
     if args.fresh:
         sources = json.loads(args.fresh.read_text())
         validate_sources(sources)
-        _, _, fresh = collect(tagger, aozora_texts(sources))
+        works = list(aozora_texts(sources))
+        _, _, fresh = collect(tagger, works)
         seen = {t for _, t, _ in development}
         suites["fresh"] = fresh
         suites["new-windows"] = [row for row in fresh if row[1] not in seen]
+        # Sensitivity check only. A single long work can dominate the sample.
+        if len(works) > 1:
+            largest = max(works, key=lambda item: len(item[1]))
+            _, _, smaller = collect(tagger, (item for item in works if item != largest))
+            if all(grouped(smaller).values()):
+                suites["without-largest"] = smaller
     for name, rows in suites.items():
         if not all(grouped(rows).values()):
             raise ValueError(f"Empty group in {name}")
