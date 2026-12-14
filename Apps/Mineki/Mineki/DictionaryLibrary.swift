@@ -12,9 +12,14 @@ import ThaiLookup
 final class DictionaryLibrary {
   private static let defaultsKey = "enabledDictionaryIDs"
   private static let appliedDefaultsKey = "appliedDefaultDictionaries"
+  private static let seededBundlesKey = "seededBundledDictionaries"
+
+  /// Archives shipped in the app. Each is imported once; deleting the
+  /// resulting dictionary keeps it deleted across launches and updates.
+  nonisolated static let bundledDictionaryNames = ["jitendex", "lexitron-th-en"]
 
   private let store: DictionaryStore
-  private let defaults = UserDefaults.standard
+  private let defaults: UserDefaults
   private var storedEnabled: [String: [String]]?
   private var thaiIndexes: [String: ThaiLookup] = [:]
 
@@ -24,8 +29,9 @@ final class DictionaryLibrary {
   private(set) var importingName = ""
   var error: String?
 
-  init(store: DictionaryStore) {
+  init(store: DictionaryStore, defaults: UserDefaults = .standard) {
     self.store = store
+    self.defaults = defaults
     if let data = defaults.data(forKey: Self.defaultsKey),
       let value = try? JSONDecoder().decode([String: [String]].self, from: data)
     {
@@ -37,6 +43,7 @@ final class DictionaryLibrary {
 
   func load() async {
     do {
+      await installBundledDictionariesIfNeeded()
       dictionaries = try await store.installed()
       if let storedEnabled {
         enabled = storedEnabled.filter { key, ids in
@@ -46,6 +53,67 @@ final class DictionaryLibrary {
       applyDefaultsIfNeeded()
     } catch {
       self.error = error.localizedDescription
+    }
+  }
+
+  private func installBundledDictionariesIfNeeded() async {
+    let archives = Self.bundledArchives()
+    guard !archives.isEmpty else { return }
+    await installBundledDictionaries(archives)
+  }
+
+  nonisolated static func bundledArchives(in bundle: Bundle = .main) -> [(name: String, url: URL)] {
+    bundledDictionaryNames.compactMap { name in
+      let url =
+        bundle.url(forResource: name, withExtension: "zip")
+        ?? bundle.url(forResource: name, withExtension: "zip", subdirectory: "BundledDictionaries")
+      return url.map { (name, $0) }
+    }
+  }
+
+  /// Import the supplied seed archives unless their names were already
+  /// imported once. Newly seeded meaning dictionaries turn on only when the
+  /// language has no enabled meaning dictionary.
+  @discardableResult
+  func installBundledDictionaries(_ archives: [(name: String, url: URL)]) async
+    -> [ImportedDictionary]
+  {
+    var seeded = Set(defaults.stringArray(forKey: Self.seededBundlesKey) ?? [])
+    let pending = archives.filter { !seeded.contains($0.name) }
+    guard !pending.isEmpty else { return [] }
+
+    isImporting = true
+    importingName = "Bundled dictionaries"
+    error = nil
+    var imported: [ImportedDictionary] = []
+    for (name, url) in pending {
+      do {
+        let dictionary = try await store.importArchive(at: url)
+        seeded.insert(name)
+        imported.append(dictionary)
+      } catch {
+        self.error = "Bundled dictionary \(name): \(error.localizedDescription)"
+      }
+    }
+    defaults.set(Array(seeded), forKey: Self.seededBundlesKey)
+    isImporting = false
+    importingName = ""
+    await reload()
+    enablePrimaryIfNeeded(from: imported)
+    return imported
+  }
+
+  private func enablePrimaryIfNeeded(from candidates: [ImportedDictionary]) {
+    for language in StudyLanguage.allCases {
+      let hasEnabledTerms = dictionaries.contains {
+        $0.language == language.tag && $0.kind == .terms && isEnabled($0)
+      }
+      let primary = candidates.filter({
+        $0.language == language.tag && $0.kind == .terms
+      }).sorted(by: Self.preferredOrder).first
+      if !hasEnabledTerms, let primary {
+        setEnabled(primary, true)
+      }
     }
   }
 
@@ -144,18 +212,7 @@ final class DictionaryLibrary {
     }
     // Enable the best meaning dictionary only when the language has none, so
     // a second import does not quietly change an existing selection.
-    for language in StudyLanguage.allCases {
-      let languageDictionaries = dictionaries.filter { $0.language == language.tag }
-      let hasEnabledTerms = languageDictionaries.contains(where: {
-        $0.kind == .terms && isEnabled($0)
-      })
-      let primary = imported.filter({
-        $0.language == language.tag && $0.kind == .terms
-      }).sorted(by: Self.preferredOrder).first
-      if !hasEnabledTerms, let primary {
-        setEnabled(primary, true)
-      }
-    }
+    enablePrimaryIfNeeded(from: imported)
     defaults.set(true, forKey: Self.appliedDefaultsKey)
   }
 

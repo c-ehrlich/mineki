@@ -84,6 +84,7 @@ public actor DictionaryStore {
       try FileManager.default.removeItem(at: url)
     }
     metadata.removeAll { $0.id == id }
+    scanned = false
   }
 
   private func dictionaryURLs() throws -> [URL] {
@@ -109,9 +110,10 @@ public actor DictionaryStore {
         progress: progress)
     }.value
     databases[dictionary.id] = nil
-    metadata.removeAll { $0.id == dictionary.id }
-    metadata.append(dictionary)
-    scanned = true
+    // Invalidate rather than append: the directory may not have been scanned
+    // yet, so a cached list would hide dictionaries imported earlier.
+    scanned = false
+    metadata.removeAll()
     return dictionary
   }
 

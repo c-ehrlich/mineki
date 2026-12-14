@@ -218,7 +218,9 @@ struct NewCardView: View {
           .focused($focused, equals: .meaning).lineLimit(1...5).id(Field.meaning)
       }
     } footer: {
-      if draft.term.isEmpty {
+      if dictionaries.isImporting {
+        Text("Installing bundled dictionaries… This happens once.")
+      } else if draft.term.isEmpty {
         Text(
           enabledDictionaries.isEmpty
             ? "Import a dictionary in Library → Dictionaries, or try a sample word."

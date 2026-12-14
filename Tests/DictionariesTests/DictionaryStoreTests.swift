@@ -190,6 +190,28 @@ struct DictionaryStoreTests {
     #expect(entries.first?.definitions.map(\.text) == ["to see"])
   }
 
+  @Test func installedIncludesDictionariesImportedBeforeTheFirstScan() async throws {
+    let folder = try makeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let directory = folder.appending(path: "Dictionaries")
+    let first = try zip([
+      ("index.json", json(["title": "First", "format": 3])),
+      ("term_bank_0.json", json([["猫", "ねこ", "", "", 0, ["cat"], 0, ""]])),
+    ])
+    let second = try zip([
+      ("index.json", json(["title": "Second", "format": 3])),
+      ("term_bank_0.json", json([["犬", "いぬ", "", "", 0, ["dog"], 0, ""]])),
+    ])
+    let writer = try DictionaryStore(directory: directory)
+    _ = try await writer.importArchive(at: first)
+
+    // A fresh store has not scanned the directory yet. Importing another
+    // dictionary must not hide the one already on disk.
+    let reader = try DictionaryStore(directory: directory)
+    _ = try await reader.importArchive(at: second)
+    #expect(try await reader.installed().count == 2)
+  }
+
   @Test func reimportingTheSameDictionaryReplacesIt() async throws {
     let folder = try makeFolder()
     defer { try? FileManager.default.removeItem(at: folder) }

@@ -42,9 +42,14 @@ struct DictionariesView: View {
         }
         .disabled(library.isImporting)
       } footer: {
-        Text(
-          "Mineki reads format 3 Yomitan archives. Definitions stay on this iPhone and "
-            + "are copied into the note when you save a card.")
+        VStack(alignment: .leading, spacing: 6) {
+          Text(
+            "Mineki reads format 3 Yomitan archives. Definitions stay on this iPhone and "
+              + "are copied into the note when you save a card.")
+          Text(
+            "Bundled: Jitendex © Stephen Kraus, CC BY-SA 4.0 · "
+              + "LEXiTRON © NECTEC. Deleting one keeps it deleted.")
+        }
       }
     }
     .navigationTitle("Dictionaries")
