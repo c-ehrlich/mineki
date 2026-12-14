@@ -14,6 +14,9 @@ the Swift package at the repository root.
 
 **New Card** opens in Thai on first launch. Take a photo or choose one from
 the system picker, record and replay a sentence, and type a word in any order.
+Mineki saves new photos as JPEGs at 85% quality. It limits the longest side
+to 1200 pixels and keeps smaller photos at their original size.
+
 Open **Dictionaries** from the language menu, Library, or English Lookup.
 Select Thai, Japanese or English and choose **Import Yomitan ZIP** to add one
 or more format 3 dictionaries from Files. Each language keeps its own switches
