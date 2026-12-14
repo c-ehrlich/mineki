@@ -118,10 +118,22 @@ capture and microphone quality. In Simulator, use Photo Library to try a photo.
    selected when the card was saved. Changes to the library copy do not
    change a queued note.
 4. Mineki tries to deliver when a card is queued, the app becomes active,
-   or connectivity returns. Open **Anki → Outbox** to check pending notes,
-   retry blocked notes, send without a missing pronunciation, or swipe to
-   remove an unsent note. **Sync Now** retries manually. Use **Refresh Decks
-   and Note Types** after changing the desktop collection.
+   or connectivity returns. Open **Settings → Sync → Outbox** to check
+   pending notes, retry blocked notes, send without a missing pronunciation,
+   or swipe to remove an unsent note. A note leaves the outbox once Anki has
+   it. **Sync Now** retries manually. Use **Refresh Decks and Note Types**
+   after changing the desktop collection.
+5. The Library shows each saved card's status: **On iPhone only**,
+   **Waiting to sync**, **Needs attention in Outbox** or **In Anki**. A card
+   saved while its language didn't send to Anki stays on the iPhone. Open it
+   and tap **Send to Anki**, or use **Send Cards to Anki** at the top of the
+   Library to send all of them with each language's current fields. Removing
+   a note from the outbox puts its card back to **On iPhone only**.
+
+   [Library](docs/screenshots/library/send-all.png) ·
+   [Card](docs/screenshots/library/card.png) ·
+   [In Anki](docs/screenshots/library/in-anki.png) ·
+   [Outbox](docs/screenshots/library/outbox.png)
 
 The local SwiftData save includes a snapshot of the mapped note and its
 delivery UUID. Mineki clears that snapshot after SQLite acknowledges the

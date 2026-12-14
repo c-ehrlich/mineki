@@ -209,7 +209,7 @@ struct NewCardView: View {
         }
       }
       .sheet(isPresented: $library) {
-        LibraryView(canResume: !draft.hasContent && editing == nil) { card in
+        LibraryView(session: anki, canResume: !draft.hasContent && editing == nil) { card in
           draft = card.content
           language = draft.language
           editing = card

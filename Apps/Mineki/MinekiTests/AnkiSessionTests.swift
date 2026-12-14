@@ -120,6 +120,38 @@ struct AnkiSessionTests {
     #expect(!skip.note.needsWordAudio)
   }
 
+  @Test func cardSavedBeforeSetupCanBeSentLater() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = try await offlineSession(root: root)
+    let container = try ModelContainer(
+      for: LocalCard.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+    let context = container.mainContext
+    let draft = CardDraft(word: "กิน", sentence: "ฉันจะกิน", recording: Data([1, 2, 3]))
+    try LocalCard.save(
+      draft, finishing: true, replacing: nil, export: try session.export(draft), in: context)
+    let card = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
+    #expect(session.delivery(of: card) == .phoneOnly)
+    #expect(throws: SetupError.languageOff) { try session.send(card, sources: [], in: context) }
+    #expect(card.pendingExport == nil)
+
+    try await session.setActive(preset, for: .thai)
+    try session.send(card, sources: ["one"], in: context)
+    #expect(session.delivery(of: card) == .waiting)
+    let export = try JSONDecoder().decode(
+      CardExport.self, from: try #require(card.pendingExport))
+    #expect(export.note.capturedAt == card.updatedAt)
+    #expect(card.wordAudioSources == ["one"])
+
+    try await session.transfer(in: context)
+    await session.reload()
+    #expect(card.ankiID == export.note.id)
+    #expect(session.delivery(of: card) == .waiting)
+    try session.send(card, sources: [], in: context)
+    #expect(card.pendingExport == nil)
+  }
+
   @Test func contextPhotoIsOptInAndUsesTheCapturedJPEG() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
