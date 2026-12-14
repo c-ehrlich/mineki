@@ -84,7 +84,7 @@ struct CaptureTests {
     #expect(invalid == nil)
   }
 
-  @Test func recordingDataCanBePlayedAfterSaving() throws {
+  static func silentRecording() throws -> Data {
     let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).m4a")
     defer { try? FileManager.default.removeItem(at: url) }
     do {
@@ -101,7 +101,11 @@ struct CaptureTests {
       buffer.floatChannelData?[0].update(repeating: 0, count: 44100)
       try file.write(from: buffer)
     }
-    let input = try Data(contentsOf: url)
+    return try Data(contentsOf: url)
+  }
+
+  @Test func recordingDataCanBePlayedAfterSaving() throws {
+    let input = try Self.silentRecording()
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
     let container = try ModelContainer(for: LocalCard.self, configurations: config)
     let context = container.mainContext

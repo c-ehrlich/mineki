@@ -16,6 +16,7 @@ struct NewCardView: View {
   @Environment(DictionaryLibrary.self) private var dictionaries
   @State private var managing = false
   @State private var showingLookup = false
+  @State private var completedLookup: Lookup?
   @State private var photoBusy = false
   @State private var library = false
   @State private var sentenceEditor: SentenceEditor.Mode?
@@ -30,12 +31,18 @@ struct NewCardView: View {
     var term: String
     var revision: Int
     var showingLookup: Bool
+    var waitingForLibrary: Bool
   }
 
   private var lookup: Lookup {
     .init(
       language: draft.language, term: draft.term, revision: dictionaries.revision,
-      showingLookup: showingLookup)
+      showingLookup: showingLookup,
+      waitingForLibrary: dictionaries.loadError == nil
+        && (dictionaries.revision == 0
+          || (draft.language != .english && dictionaries.installing != nil
+            && dictionaries.usesSamples(draft.language)))
+    )
   }
   private var busy: Bool { audio.busy || photoBusy }
 
@@ -250,8 +257,10 @@ struct NewCardView: View {
     } footer: {
       if dictionaries.installing != nil && language != .english {
         Text("Installing bundled dictionaries… This happens once.")
-      } else if !draft.term.isEmpty && draft.choices.groups.isEmpty {
+      } else if !draft.term.isEmpty && completedLookup == lookup && draft.choices.groups.isEmpty {
         Text("No matching entry. You can still save this word.")
+      } else if draft.minedWord.expression != draft.term {
+        Text("Saves as \(draft.minedWord.expression)")
       }
     }
     DefinitionSections(choices: $draft.choices)
@@ -297,7 +306,7 @@ struct NewCardView: View {
         Text("Add Card").font(.headline).frame(maxWidth: .infinity, minHeight: 24)
       }
       .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-      .disabled(draft.term.isEmpty || busy || !anki.ready)
+      .disabled(draft.term.isEmpty || busy || !anki.ready || completedLookup != lookup)
     }
     .padding(.horizontal, 20).padding(.vertical, 8)
     .background(Color(uiColor: .systemGroupedBackground))
@@ -310,9 +319,13 @@ struct NewCardView: View {
 
   private func loadDefinitions() async {
     let key = lookup
-    guard !showingLookup, key.revision > 0, !key.term.isEmpty,
-      draft.choices.sentenceRevision != key.revision
-    else { return }
+    completedLookup = nil
+    guard !key.showingLookup, !key.waitingForLibrary, !key.term.isEmpty else { return }
+    defer {
+      // A failed lookup still permits manual entry. A stale result must never enable saving.
+      if !Task.isCancelled, key == lookup { completedLookup = key }
+    }
+    guard draft.choices.sentenceRevision != key.revision else { return }
     do {
       let entries = try await dictionaries.lookup(key.term, in: key.language)
       guard !Task.isCancelled, key == lookup, draft.choices.sentenceRevision != key.revision else {

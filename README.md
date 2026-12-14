@@ -39,6 +39,13 @@ text appears once on the saved card. English Lookup uses the same controls.
 Tap **Use on Card** there to apply your choices. Use **Add Sentence Text**
 to save the sentence.
 
+**Add Card** saves the headword and reading of the first checked entry.
+For example, searching for 食べた saves 食べる with the reading たべる.
+The sentence keeps 食べた. Anki uses the same headword and reading for
+`{{ word }}`, `{{ reading }}` and pronunciation lookup. If you clear all the
+definitions, the top match supplies the headword. With no match, Mineki
+keeps the word you typed. **Finish Later** keeps the original search text.
+
 - **Finish Later** saves a draft even if you only have a photo or recording.
   Open the tray, select a draft and tap **Resume Draft** to continue.
 - **Add Card** requires a word. It saves locally and clears the form for the
@@ -154,17 +161,22 @@ and keep the full sentence as context. **Done** keeps the current word.
 from the library.
 
 Word suggestions combine Apple's word tokenizer with the enabled
-dictionaries. Thai uses the local [ThaiLookup package](Packages/ThaiLookup) to
-find dictionary spellings in unspaced text and Japanese deinflects the tokens
-before lookup. The word field stays editable when the suggestions miss a word
-or split it incorrectly.
+dictionaries. In Thai, [ThaiLookup](Packages/ThaiLookup) ranks overlapping
+matches offline. **Choose a Word** shows the preferred words in sentence
+order. **Other Matches** keeps alternate splits and compounds available.
+For example, **เธอมีตากลมโต** (“She has big round eyes”) suggests **ตา** and
+**กลม**, with **ตาก** among the alternatives. The previews show up to three
+dictionary entries. Choose a word to review its full definitions.
+Japanese deinflects tokens before lookup. The word field stays editable
+when the suggestions miss a word or split it incorrectly.
 
 [Record](docs/screenshots/record-to-word/start.png) ·
 [All words](docs/screenshots/record-to-word/picker.png) ·
 [Tap an expression](docs/screenshots/record-to-word/focused.png) ·
 [Review definitions](docs/screenshots/record-to-word/selected.png) ·
 [Saved card](docs/screenshots/record-to-word/saved.png) ·
-[Choose a Thai word](docs/screenshots/sentence/suggestions.png) ·
+[Choose a Thai word](docs/screenshots/thai-ranking/picker.png) ·
+[Other matches](docs/screenshots/thai-ranking/alternatives.png) ·
 [Review the card](docs/screenshots/sentence/selected.png) ·
 [Open it in the library](docs/screenshots/sentence/library.png)
 
@@ -220,6 +232,13 @@ The two bundled archives add about 39 MB to the app download; their imported
 databases add about 610 MB after first launch. Delete the files in
 `Apps/Mineki/Mineki/BundledDictionaries` before building to ship an app with
 no bundled dictionaries.
+
+The [Thai ranking model](docs/thai-ranking.md) adds about 5.3 MiB to the
+app and loads on the first Thai sentence lookup. The model data has its own
+[credits and CC BY-SA 4.0 license](Apps/Mineki/Mineki/ThaiAdaptive-Credits.txt).
+The MIT-licensed ThaiLookup package ships separately without model data.
+If the model is absent or unreadable, the picker falls back to dictionary
+ranking with Apple's tokenizer.
 
 To prepare Thai and Japanese dictionaries from the command line, pass the app’s `Application Support/Dictionaries` folder:
 
@@ -429,6 +448,17 @@ A catalog file has this shape.
   }
 }
 ```
+
+### Offline capture and delivery test
+
+On a Mac with Xcode, run
+`python3 -B Tools/test_offline_delivery.py <simulator-UDID>`. The runner
+uses a separate test app and a temporary loopback port. Its first launch
+mines 食べた with the server offline, queues the note and exits. The second
+launch syncs with a mock that accepts the note but returns HTTP 503. The
+test checks for a single note, the original sentence, selected meaning,
+headword and reading, the ordered pronunciation request and the hashes
+of all three media files. The mock pronunciation is test data.
 
 Run `swift test --filter interruptedDelivery` for the recovery scenarios.
 Tests bind ephemeral ports and leave any manual development server alone.

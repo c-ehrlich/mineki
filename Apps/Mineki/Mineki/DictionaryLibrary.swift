@@ -1,6 +1,7 @@
 import Dictionaries
 import Foundation
 import MinekiCore
+import OSLog
 import Observation
 import ThaiLookup
 
@@ -19,11 +20,16 @@ final class DictionaryLibrary {
   let english: LocalDictionary
   private let defaults: UserDefaults
   private var inventory: [StudyLanguage: [Item]] = [:]
-  private var thaiCache: ThaiLookup?
+  private let thaiModelURL: URL?
+  @ObservationIgnored private var thaiCache: Task<ThaiIndex, Never>?
   private(set) var revision = 0
   private(set) var loadError: String?
 
-  init(store: DictionaryStore, defaults: UserDefaults = .standard) throws {
+  init(
+    store: DictionaryStore, defaults: UserDefaults = .standard,
+    thaiModelURL: URL? = Bundle.main.url(forResource: "ThaiAdaptive", withExtension: "thaimodel")
+  ) throws {
+    self.thaiModelURL = thaiModelURL
     self.store = store
     self.defaults = defaults
     let folder = store.directory.deletingLastPathComponent()
@@ -181,21 +187,44 @@ final class DictionaryLibrary {
     return try await store.lookup(term, in: profile)
   }
 
-  func thaiIndex() async -> ThaiLookup {
-    if let thaiCache { return thaiCache }
-    let current = revision
-    let words: [String]
-    if usesSamples(.thai) {
-      words = Array(SampleDictionary.entries(for: .thai).keys)
-    } else {
-      words =
-        (try? await store.headwords(for: .thai, dictionaryIDs: profile(for: .thai).dictionaryIDs))
-        ?? []
+  struct ThaiIndex: Sendable {
+    let lookup: ThaiLookup
+    let useTokenizerHints: Bool
+
+    func analyze(_ text: String, hints: [Range<Int>] = []) -> ThaiAnalysis {
+      // Apple boundaries helped dictionary-only ranking, but reduced recall
+      // with the adaptive model. The picker still offers the tokens directly.
+      lookup.analyze(text, hints: useTokenizerHints ? hints : [])
     }
-    let index = await Task.detached(priority: .userInitiated) {
-      ThaiLookup(words.map { ThaiTerm($0) })
-    }.value
-    if revision == current { thaiCache = index }
-    return index
+  }
+
+  func thaiIndex() async -> ThaiIndex {
+    // Share the build as well as the result across edits. Clearing the task on
+    // a dictionary change prevents an older build from repopulating the cache.
+    if let thaiCache { return await thaiCache.value }
+    let ids = profile(for: .thai).dictionaryIDs
+    let samples = usesSamples(.thai)
+    let task = Task.detached(priority: .userInitiated) { [store, thaiModelURL] in
+      let words: [String]
+      if samples {
+        words = Array(SampleDictionary.entries(for: .thai).keys)
+      } else {
+        words = (try? await store.headwords(for: .thai, dictionaryIDs: ids)) ?? []
+      }
+      let terms = words.map { ThaiTerm($0) }
+      if let thaiModelURL {
+        do {
+          let data = try Data(contentsOf: thaiModelURL, options: .mappedIfSafe)
+          return ThaiIndex(
+            lookup: try ThaiLookup(terms, adaptiveModel: data), useTokenizerHints: false)
+        } catch {
+          Logger(subsystem: "Mineki", category: "ThaiLookup").error(
+            "Failed to load Thai ranking model. Using dictionary-only ranking.")
+        }
+      }
+      return ThaiIndex(lookup: ThaiLookup(terms), useTokenizerHints: true)
+    }
+    thaiCache = task
+    return await task.value
   }
 }

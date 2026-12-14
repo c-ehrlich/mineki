@@ -1,0 +1,36 @@
+Mineki Thai adaptive ranking data
+
+ThaiAdaptive.thaimodel is an adaptation distributed under Creative Commons
+Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+https://creativecommons.org/licenses/by-sa/4.0/
+https://creativecommons.org/licenses/by-sa/4.0/legalcode.en
+
+Sources and attribution
+
+• Thai Universal Dependency Treebank (UD Thai-TUD), CC BY-SA 4.0.
+  Panyut Sriwirote, Wei Qi Leong, Charin Polpanumas, Santhawat Thanyawong,
+  William Chandra Tjhi, Wirote Aroonmanakun and Attapol T. Rutherford.
+  https://github.com/UniversalDependencies/UD_Thai-TUD/tree/d4cb5fd3ee7331c9dad1b205ebdf3c59a21ce90f
+  https://creativecommons.org/licenses/by-sa/4.0/
+
+• VISTEC-TP-TH-2021 (SCADS-21), VISTEC and Chiang Mai University,
+  Limkonchotiwat et al. (2021), CC BY-SA 3.0 Unported.
+  https://github.com/mrpeerat/OSKut/tree/be9e16ac2dc94e2a4bdae562347cc8ecb38ae125/VISTEC-TP-TH-2021
+  https://creativecommons.org/licenses/by-sa/3.0/
+
+• wty-th-en (2026.12.13), wty contributors and Wiktionary contributors
+  via Kaikki, CC BY-SA 4.0.
+  https://huggingface.co/datasets/daxida/wty-release/tree/5b99342dc0c3e05f1efb7ea1d6c78004a600096d
+  https://github.com/yomidevs/wiktionary-to-yomitan
+  https://kaikki.org/
+  https://en.wiktionary.org/
+  https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes by Mineki contributors
+We extracted spelling keys, computed counts and neighboring-character
+statistics, trained two boundary models and a text classifier on the TUD
+and VISTEC training splits, and quantized their weights. This file contains
+no definitions. The sources do not endorse this adaptation.
+
+The model data is separate from the MIT-licensed ThaiLookup software.
+The Creative Commons licenses include disclaimers of warranties.

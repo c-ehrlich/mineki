@@ -147,6 +147,9 @@ private struct CardDetail: View {
         }
       }
       Section(card.language) {
+        if let reading = card.reading, !reading.isEmpty {
+          LabeledContent("Reading", value: reading)
+        }
         ForEach(card.selected, id: \.self) { Text($0) }
         if !card.meaning.isEmpty { Text(card.meaning) }
         LabeledContent(

@@ -116,29 +116,8 @@ struct SentenceEditor: View {
         }.disabled(transcribing)
         if !suggestions.isEmpty {
           Section {
-            ForEach(suggestions) { suggestion in
-              Button {
-                finish(word: suggestion)
-              } label: {
-                HStack(spacing: 12) {
-                  VStack(alignment: .leading, spacing: 2) {
-                    Text(suggestion.label).font(.headline).foregroundStyle(.primary)
-                    if let meaning = suggestion.meaning {
-                      Text(meaning).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                  }
-                  Spacer()
-                  Image(
-                    systemName: suggestion.headword == draft.term ? "checkmark" : "arrow.up.left"
-                  )
-                  .foregroundStyle(Color.accentColor).accessibilityHidden(true)
-                }
-                .frame(minHeight: 36)
-                .contentShape(Rectangle())
-              }
-              .buttonStyle(.plain)
-              .accessibilityHint("Use this word on the card")
-              .accessibilityAddTraits(suggestion.headword == draft.term ? .isSelected : [])
+            ForEach(suggestions.filter { !$0.isAlternative }) { suggestion in
+              suggestionButton(suggestion)
             }
           } header: {
             Text("Choose a Word")
@@ -148,6 +127,15 @@ struct SentenceEditor: View {
             )
           }
           .disabled(transcribing)
+          let alternatives = suggestions.filter(\.isAlternative)
+          if !alternatives.isEmpty {
+            Section("Other Matches") {
+              ForEach(alternatives) { suggestion in
+                suggestionButton(suggestion)
+              }
+            }
+            .disabled(transcribing)
+          }
         }
       }
       .scrollDismissesKeyboard(.interactively)
@@ -195,6 +183,31 @@ struct SentenceEditor: View {
         transcribing = false
       }
     }
+  }
+
+  private func suggestionButton(_ suggestion: SentenceWord) -> some View {
+    Button {
+      finish(word: suggestion)
+    } label: {
+      HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(suggestion.label).font(.headline).foregroundStyle(.primary)
+          if let meaning = suggestion.meaning {
+            Text(meaning).font(.subheadline).foregroundStyle(.secondary)
+          }
+        }
+        Spacer()
+        Image(
+          systemName: suggestion.headword == draft.term ? "checkmark" : "arrow.up.left"
+        )
+        .foregroundStyle(Color.accentColor).accessibilityHidden(true)
+      }
+      .frame(minHeight: 36)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityHint("Use this word on the card")
+    .accessibilityAddTraits(suggestion.headword == draft.term ? .isSelected : [])
   }
 
   private struct SuggestionRequest: Equatable {
