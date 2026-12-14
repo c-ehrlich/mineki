@@ -149,3 +149,18 @@ private let entry = LookupEntry(
 func malformedTemplatesAreRejected(_ source: String) {
   #expect(throws: FieldTemplate.Failure.self) { try FieldTemplate(source, field: "Back") }
 }
+
+@Test func defaultIncludesEveryLineOfFirstSourceAndRespectsClearing() throws {
+  let composer = try NoteComposer(expressionField: "Word", definitionField: "Meaning")
+  let example = LookupEntry(
+    profile: entry.profile, word: entry.word,
+    definitions: [
+      Definition(dictionary: "A", html: "one"), Definition(dictionary: "A", html: "two"),
+      Definition(dictionary: "B", html: "three"),
+    ])
+  #expect(
+    composer.draft(for: example, deck: "Test", noteType: "Basic").fields["Meaning"] == "one<br>two")
+  #expect(
+    composer.draft(for: example, selecting: [], deck: "Test", noteType: "Basic").fields["Meaning"]
+      == "")
+}

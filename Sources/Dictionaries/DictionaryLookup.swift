@@ -15,12 +15,25 @@ public struct Definition: Equatable, Sendable {
 public struct LookupEntry: Equatable, Sendable {
   public let profile: LanguageProfile
   public let word: Word
-  public let definitions: [Definition]
+  /// One group per dictionary entry, with its lines in display order.
+  public let definitionGroups: [[Definition]]
+  public var definitions: [Definition] { definitionGroups.flatMap { $0 } }
 
   public init(profile: LanguageProfile, word: Word, definitions: [Definition]) {
     self.profile = profile
     self.word = word
-    self.definitions = definitions
+    var groups = [[Definition]]()
+    for definition in definitions {
+      if groups.last?.first?.dictionary != definition.dictionary { groups.append([]) }
+      groups[groups.count - 1].append(definition)
+    }
+    self.definitionGroups = groups
+  }
+
+  init(profile: LanguageProfile, word: Word, definitionGroups: [[Definition]]) {
+    self.profile = profile
+    self.word = word
+    self.definitionGroups = definitionGroups
   }
 }
 

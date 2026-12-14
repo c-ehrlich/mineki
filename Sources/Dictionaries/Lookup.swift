@@ -276,16 +276,18 @@ private final class Search {
 
   func matches(profile: LanguageProfile, id: String, index: Int) -> [Ranked] {
     hits.map { key, hit in
-      var seen = Set<String>()
-      let definitions = hit.sequence.sorted {
+      let groups = hit.sequence.sorted {
         hit.senses[$0, default: 0] > hit.senses[$1, default: 0]
       }
-      .flatMap { $0.split(separator: "\n") }.compactMap { sense -> Definition? in
-        let text = String(sense)
-        return seen.insert(text).inserted ? Definition(dictionary: id, text: text) : nil
-      }
+      .map { body in
+        var seen = Set<String>()
+        return body.split(separator: "\n").compactMap { sense -> Definition? in
+          let text = String(sense)
+          return seen.insert(text).inserted ? Definition(dictionary: id, text: text) : nil
+        }
+      }.filter { !$0.isEmpty }
       let word = Word(expression: key.word, reading: key.reading.isEmpty ? nil : key.reading)
-      let entry = LookupEntry(profile: profile, word: word, definitions: definitions)
+      let entry = LookupEntry(profile: profile, word: word, definitionGroups: groups)
       let match = LookupMatch(ranges: key.ranges, entry: entry, steps: hit.steps)
       return Ranked(match: match, score: hit.score, dictionaryIndex: index, order: hit.order)
     }
