@@ -45,7 +45,12 @@ struct Endings {
     verb(
       "v5aru", "る", negative: "ら", polite: "い", te: "って",
       other: ["い", "れば", "ろう", "られる", "らせる"])
-    register("v5aru", "る", ["り"])
+    register("v5aru", "る", ["り", "ります", "りました", "りません", "りませんでした"])
+    // In casual speech the r before a negative may assimilate to n.
+    register("v5r", "る", ["んない", "んなかった", "んなきゃ", "んなくちゃ"])
+    register("adj-i", "らない", ["んない", "んなかった", "んなくて"])
+    register("vs-i", "する", ["すべき", "すべく", "すべきだ"], standalone: true)
+    register("vz", "ずる", ["じれる"], outer: "v1")
     // Loss of the nasal before a polite negative, as in colloquial -imasen.
     register("v5m", "む", ["いません", "いませんでした"])
     register(
@@ -82,7 +87,7 @@ struct Endings {
       [
         "く", "くて", "かった", "かったら", "かったり", "ければ",
         "くない", "くなかった", "くなければ", "くありませんでした",
-        "そう", "さ", "くありません", "くても", "さそう", "くなさそう", "くなくて", "くなかったら", "くなかったり",
+        "そう", "さ", "くありません", "くても", "さそう", "くなさそう", "くなくて", "くなかったら", "くなかったり", "くって", "くねえ", "くねー", "かったろう", "そうに", "くば",
       ])
     register("adj-i", "い", ["すぎる"], outer: "v1")
     register("adj-i", "い", ["がる"], outer: "v5r")
@@ -136,13 +141,18 @@ struct Endings {
     // A segmented negative may end before the adjective inflection.
     add([negative + "な"])
     add(negativeForms.map { negative + $0 })
+    add(["ないでください", "ないで下さい", "ないでほしい", "なかっ"].map { negative + $0 })
+    add([classicalStem + "ねば", classicalStem + "しめる"])
+    for contraction in ["なきゃ", "なくちゃ", "ないと", "なければ"] {
+      add(Self.obligation.map { negative + contraction + $0 })
+    }
     add(politeForms.flatMap { [polite + $0, polite + $0 + "か"] })
-    add([polite + "ませ", polite + "ますた", polite + "なさい"])
+    add(["ませ", "ますた", "なさい", "まして", "ましたら", "ま〜す", "ま～す"].map { polite + $0 })
     add(
-      ["たい", "やすい", "易い", "にくい", "づらい", "辛い", "がましい"].map { polite + $0 },
+      ["たい", "やすい", "易い", "にくい", "難い", "づらい", "辛い", "がましい"].map { polite + $0 },
       outer: "adj-i")
     add([polite + "たがる"], outer: "v5r")
-    add([polite + "そう", polite + "そうだ", polite + "そうです"])
+    add(["そう", "そうだ", "そうです", "そうに", "そうな", "そうで", "そうだった"].map { polite + $0 })
     add(["すぎる", "過ぎる", "始める", "はじめる", "続ける", "つづける"].map { polite + $0 }, outer: "v1")
     add([polite + "終わる", polite + "おわる"], outer: "v5r")
     // Humble constructions can be segmented after the honorific prefix.
@@ -155,8 +165,13 @@ struct Endings {
     // Auxiliary verbs follow the te-form. Contractions preserve voicing.
     let voiced = te.last == "で"
     let base = String(te.dropLast())
-    if base.hasSuffix("っ") { add([base]) }
-    add([te + "ください", te + "下さい", te + "も"])
+    if base.hasSuffix("っ") || base.hasSuffix("ん") { add([base]) }
+    // -te iku contracts to -teku, -te iru no to -ten no. Preserve
+    // voicing in the prohibition -cha/-ja just as in the completive.
+    add(["ください", "下さい", "も", "くんない", "んの", "んだ", "んだよ", "んじゃない"].map { te + $0 })
+    add([te + "く"], outer: "v5k-s")
+    add([te + "っちゃう"], outer: "v5u")
+    add(Self.obligation.map { base + (voiced ? "じゃ" : "ちゃ") + $0 })
     add([te + "ほしい", te + "欲しい"], outer: "adj-i")
     add([te + "いく", te + "行く"], outer: "v5k-s")
     add([te + "くる", te + "来る"], outer: "vk")
@@ -170,6 +185,8 @@ struct Endings {
         base + (voiced ? "じまう" : "ちまう"),
       ], outer: "v5u")
   }
+
+  private static let obligation = ["いけない", "ならない", "だめ", "ダメ", "駄目"]
 
   private mutating func register(
     _ tag: String, _ dictionary: String, _ surfaces: [String], standalone: Bool = false,
