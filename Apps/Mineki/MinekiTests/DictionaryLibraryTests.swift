@@ -6,6 +6,58 @@ import Testing
 @testable import Mineki
 
 struct DictionaryLibraryTests {
+  @MainActor
+  @Test(arguments: [StudyLanguage.thai, .japanese])
+  func importedRowsKeepIndependentLineSelections(language: StudyLanguage) async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = try DictionaryStore(directory: folder)
+    let thai = language == .thai
+    let word = thai ? "กิน" : "食べる"
+    let reading = thai ? "" : "たべる"
+    let rules = thai ? "" : "v1"
+    let title = thai ? "LEXiTRON test" : "Japanese test"
+    let lines: [Any] =
+      thai
+      ? ["eat & drink\nMW: -\nconsume"]
+      : [
+        [
+          "type": "structured-content",
+          "content": [
+            ["tag": "li", "content": "eat & drink"], ["tag": "li", "content": "consume"],
+          ],
+        ]
+      ]
+    let archive = try zipFixture([
+      ("index.json", json(["title": title, "sourceLanguage": language.tag.rawValue, "format": 3])),
+      (
+        "term_bank_1.json",
+        json([
+          [word, reading, "", rules, 10, lines, 1, ""],
+          [word, reading, "", rules, 0, ["consume", "use up"], 2, ""],
+        ])
+      ),
+    ])
+    defer { try? FileManager.default.removeItem(at: archive) }
+    let dictionary = try await store.importArchive(at: archive)
+    let profile = LanguageProfile(language: language.tag, dictionaryIDs: [dictionary.id])
+    let entries = try await store.lookup(thai ? word : "食べた", in: profile)
+    var choices = DefinitionChoices(entries: entries)
+    try #require(choices.groups.count == 2)
+    #expect(choices.groups[0].map(\.text) == ["eat & drink", "consume"])
+    #expect(choices.groups[1].map(\.text) == ["consume", "use up"])
+    #expect(choices.checked == choices.groups[0])
+    choices.toggle(choices.groups[1])
+    #expect(choices.checked.count == 4)
+    #expect(CardDraft(choices: choices).selected == ["eat & drink", "consume", "use up"])
+    choices.toggle(choices.groups[0])
+    #expect(choices.checked == choices.groups[1])
+    choices.toggle([choices.groups[1][0]])
+    #expect(choices.checked.map(\.text) == ["use up"])
+    choices.toggle([choices.groups[1][1]])
+    #expect(DefinitionChoices(entries: entries, previous: choices.selection).checked.isEmpty)
+  }
+
   @Test func bundledArchivesArePackagedWithTheApp() {
     let archives = DictionaryLibrary.bundledArchives()
     #expect(archives.count == DictionaryLibrary.bundledDictionaryNames.count)
@@ -132,13 +184,13 @@ private func zipFixture(_ files: [(String, Data)]) throws -> URL {
   return url
 }
 
-private extension Data {
-  mutating func append(uint16 value: UInt16) {
+extension Data {
+  fileprivate mutating func append(uint16 value: UInt16) {
     append(UInt8(value & 0xff))
     append(UInt8((value >> 8) & 0xff))
   }
 
-  mutating func append(uint32 value: UInt32) {
+  fileprivate mutating func append(uint32 value: UInt32) {
     append(UInt8(value & 0xff))
     append(UInt8((value >> 8) & 0xff))
     append(UInt8((value >> 16) & 0xff))

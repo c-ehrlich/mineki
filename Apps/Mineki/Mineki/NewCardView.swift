@@ -30,6 +30,8 @@ struct NewCardView: View {
     var language: StudyLanguage
     var term: String
     var dictionary: String
+    var sources: [ImportedDictionary]
+    var installing: Bool
     var showingLookup: Bool
   }
 
@@ -37,6 +39,9 @@ struct NewCardView: View {
   private var lookup: Lookup {
     .init(
       language: draft.language, term: draft.term, dictionary: usingEnglish ? englishID : "",
+      sources: draft.language == .english
+        ? [] : dictionaries.dictionaries(for: draft.language).filter { dictionaries.isEnabled($0) },
+      installing: draft.language != .english && dictionaries.isImporting,
       showingLookup: showingLookup)
   }
   private var busy: Bool { audio.busy || photoBusy }
@@ -244,21 +249,25 @@ struct NewCardView: View {
         }
       }
     } footer: {
-      if dictionaries.isImporting {
-        Text("Installing bundled dictionaries… This happens once.")
+      if lookup.installing {
+        Text("Installing dictionaries…")
+      } else if language == .english {
+        if !draft.term.isEmpty && draft.choices.groups.isEmpty {
+          Text("No matching entry. You can still save this word.")
+        }
       } else if draft.term.isEmpty {
         if !enabledDictionaries.isEmpty {
           Text("Try a word, or tap one of the examples.")
-        } else if !usingEnglish {
+        } else {
           Text("Import a dictionary in Library → Dictionaries, or try a sample word.")
         }
       } else if draft.choices.groups.isEmpty {
-        if enabledDictionaries.isEmpty && !usingEnglish {
+        if enabledDictionaries.isEmpty {
           Text("No dictionary is enabled for \(language.rawValue). Open Library → Dictionaries.")
         } else {
           Text("No entry in the enabled dictionaries. You can still save this word.")
         }
-      } else if enabledDictionaries.isEmpty && !usingEnglish {
+      } else if enabledDictionaries.isEmpty {
         Text("Sample definitions · Select one or more meanings.")
       } else {
         Text(
@@ -339,7 +348,7 @@ struct NewCardView: View {
 
   private func loadDefinitions() async {
     let key = lookup
-    guard !showingLookup else { return }
+    guard !key.showingLookup, !key.installing else { return }
     guard !key.term.isEmpty else { return }
     do {
       let entries: [LookupEntry]

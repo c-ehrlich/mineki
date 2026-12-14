@@ -42,6 +42,7 @@ final class DictionaryLibrary {
   // MARK: - Loading
 
   func load() async {
+    guard !isImporting else { return }
     do {
       await installBundledDictionariesIfNeeded()
       dictionaries = try await store.installed()
@@ -83,6 +84,10 @@ final class DictionaryLibrary {
     guard !pending.isEmpty else { return [] }
 
     isImporting = true
+    defer {
+      isImporting = false
+      importingName = ""
+    }
     importingName = "Bundled dictionaries"
     error = nil
     var imported: [ImportedDictionary] = []
@@ -96,8 +101,6 @@ final class DictionaryLibrary {
       }
     }
     defaults.set(Array(seeded), forKey: Self.seededBundlesKey)
-    isImporting = false
-    importingName = ""
     await reload()
     enablePrimaryIfNeeded(from: imported)
     return imported
@@ -181,17 +184,22 @@ final class DictionaryLibrary {
       ids.removeAll { $0 == dictionary.id }
     }
     enabled[dictionary.language.rawValue] = ids
-    thaiIndexes[dictionary.language.rawValue] = nil
+    if dictionary.language == .thai { thaiIndexes.removeAll() }
     persist()
   }
 
   func enabledIDs(for language: LanguageTag) -> [String] {
-    enabled[language.rawValue] ?? []
+    dictionaries.filter { $0.language == language && isEnabled($0) }
+      .sorted(by: Self.preferredOrder).map(\.id)
   }
 
   func importArchives(_ urls: [URL]) async {
     guard !isImporting else { return }
     isImporting = true
+    defer {
+      isImporting = false
+      importingName = ""
+    }
     error = nil
     var imported: [ImportedDictionary] = []
     for url in urls {
@@ -204,8 +212,6 @@ final class DictionaryLibrary {
         self.error = "\(url.lastPathComponent): \(error.localizedDescription)"
       }
     }
-    isImporting = false
-    importingName = ""
     await reload()
     for dictionary in imported where dictionary.kind == .frequency {
       setEnabled(dictionary, true)
@@ -221,11 +227,12 @@ final class DictionaryLibrary {
       try await store.remove(dictionary.id)
     } catch {
       self.error = error.localizedDescription
+      return
     }
     var ids = enabled[dictionary.language.rawValue] ?? []
     ids.removeAll { $0 == dictionary.id }
     enabled[dictionary.language.rawValue] = ids
-    thaiIndexes[dictionary.language.rawValue] = nil
+    if dictionary.language == .thai { thaiIndexes.removeAll() }
     persist()
     await reload()
   }
@@ -233,6 +240,7 @@ final class DictionaryLibrary {
   private func reload() async {
     do {
       dictionaries = try await store.installed()
+      thaiIndexes.removeAll()
       // Keep any IDs that survived; enable nothing implicitly here so a
       // removed dictionary does not leave dangling IDs.
       for language in StudyLanguage.allCases {

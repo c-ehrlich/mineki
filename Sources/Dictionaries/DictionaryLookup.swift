@@ -11,7 +11,11 @@ public struct Definition: Equatable, Sendable {
   public init(dictionary: String, html: String, text: String? = nil) {
     self.dictionary = dictionary
     self.html = html
-    self.text = text ?? html
+    self.text =
+      text
+      ?? html.replacingOccurrences(of: "&lt;", with: "<")
+      .replacingOccurrences(of: "&gt;", with: ">")
+      .replacingOccurrences(of: "&amp;", with: "&")
   }
 }
 
@@ -69,14 +73,7 @@ public protocol TextLookup: Sendable {
 }
 
 extension Definition {
-  /// Imported Yomitan definitions carry a separate plain-text rendering.
-  /// Local dictionaries emit escaped text only, so decode their entities.
-  public var plainText: String {
-    if text != html { return text }
-    return html.replacingOccurrences(of: "&lt;", with: "<")
-      .replacingOccurrences(of: "&gt;", with: ">")
-      .replacingOccurrences(of: "&amp;", with: "&")
-  }
+  public var plainText: String { text }
 
   init(dictionary: String, text: String) {
     self.init(

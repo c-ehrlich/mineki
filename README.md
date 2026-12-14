@@ -14,10 +14,10 @@ the Swift package at the repository root.
 
 **New Card** opens in Thai on first launch. Take a photo or choose one from
 the system picker, record and replay a sentence, and type a word in any order.
-Tap มะม่วง for an example. Thai, Japanese and English start with a small,
-built-in sample set. Import real Yomitan dictionaries from
-**Library → Dictionaries** and the word field uses them offline. You can also
-enter a meaning for any word.
+Tap มะม่วง for an example. Mineki installs LEXiTRON for Thai and Jitendex
+for Japanese on first launch. Manage those languages in **Library → Dictionaries**.
+When a language has no enabled dictionary it uses built-in samples. You can
+also enter a meaning for any word.
 
 For full English lookup choose **English → English Lookup → Import Yomitan ZIP**
 and select an English v3 dictionary from Files. The English-to-English
@@ -28,11 +28,13 @@ The headword picker offers alternatives. Mineki searches all imported English
 dictionaries together. **First dictionary** breaks ties between sources.
 Choose **Sample dictionary** to switch back to built-in examples.
 
-For a new lookup, every line of the top entry is checked. Compare entries by
-source, tap **Select all** to add another entry, or toggle individual lines.
-**Clear** affects just that entry. Tap **Use on Card** to apply your choices.
-You can also adjust the same checkboxes on New Card. Identical checked text
-appears once on the saved card. Use **Add Sentence Text** to save the sentence.
+For all three languages, New Card checks every line of the first entry
+on a fresh lookup. Compare entries by source, tap **Select all** to add
+another entry, or toggle individual lines. **Clear** affects just that entry.
+Drafts remember your choices, including an empty selection. Identical checked
+text appears once on the saved card. English Lookup uses the same controls.
+Tap **Use on Card** there to apply your choices. Use **Add Sentence Text**
+to save the sentence.
 
 - **Finish Later** saves a draft even if you only have a photo or recording.
   Open the tray, select a draft and tap **Resume Draft** to continue.
@@ -185,7 +187,9 @@ with a top-level folder, and infers Thai or Japanese from the headwords when
 `index.json` has no `sourceLanguage`. Definitions are rendered to plain text
 for the list and to sanitized HTML for note fields. Japanese lookup
 deinflects the input and matches JMdict part-of-speech tags in the `rules`
-column, including Jitendex's generic `v5` tag.
+column, including Jitendex's generic `v5` tag. Each term bank row keeps
+its own group of selectable lines. The app sends the selected text to Anki
+with line breaks and escapes markup once.
 
 Each archive becomes a SQLite file under the app's Application Support
 directory. Turn a dictionary on to use it for lookups in that language; the
