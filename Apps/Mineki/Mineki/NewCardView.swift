@@ -13,9 +13,9 @@ struct NewCardView: View {
   @State private var showAnki = false
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
-  @State private var englishStore: LocalDictionary?
+  @Environment(DictionaryLibrary.self) private var dictionaries
+  @State private var managing = false
   @State private var showingLookup = false
-  @AppStorage("englishDictionary") private var englishID = ""
   @State private var photoBusy = false
   @State private var library = false
   @State private var sentenceEditor = false
@@ -24,19 +24,17 @@ struct NewCardView: View {
   @State private var confirmation: String?
   private enum Field { case word, meaning }
   @FocusState private var focused: Field?
-  var dictionary: any DictionaryLookup = SampleDictionary()
 
   private struct Lookup: Equatable {
     var language: StudyLanguage
     var term: String
-    var dictionary: String
+    var revision: Int
     var showingLookup: Bool
   }
 
-  private var usingEnglish: Bool { language == .english && !englishID.isEmpty }
   private var lookup: Lookup {
     .init(
-      language: draft.language, term: draft.term, dictionary: usingEnglish ? englishID : "",
+      language: draft.language, term: draft.term, revision: dictionaries.revision,
       showingLookup: showingLookup)
   }
   private var busy: Bool { audio.busy || photoBusy }
@@ -117,6 +115,12 @@ struct NewCardView: View {
             Picker("Language", selection: $language) {
               ForEach(StudyLanguage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
+            Divider()
+            Button("Dictionaries", systemImage: "books.vertical") {
+              focused = nil
+              audio.stopPlaying()
+              managing = true
+            }
           } label: {
             HStack(spacing: 6) {
               Image(systemName: "globe")
@@ -151,16 +155,16 @@ struct NewCardView: View {
           Button("Done") { focused = nil }
         }
       }
+      .sheet(isPresented: $managing) { DictionariesView(language: language) }
       .sheet(isPresented: $showingLookup) {
-        if let englishStore {
-          EnglishLookupView(
-            dictionaryID: $englishID, store: englishStore,
-            currentWord: draft.term, currentSelection: draft.choices.selection,
-            choose: { word, choices in
-              update(word: word)
-              draft.choices = choices
-            }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
-        }
+        EnglishLookupView(
+          currentWord: draft.term,
+          currentSelection: draft.choices.preserveSelection ? draft.choices.selection : nil,
+          choose: { word, choices in
+            update(word: word)
+            draft.choices = choices
+            draft.choices.preserveSelection = true
+          }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
       }
       .task { await anki.restore(in: context) }
       .onChange(of: scenePhase) {
@@ -213,7 +217,7 @@ struct NewCardView: View {
       HStack {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
         TextField(
-          "Look up a \(language.rawValue) word",
+          language == .english ? "Look up an English word" : "Look up a \(language.rawValue) word",
           text: Binding(
             get: { draft.word }, set: { update(word: $0) })
         )
@@ -228,24 +232,24 @@ struct NewCardView: View {
       .id(Field.word)
       if language == .english {
         Button("English Lookup", systemImage: "book") {
-          do {
-            focused = nil
-            audio.stopPlaying()
-            _ = try openEnglishStore()
-            showingLookup = true
-          } catch { self.error = error.localizedDescription }
+          focused = nil
+          audio.stopPlaying()
+          showingLookup = true
         }
         .disabled(busy)
       }
-      if draft.term.isEmpty && !usingEnglish {
+      if draft.term.isEmpty && dictionaries.usesSamples(language) && dictionaries.installing == nil
+      {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 10) { examples }
           VStack(alignment: .leading) { examples }
         }
       }
     } footer: {
-      if !draft.term.isEmpty && draft.choices.groups.isEmpty && !usingEnglish {
-        Text("No sample entry. You can still save this word.")
+      if dictionaries.installing != nil && language != .english {
+        Text("Installing bundled dictionaries… This happens once.")
+      } else if !draft.term.isEmpty && draft.choices.groups.isEmpty {
+        Text("No matching entry. You can still save this word.")
       }
     }
     DefinitionSections(choices: $draft.choices)
@@ -302,31 +306,14 @@ struct NewCardView: View {
     draft.changeLookup(word: word, language: language)
   }
 
-  private func openEnglishStore() throws -> LocalDictionary {
-    if let englishStore { return englishStore }
-    let folder = try FileManager.default.url(
-      for: .applicationSupportDirectory, in: .userDomainMask,
-      appropriateFor: nil, create: true)
-    let store = try LocalDictionary(url: folder.appending(path: "Dictionaries.sqlite"))
-    englishStore = store
-    return store
-  }
-
   private func loadDefinitions() async {
     let key = lookup
-    guard !showingLookup else { return }
+    guard !showingLookup, key.revision > 0, !key.term.isEmpty else { return }
     do {
-      guard !key.term.isEmpty else { return }
-      let entries: [LookupEntry]
-      if usingEnglish {
-        let store = try openEnglishStore()
-        let profile = try await store.englishProfile(first: key.dictionary)
-        entries = try await store.lookup(key.term, in: profile)
-      } else {
-        entries = try await draft.entries(using: dictionary)
-      }
+      let entries = try await dictionaries.lookup(key.term, in: key.language)
       guard !Task.isCancelled, key == lookup else { return }
-      draft.choices = DefinitionChoices(entries: entries, previous: draft.choices.selection)
+      let previous = draft.choices.preserveSelection ? draft.choices.selection : nil
+      draft.choices = DefinitionChoices(entries: entries, previous: previous)
     } catch {
       if !Task.isCancelled { self.error = error.localizedDescription }
     }

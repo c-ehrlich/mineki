@@ -1,19 +1,15 @@
 import Dictionaries
 import MinekiCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct EnglishLookupView: View {
   @Environment(\.dismiss) private var dismiss
-  @Binding var dictionaryID: String
-  let store: LocalDictionary
+  @Environment(DictionaryLibrary.self) private var library
   let currentWord: String
   let currentSelection: [MeaningLine]?
   let choose: (String, DefinitionChoices) -> Void
   @State var sentence: String
-  @State private var installed = [String]()
-  @State private var picker = false
-  @State private var importing: Task<Void, Never>?
+  @State private var managing = false
   @State private var error: String?
   @State private var reading = false
   @State private var target: LookupTarget?
@@ -23,11 +19,14 @@ struct EnglishLookupView: View {
   @State private var edits: [String: [MeaningLine]] = [:]
 
   private struct Request: Equatable {
-    let id: String
+    let revision: Int
+    let managing: Bool
     let text: String
     let target: LookupTarget?
   }
-  private var request: Request { Request(id: dictionaryID, text: sentence, target: target) }
+  private var request: Request {
+    Request(revision: library.revision, managing: managing, text: sentence, target: target)
+  }
 
   private var highlightedRanges: [NSRange] {
     guard results.indices.contains(selected) else { return [] }
@@ -38,30 +37,16 @@ struct EnglishLookupView: View {
     NavigationStack {
       List {
         Section {
-          if !installed.isEmpty {
-            Picker("First dictionary", selection: $dictionaryID) {
-              ForEach(installed, id: \.self) { id in Text(id.dropFirst(3)).tag(id) }
-              Text("Sample dictionary").tag("")
-            }
-          }
-          if let importing {
-            HStack {
-              ProgressView()
-              Text("Importing dictionary…")
-              Spacer()
-              Button("Cancel") { importing.cancel() }
-            }
-          } else {
-            Button("Import Yomitan ZIP", systemImage: "square.and.arrow.down") { picker = true }
-          }
+          Button("Dictionaries", systemImage: "books.vertical") { managing = true }
         } footer: {
-          if installed.isEmpty {
-            Text("Import an English Yomitan v3 dictionary from Files to look up words offline.")
-          } else if installed.count > 1 && !dictionaryID.isEmpty {
-            Text("All imported dictionaries are searched. The first dictionary breaks ties.")
+          let enabled = library.items(for: .english).filter(\.enabled)
+          if enabled.isEmpty {
+            Text("Import or enable an English Yomitan dictionary to look up words offline.")
+          } else {
+            Text(enabled.map(\.title).joined(separator: ", "))
           }
         }
-        if !dictionaryID.isEmpty && importing == nil {
+        if !library.usesSamples(.english) {
           Section {
             if reading {
               SentenceReader(
@@ -114,10 +99,10 @@ struct EnglishLookupView: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Close") { dismiss() }.disabled(importing != nil)
+          Button("Close") { dismiss() }
         }
         ToolbarItem(placement: .confirmationAction) {
-          if reading && searched && results.indices.contains(selected) && importing == nil {
+          if reading && searched && results.indices.contains(selected) {
             Button("Use on Card") {
               choose(results[selected].word, results[selected].choices)
               dismiss()
@@ -125,24 +110,20 @@ struct EnglishLookupView: View {
           }
         }
       }
-      .interactiveDismissDisabled(importing != nil)
-      .fileImporter(isPresented: $picker, allowedContentTypes: [.zip]) { result in
-        do { startImport(try result.get()) } catch { self.error = error.localizedDescription }
-      }
-      .task {
-        do { installed = try await store.dictionaryIDs(for: .english) } catch {
-          self.error = error.localizedDescription
-        }
+      .sheet(isPresented: $managing) {
+        DictionariesView(language: .english)
       }
       .task(id: request) {
         let query = request
         searched = false
         selected = 0
         results = []
-        guard let target = query.target, !query.id.isEmpty else { return }
+        guard !query.managing, let target = query.target, !library.usesSamples(.english) else {
+          return
+        }
         do {
-          let profile = try await store.englishProfile(first: query.id)
-          let found = try await store.lookup(query.text, target: target, in: profile)
+          let profile = library.profile(for: .english)
+          let found = try await library.english.lookup(query.text, target: target, in: profile)
           guard !Task.isCancelled, query == request else { return }
           results = HeadwordResult.group(found) { word in
             edits[word] ?? (word == currentWord ? currentSelection : nil)
@@ -173,25 +154,6 @@ struct EnglishLookupView: View {
       })
   }
 
-  private func startImport(_ url: URL) {
-    importing = Task {
-      let scoped = url.startAccessingSecurityScopedResource()
-      defer {
-        if scoped { url.stopAccessingSecurityScopedResource() }
-        importing = nil
-      }
-      do {
-        let id = try await store.importYomitanArchive(at: url, language: .english)
-        installed = try await store.dictionaryIDs(for: .english)
-        dictionaryID = id
-        reading = false
-        target = nil
-      } catch is CancellationError {
-      } catch {
-        self.error = error.localizedDescription
-      }
-    }
-  }
 }
 
 /// Use TextKit's original UTF-16 positions for both single taps and native selections.

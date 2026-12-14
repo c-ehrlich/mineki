@@ -18,11 +18,13 @@ struct MeaningLine: Hashable, Codable {
 
 struct DefinitionChoices: Equatable {
   var groups: [[MeaningLine]] = []
+  var preserveSelection = false
   private(set) var selection: [MeaningLine]?
   var checked: [MeaningLine] { selection ?? [] }
 
   init(saved: [MeaningLine]? = nil) {
     selection = saved
+    preserveSelection = saved != nil
   }
 
   init(entries: [LookupEntry], previous: [MeaningLine]? = nil) {
@@ -32,17 +34,25 @@ struct DefinitionChoices: Equatable {
         // identifier keeps them independent when context changes their order.
         let body = group.map(\.html).joined(separator: "\n")
         let id = Data(SHA256.hash(data: Data(body.utf8)))
-        return group.map {
-          MeaningLine(
-            source: $0.dictionary, word: entry.word.expression,
-            reading: entry.word.reading, text: $0.plainText, entryID: id)
+        var seen = Set<String>()
+        return group.flatMap { definition in
+          definition.plainText.split(whereSeparator: \.isNewline).compactMap {
+            line -> MeaningLine? in
+            let text = line.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty, seen.insert(text).inserted else { return nil }
+            return MeaningLine(
+              source: definition.dictionary, word: entry.word.expression,
+              reading: entry.word.reading, text: text, entryID: id)
+          }
         }
       }
     }
+    groups.removeAll { $0.isEmpty }
     guard let previous else {
       selection = groups.first
       return
     }
+    preserveSelection = true
     // Older drafts stored text without a source. Match each line once.
     let available = groups.flatMap { $0 }
     selection = previous.map { line in
@@ -62,6 +72,7 @@ struct DefinitionChoices: Equatable {
   }
 
   mutating func toggle(_ lines: [MeaningLine]) {
+    preserveSelection = true
     var checked = Set(self.checked)
     if lines.allSatisfy(checked.contains) {
       checked.subtract(lines)
@@ -125,9 +136,22 @@ struct DefinitionSections: View {
 }
 
 extension LocalDictionary {
+  /// The old picker chose a first dictionary, or "" for the built-in samples.
+  func englishDictionaries(first id: String) throws -> [InstalledDictionary] {
+    var items = try installed(for: .english)
+    if id.isEmpty {
+      for index in items.indices { items[index].enabled = false }
+    } else if let index = items.firstIndex(where: { $0.id == id && $0.enabled }),
+      let first = items.firstIndex(where: { $0.enabled }), first != index
+    {
+      items.insert(items.remove(at: index), at: first)
+    }
+    return items
+  }
+
   func englishProfile(first id: String) throws -> LanguageProfile {
-    let others = try dictionaryIDs(for: .english).filter { $0 != id }
-    return LanguageProfile(language: .english, dictionaryIDs: [id] + others)
+    let items = try englishDictionaries(first: id)
+    return LanguageProfile(language: .english, dictionaryIDs: items.filter(\.enabled).map(\.id))
   }
 }
 

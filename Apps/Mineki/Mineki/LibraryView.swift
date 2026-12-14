@@ -5,6 +5,8 @@ struct LibraryView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.modelContext) private var context
   @Query(sort: \LocalCard.updatedAt, order: .reverse) private var cards: [LocalCard]
+  @AppStorage("studyLanguage") private var language = StudyLanguage.thai
+  @State private var managing = false
   @State private var removing: LocalCard?
   @State private var error: String?
   let canResume: Bool
@@ -24,13 +26,15 @@ struct LibraryView: View {
         }
       }
       .navigationTitle("Library")
+      .sheet(isPresented: $managing) { DictionariesView(language: language) }
       .toolbar {
-        ToolbarItem(placement: .topBarLeading) {
+        ToolbarItemGroup(placement: .topBarLeading) {
           NavigationLink {
             WordAudioView(cards: cards)
           } label: {
             Label("Word Audio", systemImage: "speaker.wave.2")
           }
+          Button("Dictionaries", systemImage: "books.vertical") { managing = true }
         }
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
       }

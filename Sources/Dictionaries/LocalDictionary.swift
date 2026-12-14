@@ -5,6 +5,7 @@ import MinekiCore
 public enum DictionaryError: Error, LocalizedError {
   case invalidArchive, wrongLanguage, oversizedArchive
   case database(String)
+  case catalogChanged
 
   public var errorDescription: String? {
     switch self {
@@ -12,6 +13,7 @@ public enum DictionaryError: Error, LocalizedError {
     case .wrongLanguage: "The dictionary source language differs from the study language."
     case .oversizedArchive: "The dictionary exceeds the import size limit."
     case .database(let message): message
+    case .catalogChanged: "The installed dictionaries changed. Refresh the list and try again."
     }
   }
 }
@@ -57,6 +59,11 @@ private final class Catalog {
     try run("CREATE TABLE IF NOT EXISTS dictionaries (id TEXT PRIMARY KEY, language TEXT)")
     try run(
       """
+      CREATE TABLE IF NOT EXISTS dictionary_preferences (
+        id TEXT PRIMARY KEY, position INTEGER NOT NULL, enabled INTEGER NOT NULL)
+      """)
+    try run(
+      """
       CREATE TABLE IF NOT EXISTS terms (
         id TEXT, key TEXT, spelling TEXT, reading TEXT, tags TEXT, target TEXT, body TEXT)
       """)
@@ -68,6 +75,19 @@ private final class Catalog {
   }
 
   private var failure: DictionaryError { .database(String(cString: sqlite3_errmsg(db))) }
+
+  func write<T>(_ body: () throws -> T) throws -> T {
+    try run("BEGIN IMMEDIATE")
+    do {
+      let result = try body()
+      try Task.checkCancellation()
+      try run("COMMIT")
+      return result
+    } catch {
+      _ = try? run("ROLLBACK")
+      throw error
+    }
+  }
 
   @discardableResult
   func run(_ sql: String, _ arguments: [String] = []) throws -> [[String]] {
@@ -101,6 +121,18 @@ private final class Catalog {
   }
 }
 
+public struct InstalledDictionary: Identifiable, Equatable, Sendable {
+  public let id: String
+  public var enabled: Bool
+
+  public init(id: String, enabled: Bool) {
+    self.id = id
+    self.enabled = enabled
+  }
+
+  public var title: String { String(id.drop(while: { $0 != ":" }).dropFirst()) }
+}
+
 public actor LocalDictionary: DictionaryImporter {
   private let catalog: Catalog
   let tagger: EnglishTagger?
@@ -117,12 +149,49 @@ public actor LocalDictionary: DictionaryImporter {
     .map { $0[0] }
   }
 
+  /// Existing installations and new imports start enabled in import order.
+  /// A replacement keeps the same ID, priority and toggle.
+  public func installed(for language: LanguageTag) throws -> [InstalledDictionary] {
+    try catalog.run(
+      """
+      SELECT d.id, COALESCE(p.enabled, 1)
+      FROM dictionaries d LEFT JOIN dictionary_preferences p ON d.id = p.id
+      WHERE d.language = ?
+      ORDER BY p.position IS NULL, p.position, d.rowid
+      """, [language.primary]
+    ).map { InstalledDictionary(id: $0[0], enabled: $0[1] == "1") }
+  }
+
+  public func savePreferences(_ items: [InstalledDictionary], for language: LanguageTag) throws {
+    try catalog.write {
+      let ids = try dictionaryIDs(for: language)
+      guard items.count == ids.count, Set(items.map(\.id)) == Set(ids) else {
+        throw DictionaryError.catalogChanged
+      }
+      for (index, item) in items.enumerated() {
+        try catalog.run(
+          "INSERT OR REPLACE INTO dictionary_preferences (id, position, enabled) VALUES (?,?,?)",
+          [item.id, String(index), item.enabled ? "1" : "0"])
+      }
+    }
+  }
+
+  public func removeDictionary(id: String, for language: LanguageTag) throws {
+    try catalog.write {
+      guard try dictionaryIDs(for: language).contains(id) else {
+        throw DictionaryError.catalogChanged
+      }
+      try catalog.run("DELETE FROM terms WHERE id=?", [id])
+      try catalog.run("DELETE FROM dictionary_preferences WHERE id=?", [id])
+      try catalog.run("DELETE FROM dictionaries WHERE id=?", [id])
+    }
+  }
+
   /// A failed or cancelled replacement leaves the previous revision usable.
   public func importYomitanArchive(at url: URL, language: LanguageTag) throws -> String {
     let source = try YomitanArchive(url: url, language: language)
     let id = language.primary + ":" + source.title
-    try catalog.run("BEGIN IMMEDIATE")
-    do {
+    return try catalog.write {
       try catalog.run("DELETE FROM terms WHERE id=?", [id])
       try catalog.run("INSERT OR IGNORE INTO dictionaries VALUES (?,?)", [id, language.primary])
       try source.read { term in
@@ -134,12 +203,7 @@ public actor LocalDictionary: DictionaryImporter {
           ])
       }
       try catalog.run("CREATE INDEX IF NOT EXISTS lookup ON terms(id,key)")
-      try Task.checkCancellation()
-      try catalog.run("COMMIT")
       return id
-    } catch {
-      _ = try? catalog.run("ROLLBACK")
-      throw error
     }
   }
 
