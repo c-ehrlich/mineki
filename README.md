@@ -210,10 +210,15 @@ A short tone and a tap mark the start of each recording. Mineki waits for
 the tone to end so it isn't recorded. A live waveform shows that the
 microphone is picking up your voice. Tap anywhere on the row to stop.
 
-Each recording opens for review before it joins the card, already trimmed
-of leading and trailing silence. Play it back and check the waveform, then choose **Use Recording**, **Retake** or the trash
-button. Retaking or discarding a new recording keeps the previous clip.
-An interruption or moving to the background keeps the clip and skips review.
+When you tap Stop, Mineki reduces steady hum and background noise on the
+device, trims quiet edges, and adjusts the volume so word and sentence
+recordings play at a similar level. Listen back before choosing **Use
+Recording**, **Retake** or the trash button. Retaking or discarding a new
+recording keeps the previous clip. Downloaded pronunciations stay as supplied.
+
+Mineki keeps the original take if cleanup appears to remove too much speech
+or the recording exceeds one minute. An interruption or moving to the
+background skips review and keeps the original if cleanup is still running.
 At larger text sizes **Retake** shows only its icon and **Use Recording**
 moves to its own line.
 

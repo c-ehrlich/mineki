@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 struct SilenceTrimTests {
-  static let rate = 44_100.0
+  static let rate = Double(RecordingProcessor.rate)
 
   /// Quiet room noise with a 220 Hz tone standing in for speech.
   static func clip(
@@ -55,12 +55,12 @@ struct SilenceTrimTests {
     #expect(Self.span([]) == nil)
   }
 
-  @Test func trimmedRecordingIsShorterAndPlayable() throws {
+  @Test func trimmedRecordingIsShorterAndPlayable() async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).m4a")
     defer { try? FileManager.default.removeItem(at: url) }
-    let samples = Self.clip(seconds: 3, speech: [1...1.5])
+    let samples = Self.clip(seconds: 3, speech: [1...1.5], noise: 0)
     do {
-      let file = try AVAudioFile(forWriting: url, settings: SentenceAudio.settings)
+      let file = try AVAudioFile(forWriting: url, settings: RecordingProcessor.settings)
       let buffer = try #require(
         AVAudioPCMBuffer(
           pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(samples.count)))
@@ -68,7 +68,13 @@ struct SilenceTrimTests {
       buffer.floatChannelData?[0].update(from: samples, count: samples.count)
       try file.write(from: buffer)
     }
-    let data = try #require(try SilenceTrim.trimmed(url, settings: SentenceAudio.settings))
+    let audio = SentenceAudio()
+    try audio.review(url, word: true, process: true)
+    await audio.processing?.value
+    #expect(audio.processing == nil)
+    #expect(audio.take?.word == true)
+    let data = try #require(audio.keep())
+    #expect(!FileManager.default.fileExists(atPath: url.path))
     let expected = 0.5 + SilenceTrim.lead + SilenceTrim.tail
     #expect(abs(SentenceAudio.duration(data) - expected) < 0.1)
   }

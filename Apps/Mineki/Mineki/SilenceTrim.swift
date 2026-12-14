@@ -1,4 +1,4 @@
-import AVFoundation
+import Foundation
 
 /// Removes the quiet stretches before and after speech in a finished recording,
 /// keeping a short margin so soft onsets and trailing sounds stay intact.
@@ -37,38 +37,5 @@ enum SilenceTrim {
     let end = min(samples.count, last * size + Int(sampleRate * tail))
     let cut = Double(start + samples.count - end) / sampleRate
     return cut < minimumCut ? nil : start..<end
-  }
-
-  /// The trimmed recording, or `nil` when the original should be kept as is.
-  static func trimmed(_ url: URL, settings: [String: Any]) throws -> Data? {
-    let input = try AVAudioFile(forReading: url)
-    let format = input.processingFormat
-    guard format.channelCount == 1, format.commonFormat == .pcmFormatFloat32,
-      input.length > 0,
-      let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(input.length))
-    else { return nil }
-    try input.read(into: buffer)
-    guard let channel = buffer.floatChannelData?[0] else { return nil }
-    let samples = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
-    guard let span = span(of: samples, sampleRate: format.sampleRate) else { return nil }
-
-    let output = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).m4a")
-    defer { try? FileManager.default.removeItem(at: output) }
-    var settings = settings
-    settings[AVSampleRateKey] = format.sampleRate
-    settings[AVNumberOfChannelsKey] = 1
-    do {
-      // The file finishes writing when it is released at the end of this scope.
-      let file = try AVAudioFile(forWriting: output, settings: settings)
-      let target = file.processingFormat
-      guard target.commonFormat == .pcmFormatFloat32, target.channelCount == 1,
-        target.sampleRate == format.sampleRate,
-        let slice = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(span.count))
-      else { return nil }
-      slice.frameLength = AVAudioFrameCount(span.count)
-      slice.floatChannelData?[0].update(from: channel + span.lowerBound, count: span.count)
-      try file.write(from: slice)
-    }
-    return try Data(contentsOf: output)
   }
 }
