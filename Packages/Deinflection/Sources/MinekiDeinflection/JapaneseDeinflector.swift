@@ -2,10 +2,23 @@ import Foundation
 
 /// Produces hypotheses with JMdict-compatible tags. Filter them using your dictionary.
 public struct JapaneseDeinflector: Deinflector {
-  public init() {}
+  private let cache: CandidateCache?
+
+  public init() { cache = nil }
+
+  /// Enable bounded reuse of candidate lists across calls. Zero disables caching.
+  public init(cacheCapacity: Int) {
+    precondition(cacheCapacity >= 0)
+    cache = cacheCapacity == 0 ? nil : CandidateCache(capacity: cacheCapacity)
+  }
 
   public func candidates(for text: String) -> [Candidate] {
     guard !text.isEmpty else { return [] }
+    guard let cache else { return generate(text) }
+    return cache.candidates(for: text) { generate(text) }
+  }
+
+  private func generate(_ text: String) -> [Candidate] {
     var search = Search()
     search.expand(text)
     // Katakana emphasis can cover the root alone or the entire inflection.
@@ -27,6 +40,7 @@ private struct Search {
   var seen: Set<Candidate> = []
 
   mutating func expand(_ text: String) {
+    results.reserveCapacity(6)
     add(text, nil)
     // A derived lemma can itself be inflected. Traverse in discovery order so
     // shallow analyses take priority when a long span reaches the work limit.
@@ -63,13 +77,27 @@ private struct Search {
     let scalars = text.unicodeScalars
     if canEndIchidanStem(scalars.last) { add(text + "る", "v1") }
     let hasKanji = scalars.contains { $0.properties.isIdeographic }
-    if hasKanji || (scalars.count >= 2 && scalars.allSatisfy({ ("ぁ"..."ゖ").contains($0) })) {
+    let kanaStem =
+      !hasKanji && scalars.count >= 2
+      && scalars.allSatisfy {
+        ("ぁ"..."ゖ").contains($0) || ("ァ"..."ヶ").contains($0) || $0 == "ー"
+      }
+    if hasKanji || kanaStem {
       add(text + "い", "adj-i")
     }
-    if hasKanji, let last = scalars.last, let endings = Endings.japanese.irrealis[last] {
+    // Short -ra spans are particularly ambiguous with complete nouns.
+    if let last = scalars.last, let endings = Endings.japanese.irrealis[last],
+      hasKanji || (kanaStem && permitsKanaStem(scalars, last: last))
+    {
       // A tokenizer can split at the a-row stem before a negative or passive.
       let stem = String(text.dropLast())
       for (suffix, tag) in endings { add(stem + suffix, tag) }
+    }
+    // Sino-Japanese compounds can break at the start of passive -sareru.
+    if hasKanji, scalars.last == "さ", scalars.count >= 3 {
+      let word = String(text.dropLast()) + "する"
+      add(word, "vs-i")
+      add(word, "vs-s")
     }
     // A span can also break after the sound change in -ite or -ide.
     if hasKanji && scalars.last == "い" {
@@ -77,12 +105,28 @@ private struct Search {
       add(stem + "く", "v5k")
       add(stem + "ぐ", "v5g")
     }
+    // Expressive spelling can lengthen the final vowel or shrink the
+    // adjective ending. Normalize only that ending and keep its POS check.
+    if scalars.last == "ぃ", scalars.count > 1 {
+      add(String(text.dropLast()) + "い", "adj-i")
+    } else if scalars.last == "い", scalars.dropLast().last == "ー", scalars.count > 2 {
+      add(String(text.dropLast(2)) + "い", "adj-i")
+    } else if scalars.last == "う", scalars.dropLast().last?.properties.isIdeographic == true {
+      // Polite u-onbin when the stem-final vowel is inside the kanji.
+      add(String(text.dropLast()) + "い", "adj-i")
+    }
     analyzePredicate(text)
     matchEndings(text, outer: nil)
   }
 
+  private func permitsKanaStem(_ scalars: String.UnicodeScalarView, last: Unicode.Scalar) -> Bool {
+    guard scalars.count >= 3 else { return false }
+    return last != "ら" || scalars.count >= 4 || scalars.contains { ("ァ"..."ヶ").contains($0) }
+  }
+
   private mutating func matchEndings(_ text: String, outer: String?) {
-    Endings.japanese.suffixes.visit(text) { root, ending in
+    let index = outer == nil ? Endings.japanese.suffixes : Endings.japanese.auxiliaries
+    index.visit(text) { root, ending in
       // Only peel an auxiliary if the outer conjugation agrees with its class.
       guard outer == nil || outer == ending.outerTag else { return }
       guard !root.isEmpty || ending.allowsEmptyRoot else { return }
