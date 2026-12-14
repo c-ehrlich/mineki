@@ -54,6 +54,20 @@ func run() throws {
   if args.count == 4, args[1] == "--train" {
     return try train(input: args[2], output: args[3])
   }
+  if args.count == 7, args[1] == "--train-adaptive" {
+    return try trainAdaptive(
+      primary: args[2], primaryCounts: args[3], alternate: args[4], alternateCounts: args[5],
+      output: args[6])
+  }
+  var adaptive: Data?
+  if let option = args.firstIndex(of: "--adaptive"), option + 1 < args.count {
+    adaptive = try Data(contentsOf: URL(fileURLWithPath: args[option + 1]))
+    args.removeSubrange(option...option + 1)
+    guard !args.contains("--model"), !args.contains("--evidence") else {
+      print("--adaptive already includes both profiles")
+      exit(2)
+    }
+  }
   var model: ThaiBoundaryModel?
   if let option = args.firstIndex(of: "--model"), option + 1 < args.count {
     let url = URL(fileURLWithPath: args[option + 1])
@@ -70,7 +84,7 @@ func run() throws {
     args.dropFirst(3).allSatisfy({ ["--all", "--errors", "--json", "--by-row"].contains($0) })
   else {
     print(
-      "thai-benchmark TERMS.json SPLIT.jsonl [--all] [--errors] [--json | --by-row] [--evidence EVIDENCE.json] [--model MODEL]\nthai-benchmark --train SENTENCES.jsonl MODEL"
+      "thai-benchmark TERMS.json SPLIT.jsonl [--all] [--errors] [--json | --by-row] [--evidence EVIDENCE.json] [--model MODEL] [--adaptive ARCHIVE]\nthai-benchmark --train SENTENCES.jsonl MODEL\nthai-benchmark --train-adaptive PRIMARY.rows PRIMARY.json ALTERNATE.rows ALTERNATE.json ARCHIVE"
     )
     exit(2)
   }
@@ -81,7 +95,12 @@ func run() throws {
     [ThaiTerm].self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
   let keys = Set(terms.map(\.spelling))
   let start = DispatchTime.now().uptimeNanoseconds
-  let index = ThaiLookup(terms, evidence: evidence, model: model)
+  let index: ThaiLookup
+  if let adaptive {
+    index = try ThaiLookup(terms, adaptiveModel: adaptive)
+  } else {
+    index = ThaiLookup(terms, evidence: evidence, model: model)
+  }
   if !json { print("index ms", Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6) }
   var counts: [String: Counts] = [:]
   var times: [UInt64] = []
@@ -156,4 +175,9 @@ func run() throws {
   }
 }
 
-try run()
+do {
+  try run()
+} catch {
+  FileHandle.standardError.write(Data("thai-benchmark failed with \(error)\n".utf8))
+  exit(1)
+}

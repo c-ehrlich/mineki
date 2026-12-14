@@ -8,11 +8,15 @@ public struct ThaiBoundaryModel: Sendable {
   package static let size = 1 << 22
   private let weights: [Int8]
 
+  init(quantized: Data) {
+    weights = quantized.map { Int8(bitPattern: $0) }
+  }
+
   public init(data: Data) throws {
     guard data.count == Self.header.count + Self.size, data.starts(with: Self.header) else {
       throw CocoaError(.fileReadCorruptFile)
     }
-    weights = data.dropFirst(Self.header.count).map { Int8(bitPattern: $0) }
+    self.init(quantized: data.dropFirst(Self.header.count))
   }
 
   // Consider Thai consonants, leading vowels and punctuation. A tone mark
@@ -27,7 +31,9 @@ public struct ThaiBoundaryModel: Sendable {
   // Hash short, position-specific scalar sequences touching or adjacent to
   // the cut. Fixed-width wrapping operations make the file portable across
   // builds. Swift's randomized Hasher would give different keys each launch.
-  package static func features(_ scalars: [UInt32], at i: Int, into keys: inout [Int]) {
+  package static func features(
+    _ scalars: [UInt32], at i: Int, into keys: inout [Int], buckets: Int = size
+  ) {
     keys.removeAll(keepingCapacity: true)
     keys.append(0)
     for start in -6...1 {
@@ -37,7 +43,7 @@ public struct ThaiBoundaryModel: Sendable {
         hash = (hash ^ c) &* 16_777_619
         if j >= -1 || (j == -2 && start >= -3) {
           let v = (hash ^ (hash >> 16)) &* 0x85eb_ca6b
-          keys.append(Int((v ^ (v >> 13)) & UInt32(size - 1)))
+          keys.append(Int((v ^ (v >> 13)) & UInt32(buckets - 1)))
         }
       }
     }
@@ -50,7 +56,7 @@ public struct ThaiBoundaryModel: Sendable {
     var offset = 0
     for i in scalars.indices {
       if i > 0 && Self.eligible(scalars, at: i) {
-        Self.features(scalars, at: i, into: &keys)
+        Self.features(scalars, at: i, into: &keys, buckets: weights.count)
         let logit = Double(keys.reduce(0) { $0 + Int(weights[$1]) }) / 32
         scores.add(logit: logit, at: offset)
       }

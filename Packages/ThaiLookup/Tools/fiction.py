@@ -124,7 +124,7 @@ def write_rows(path, rows):
             print(json.dumps(row, ensure_ascii=False, separators=(",", ":")), file=out)
 
 
-def prepare(source, folder, output, latte=False, nonfiction=False):
+def prepare(source, folder, output, latte=False, nonfiction=False, other_genres=False):
     def verify(path, expected):
         if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
             raise ValueError(f"unexpected revision of {path}")
@@ -155,6 +155,12 @@ def prepare(source, folder, output, latte=False, nonfiction=False):
 
     openthai.prepare(folder, "bestdd", output / "fiction.jsonl", metadata=novel)
     print(len(counts), "source files,", sum(counts.values()), "fiction rows")
+    if other_genres:
+        def other(sample):
+            name = identify(test, sample)
+            return None if name.startswith("novel_") else {"book": name}
+
+        openthai.prepare(folder, "bestdd", output / "other.jsonl", metadata=other)
     if nonfiction:
         write_rows(output / "nonfiction.rows", control(train, excluded))
 
@@ -166,5 +172,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--latte", action="store_true", help="run the installed LATTE wheel")
     parser.add_argument("--nonfiction", action="store_true", help="export non-novel training rows")
+    parser.add_argument("--other-genres", action="store_true", help="export non-novel test rows")
     args = parser.parse_args()
-    prepare(args.source, args.folder, args.output, args.latte, args.nonfiction)
+    prepare(args.source, args.folder, args.output, args.latte, args.nonfiction, args.other_genres)

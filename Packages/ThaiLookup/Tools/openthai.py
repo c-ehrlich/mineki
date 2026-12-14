@@ -54,7 +54,8 @@ def prepare(folder, name, output, metadata=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("dataset", choices=["tud", "vistec"])
+    parser.add_argument("dataset", choices=["tud", "vistec", "orchidndd", "khm"])
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    prepare(args.folder, args.dataset, args.output)
+    prepare(args.folder, args.dataset, args.output,
+            (lambda row: {"doc": row["doc"]}) if args.dataset == "khm" else None)
