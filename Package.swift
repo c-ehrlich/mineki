@@ -15,11 +15,19 @@ let package = Package(
     .library(name: "AnkiConnect", targets: ["AnkiConnect"]),
     .library(name: "Delivery", targets: ["Delivery"]),
   ],
+  dependencies: [
+    .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.21")
+  ],
   targets: [
     .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
     .target(name: "MinekiCore"),
     .target(name: "Deinflection", resources: [.process("Japanese/Resources")]),
-    .target(name: "Dictionaries", dependencies: ["MinekiCore"]),
+    .target(name: "Dictionaries", dependencies: ["MinekiCore", "CSQLite", "ZIPFoundation"]),
+    .testTarget(
+      name: "DictionariesTests", dependencies: ["Dictionaries", "MinekiCore", "ZIPFoundation"]),
+    .executableTarget(
+      name: "EnglishBenchmark", dependencies: ["Dictionaries", "MinekiCore"],
+      path: "Benchmarks/English/Runner"),
     .target(name: "WordAudio", dependencies: ["MinekiCore"]),
     .target(name: "Recording", dependencies: ["MinekiCore"]),
     .target(name: "Composer", dependencies: ["MinekiCore", "Dictionaries"]),
