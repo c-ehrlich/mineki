@@ -41,6 +41,8 @@ let package = Package(
     .testTarget(name: "ComposerTests", dependencies: ["MinekiCore", "Composer", "Dictionaries"]),
     .testTarget(
       name: "DeliveryTests",
-      dependencies: ["MinekiCore", "Delivery", "WordAudio", "Outbox", "AnkiConnect"]),
+      dependencies: [
+        "MinekiCore", "Delivery", "WordAudio", "Outbox", "AnkiConnect", "Composer", "Dictionaries",
+      ]),
   ]
 )

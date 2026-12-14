@@ -20,7 +20,8 @@ public struct NotePreparer: Sendable {
   /// Work on a copy. Only save durable file references, never rendered media markup.
   public func prepare(_ note: CapturedNote) async throws -> Result {
     var updated = note
-    var fields = note.draft.fields
+    var legacySounds: [String: String] = [:]
+    var media: [FieldTemplate.Token: String] = [:]
     var files: [MediaFile] = []
 
     for (index, attachment) in note.draft.attachments.enumerated() {
@@ -34,19 +35,31 @@ public struct NotePreparer: Sendable {
         }
         file = resolved
         updated.draft.attachments[index] = AudioAttachment(
-          field: attachment.field, audio: .local(file))
+          field: attachment.field, audio: .local(file), slot: attachment.slot)
         try await checkpoint.saveResolvedAudio(updated)
       }
-      fields[attachment.field, default: ""] += "[sound:\(file.filename)]"
+      let sound = "[sound:\(file.filename)]"
+      if let slot = attachment.slot {
+        media[slot] = sound
+      } else {
+        legacySounds[attachment.field, default: ""] += sound
+      }
       if !files.contains(.audio(file)) { files.append(.audio(file)) }
     }
 
+    for (field, sounds) in legacySounds { updated.draft.fields[field, default: ""] += sounds }
     if let photo = note.draft.photo {
-      let separator = fields[photo.field, default: ""].isEmpty ? "" : "<br>"
-      fields[photo.field, default: ""] += separator + "<img src=\"\(photo.file.filename)\">"
+      let image = "<img src=\"\(photo.file.filename)\">"
+      if note.draft.mediaFields != nil {
+        media[.photo] = image
+      } else {
+        let separator = updated.draft.fields[photo.field, default: ""].isEmpty ? "" : "<br>"
+        updated.draft.fields[photo.field, default: ""] += separator + image
+      }
       files.append(photo.file)
     }
 
+    let fields = updated.draft.renderedFields(media: media)
     return .ready(
       AnkiNote(
         deck: note.draft.deck, noteType: note.draft.noteType, fields: fields,

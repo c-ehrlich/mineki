@@ -168,7 +168,7 @@ private struct PresetList: View {
           ? catalog.decks.keys.sorted().first ?? "" : language.rawValue
         editing = MiningPreset(
           name: language.rawValue, language: language.tag, deck: deck,
-          noteType: "", expression: "", definition: "")
+          noteType: "", templates: [:])
       }
       .disabled(
         session.catalog?.decks.isEmpty != false || session.catalog?.noteTypes.isEmpty != false)
@@ -227,39 +227,38 @@ private struct PresetEditor: View {
             items: session.catalog?.noteTypes.keys.sorted() ?? []
           )
           .onChange(of: preset.noteType) {
-            preset.expression = fields.first ?? ""
-            preset.definition =
-              fields.first {
-                ["meaning", "definition", "back"].contains($0.lowercased())
-                  && $0 != preset.expression
-              } ?? fields.dropFirst().first ?? ""
-            preset.recording = nil
-            preset.pronunciation = nil
-            preset.photo = nil
+            preset.templates = defaults
           }
         }
         if !fields.isEmpty {
           Section {
-            selection("Word", value: $preset.expression, items: fields)
-            selection("Meaning", value: $preset.definition, items: fields)
-            Picker("Context Photo", selection: $preset.photo) {
-              Text("On iPhone").tag(String?.none)
-              ForEach(fields, id: \.self) { Text($0).tag(Optional($0)) }
+            ForEach(fields, id: \.self) { field in
+              templateEditor(field)
             }
-            Picker("Word Audio", selection: $preset.pronunciation) {
-              Text("On iPhone").tag(String?.none)
-              ForEach(fields, id: \.self) { Text($0).tag(Optional($0)) }
-            }
-            Picker("Sentence Audio", selection: $preset.recording) {
-              Text("On iPhone").tag(String?.none)
-              ForEach(fields, id: \.self) { Text($0).tag(Optional($0)) }
+            if fields == ["Front", "Back"], preset.templates == defaults {
+              Button("Add Photo and Audio", systemImage: "photo.badge.plus") {
+                preset.templates = [
+                  "Front": "{{ word }}\n{{ word_audio }}",
+                  "Back": "{{ photo }}\n{{ definition }}\n{{ sentence_audio }}",
+                ]
+              }
             }
           } header: {
-            Text("Anki fields")
+            Text("Field templates")
           } footer: {
             Text(
-              "Choose a photo field to send images to Anki. Choosing the meaning field places the photo below the definitions. Set up pronunciation sources in Library → Word Audio."
+              "Use + to add a placeholder on a new line, or type your own text. Empty lines are skipped. Only included photos and audio go to Anki."
             )
+          }
+          let missing = preset.templates.keys.filter { !fields.contains($0) }.sorted()
+          if !missing.isEmpty {
+            Section("Missing Anki fields") {
+              ForEach(missing, id: \.self) { field in
+                Button("Remove \(field)", role: .destructive) {
+                  preset.templates[field] = nil
+                }
+              }
+            }
           }
         }
         if let error { Text(error).foregroundStyle(.red) }
@@ -286,6 +285,46 @@ private struct PresetEditor: View {
     }
   }
 
+  private var defaults: [String: String] {
+    guard let first = fields.first else { return [:] }
+    let meaning =
+      fields.dropFirst().first {
+        ["meaning", "definition", "back"].contains($0.lowercased())
+      } ?? fields.dropFirst().first
+    if let meaning { return [first: "{{ word }}", meaning: "{{ definition }}"] }
+    return [first: "{{ word }}\n{{ definition }}"]
+  }
+
+  private func templateEditor(_ field: String) -> some View {
+    let binding = Binding(
+      get: { preset.templates[field] ?? "" },
+      set: { preset.templates[field] = $0.isEmpty ? nil : $0 })
+    return VStack(alignment: .leading, spacing: 5) {
+      HStack {
+        Text(field).font(.headline)
+        Spacer()
+        Menu {
+          ForEach(FieldTemplate.Token.allCases, id: \.self) { token in
+            Button(token.title, systemImage: token.icon) {
+              let current = binding.wrappedValue
+              let separator = current.isEmpty || current.hasSuffix("\n") ? "" : "\n"
+              binding.wrappedValue += separator + token.marker
+            }
+          }
+        } label: {
+          Image(systemName: "plus.circle").font(.title3)
+        }
+        .accessibilityLabel("Add to \(field)")
+      }
+      TextField("Unused", text: binding, axis: .vertical)
+        .accessibilityLabel("\(field) template")
+        .autocorrectionDisabled().textInputAutocapitalization(.never)
+        .font(.system(.subheadline, design: .monospaced))
+        .foregroundStyle(.secondary)
+    }
+    .padding(.vertical, 5)
+  }
+
   private func selection(_ title: String, value: Binding<String>, items: [String]) -> some View {
     Picker(title, selection: value) {
       if !items.contains(value.wrappedValue) {
@@ -293,6 +332,32 @@ private struct PresetEditor: View {
           value.wrappedValue)
       }
       ForEach(items, id: \.self) { Text($0).tag($0) }
+    }
+  }
+}
+
+extension FieldTemplate.Token {
+  fileprivate var title: String {
+    switch self {
+    case .word: "Word"
+    case .definition: "Definition"
+    case .sentence: "Sentence"
+    case .photo: "Photo"
+    case .wordAudio: "Word Audio"
+    case .sentenceAudio: "Sentence Audio"
+    case .reading: "Reading (when available)"
+    }
+  }
+
+  fileprivate var icon: String {
+    switch self {
+    case .word: "textformat"
+    case .definition: "book"
+    case .sentence: "text.quote"
+    case .photo: "photo"
+    case .wordAudio: "speaker.wave.2"
+    case .sentenceAudio: "waveform"
+    case .reading: "character.phonetic"
     }
   }
 }

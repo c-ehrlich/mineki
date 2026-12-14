@@ -13,12 +13,16 @@ struct AnkiSessionTests {
   private let catalog = AnkiCatalog(
     decks: ["Thai": 11],
     noteTypes: [
-      "Vocabulary": .init(id: 21, fields: ["Word", "Meaning", "Sentence", "Voice", "Photo"])
+      "Basic": .init(id: 22, fields: ["Front", "Back"]),
+      "Vocabulary": .init(id: 21, fields: ["Word", "Meaning", "Sentence", "Voice", "Photo"]),
     ])
   private let preset = MiningPreset(
     name: "Daily", language: .thai, deck: "Thai",
-    noteType: "Vocabulary", expression: "Word", definition: "Meaning",
-    pronunciation: "Voice", recording: "Sentence")
+    noteType: "Vocabulary",
+    templates: [
+      "Word": "{{ word }}", "Meaning": "{{ definition }}",
+      "Voice": "{{ word_audio }}", "Sentence": "{{ sentence_audio }}",
+    ])
 
   private func offlineSession(root: URL) async throws -> AnkiSession {
     let session = AnkiSession(root: root)
@@ -36,8 +40,8 @@ struct AnkiSessionTests {
     let draft = CardDraft(word: "แมว")
     #expect(try session.export(draft) == nil)
     var invalid = preset
-    invalid.recording = "Word"
-    await #expect(throws: SetupError.invalidMapping) {
+    invalid.templates["Word"] = "{{ invalid }}"
+    await #expect(throws: FieldTemplate.Failure.unknown("Word", "invalid")) {
       try await session.setActive(invalid, for: .thai)
     }
     try await session.setActive(preset, for: .thai)
@@ -100,7 +104,8 @@ struct AnkiSessionTests {
     #expect(try Data(contentsOf: store.media.url(for: file)) == draft.recording)
     let voice = try store.media.save(Data([4, 5, 6]), format: .mp3)
     var downloaded = export.note
-    downloaded.draft.attachments[0] = AudioAttachment(field: "Voice", audio: .local(voice))
+    downloaded.draft.attachments[0] = AudioAttachment(
+      field: "Voice", audio: .local(voice), slot: .wordAudio)
     try await store.saveResolvedAudio(downloaded)
     try await restored.copyPronunciations(in: context)
     #expect(card.wordAudio == Data([4, 5, 6]))
@@ -129,11 +134,7 @@ struct AnkiSessionTests {
     try await session.setActive(preset, for: .thai)
     #expect(try capture().draft.photo == nil)
     var enabled = preset
-    enabled.photo = "Word"
-    await #expect(throws: SetupError.invalidMapping) {
-      try await session.setActive(enabled, for: .thai)
-    }
-    enabled.photo = "Photo"
+    enabled.templates["Photo"] = "{{ photo }}"
     try await session.setActive(enabled, for: .thai)
     let note = try capture()
     let store = try #require(session.store)
@@ -143,12 +144,43 @@ struct AnkiSessionTests {
     #expect(note.draft.fields["Photo"] == nil)
     draft.photo = nil
     #expect(try capture().draft.photo == nil)
-    enabled.photo = "Meaning"
+    enabled.templates["Photo"] = nil
+    enabled.templates["Meaning"] = "{{ definition }}\n{{ photo }}"
     try await session.setActive(enabled, for: .thai)
     let reopened = try await offlineSession(root: root)
-    #expect(reopened.active(.thai)?.photo == "Meaning")
+    #expect(reopened.active(.thai)?.destinations(for: .photo) == ["Meaning"])
     let restored = try #require(reopened.store)
     #expect(try await restored.item(id: note.id)?.note.draft.photo == photo)
     #expect(try Data(contentsOf: restored.media.url(for: photo.file)) == jpeg)
+  }
+
+  @Test func basicPresetFreezesTheSentenceAndKeepsBothAudioRoles() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = try await offlineSession(root: root)
+    var basic = preset
+    basic.noteType = "Basic"
+    basic.templates = [
+      "Front": "{{ word }}",
+      "Back": "{{sentence}}\n{{ definition }}\n{{word_audio}}\n{{sentence_audio}}",
+    ]
+    try await session.setActive(basic, for: .thai)
+    let draft = CardDraft(
+      word: "แมว", sentence: "แมว < & >", meaning: "cat", recording: Data([1, 2]))
+    let data = try #require(try session.export(draft, sources: ["one"]))
+    let config = ModelConfiguration(isStoredInMemoryOnly: true)
+    let container = try ModelContainer(for: LocalCard.self, configurations: config)
+    let context = container.mainContext
+    try LocalCard.save(draft, finishing: true, replacing: nil, export: data, in: context)
+    try await session.transfer(in: context)
+    let card = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
+    let store = try #require(session.store)
+    var note = try #require(try await store.outstanding().first?.note)
+    #expect(note.draft.renderedFields()["Back"] == "แมว &lt; &amp; &gt;<br>cat")
+    #expect(note.draft.attachments.map(\.slot) == [.wordAudio, .sentenceAudio])
+    note.draft.attachments.removeFirst()
+    try await store.requeue(id: note.id, replacingDraft: note.draft)
+    try await session.copyPronunciations(in: context)
+    #expect(card.wordAudio == nil)
   }
 }

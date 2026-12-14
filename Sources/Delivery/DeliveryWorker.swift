@@ -76,6 +76,7 @@ public actor DeliveryWorker {
       var attemptedAdd = false
       do {
         var fieldNames = Array(note.draft.fields.keys) + note.draft.attachments.map(\.field)
+        if let layouts = note.draft.mediaFields { fieldNames += layouts.keys }
         if let photo = note.draft.photo { fieldNames.append(photo.field) }
         try catalog.validate(
           deck: note.draft.deck, noteType: note.draft.noteType,

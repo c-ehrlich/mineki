@@ -72,14 +72,21 @@ struct AnkiOutboxView: View {
   private func row(_ item: OutboxItem) -> some View {
     let draft = item.note.draft
     let fields = session.catalog?.noteTypes[draft.noteType]?.fields ?? []
+    let text = draft.renderedFields()
     let first =
-      fields.compactMap { draft.fields[$0] }.first ?? draft.fields.values.sorted().first ?? ""
+      fields.compactMap { text[$0] }.first { !$0.isEmpty } ?? text.values.sorted().first {
+        !$0.isEmpty
+      } ?? "Media note"
+
     return VStack(alignment: .leading, spacing: 4) {
-      Text(first).font(.headline).lineLimit(2)
+      Text(first.replacingOccurrences(of: "<br>", with: " ")).font(.headline).lineLimit(2)
       Text("\(draft.deck) · \(draft.noteType)").foregroundStyle(.secondary)
       if let photo = draft.photo {
-        Label("Image in \(photo.field)", systemImage: "photo")
-          .font(.caption).foregroundStyle(.secondary)
+        let destinations = draft.mediaFields?.filter { $0.value.contains(.photo) }.keys.sorted()
+        Label(
+          "Image in \(destinations?.joined(separator: ", ") ?? photo.field)", systemImage: "photo"
+        )
+        .font(.caption).foregroundStyle(.secondary)
       }
       Text(item.status).font(.subheadline).foregroundStyle(.secondary)
       if case .missingAudio = item.state {
