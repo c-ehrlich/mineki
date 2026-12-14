@@ -1,0 +1,79 @@
+import MinekiDeinflection
+import Testing
+
+private let japanese = JapaneseDeinflector()
+
+@Test func rankAndFilterUsingAllTags() {
+  let entries = [
+    JapaneseEntry(spelling: "行う", tags: ["v5u"], common: true),
+    JapaneseEntry(spelling: "行く", tags: ["v5k-s"], common: true),
+    JapaneseEntry(spelling: "行る", tags: ["n"]),
+  ]
+  let lookup = Dictionary(uniqueKeysWithValues: entries.map { ($0.spelling, $0) })
+  let result = japanese.lookup("行った") { lookup[$0] }
+  #expect(result.map(\.entry.spelling) == ["行く", "行う"])
+  #expect(result.allSatisfy { $0.span == "行った" })
+  #expect(japanese.ranked(entries, for: "行った") == japanese.ranked(entries.reversed(), for: "行った"))
+  #expect(!entries[0].accepts(Candidate(lemma: "違う", partOfSpeech: "v5u")))
+}
+
+@Test func prefixLookupKeepsLongestMatchAndQueriesEachKeyOnce() {
+  let entries = [
+    "飛ぶ": JapaneseEntry(spelling: "飛ぶ", tags: ["v5b"]),
+    "飛": JapaneseEntry(spelling: "飛", tags: ["n"]),
+  ]
+  var queries = Set<String>()
+  let result = japanese.lookup("飛んじゃった。", includingPrefixes: true) { spelling in
+    #expect(queries.insert(spelling).inserted)
+    return entries[spelling]
+  }
+  #expect(result.map(\.span) == ["飛んじゃった", "飛"])
+  #expect(result.map(\.entry.spelling) == ["飛ぶ", "飛"])
+  #expect(japanese.lookup("飛んじゃった。") { entries[$0] }.isEmpty)
+  #expect(japanese.lookup("", includingPrefixes: true) { entries[$0] }.isEmpty)
+}
+
+@Test func lookupPropagatesFailuresAndRechecksLaterAnalyses() {
+  enum ReadError: Error { case unavailable }
+  #expect(throws: ReadError.self) {
+    try japanese.lookup("見た") { _ in throw ReadError.unavailable }
+  }
+  let entry = JapaneseEntry(spelling: "見る", tags: ["n"])
+  let result = japanese.lookup("見るな", includingPrefixes: true) {
+    $0 == entry.spelling ? entry : nil
+  }
+  #expect(result.map(\.span) == ["見る"])
+  let irregular = JapaneseEntry(spelling: "いい", tags: ["adj-ix"])
+  #expect(irregular.accepts(Candidate(lemma: "いい", partOfSpeech: "adj-i")))
+}
+
+@Test func dictionaryPriorityBreaksTiesWithoutDroppingReadings() {
+  let common = JapaneseEntry(spelling: "飛ぶ", tags: ["v5b"], common: true)
+  let rare = JapaneseEntry(spelling: "飛む", tags: ["v5m"])
+  #expect(japanese.ranked([rare, common], for: "飛んだ") == [common, rare])
+  let noun = JapaneseEntry(spelling: "うち", tags: ["n"], common: true)
+  let verb = JapaneseEntry(spelling: "うつ", tags: ["v5t"], common: true)
+  #expect(japanese.ranked([verb, noun], for: "うち").first == noun)
+}
+
+@Test func colloquialAndSegmentedSpans() {
+  let examples = [
+    ("飲んどいてね", "飲む", "v5m"),
+    ("眠ってんの", "眠る", "v5r"),
+    ("動かなくちゃダメ", "動く", "v5k"),
+    ("払わなきゃならない", "払う", "v5u"),
+    ("遊んじゃだめ", "遊ぶ", "v5b"),
+    ("集まんなきゃ", "集まる", "v5r"),
+    ("拾ってっちゃった", "拾う", "v5u"),
+    ("泳いでくんない", "泳ぐ", "v5g"),
+    ("届いたみたいです", "届く", "v5k"),
+    ("踊ら", "踊る", "v5r"),
+    ("泳いて\u{3099}", "泳ぐ", "v5g"),
+  ]
+  for (term, lemma, tag) in examples {
+    let forms = japanese.candidates(for: term)
+    #expect(
+      forms.contains(Candidate(lemma: lemma, partOfSpeech: tag)), "Missing \(lemma) for \(term)")
+    #expect(forms.first?.lemma.utf8.elementsEqual(term.utf8) == true)
+  }
+}

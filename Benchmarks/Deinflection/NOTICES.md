@@ -34,6 +34,22 @@ its tests do not read any of them.
   under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
   The independent check uses the same extraction as GSD and excludes overlap
   with all GSD and fixture spellings. The PUD-derived rows retain that license.
+- **Yomitan.** The Node adapter imports the unmodified Japanese descriptor
+  and language transformer from [yomidevs/yomitan at a169a10](https://github.com/yomidevs/yomitan/tree/a169a10e0f92094f4845a4730068561b184d3273)
+  under its [GPLv3 license](https://github.com/yomidevs/yomitan/blob/a169a10e0f92094f4845a4730068561b184d3273/LICENSE).
+  Those modules run in a separate process in the evaluation cache. No source,
+  descriptors or rules from Yomitan are distributed with the Swift implementation.
+- **KWDLC.** The opt-in comparison uses the Kyoto University Web Document
+  Leads Corpus by the Kyoto University NLP group, [pinned revision and usage
+  notes](https://github.com/ku-nlp/KWDLC/tree/c6ae49d29eca4e1134c6676d682adf5ed6a25f5a#notes).
+  The authors provide fragments of web documents for NLP research, with
+  copyright and deletion caveats. No permissive redistribution grant is
+  assumed. Keep the archive and per-row reports local. Honor upstream
+  replacement or withdrawal requests. The aggregate results here use
+  annotated surface forms and lemmas.
+- **Conversational prompts.** The 48 informal examples in `conversation.tsv`
+  were authored for this benchmark. They are development fixtures, with
+  no external engine outputs or corpus text as labels.
 
 Keep the ignored cache local. It includes downloaded code, dictionary and
 corpus derivatives, per-case reports and baseline output. Preserve the relevant

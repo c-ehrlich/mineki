@@ -1,3 +1,5 @@
+import Foundation
+
 /// Produces hypotheses with JMdict-compatible tags. Filter them using your dictionary.
 public struct JapaneseDeinflector: Deinflector {
   public init() {}
@@ -38,39 +40,53 @@ private struct Search {
   mutating func add(_ lemma: String, _ tag: String?) {
     guard results.count < Self.limit else { return }
     let candidate = Candidate(lemma: lemma, partOfSpeech: tag)
-    if seen.insert(candidate).inserted { results.append(candidate) }
+    // Most inputs produce only a few forms. Defer hashing until a scan
+    // would become more expensive than building the set.
+    if results.count < 12 {
+      if !results.contains(candidate) { results.append(candidate) }
+    } else {
+      if seen.isEmpty { seen = Set(results) }
+      if seen.insert(candidate).inserted { results.append(candidate) }
+    }
   }
 
   mutating func analyze(_ candidate: Candidate) {
-    let text = candidate.lemma
-    if candidate.partOfSpeech == nil {
-      if canEndIchidanStem(text.last) { add(text + "る", "v1") }
-      let hasKanji = text.unicodeScalars.contains { $0.properties.isIdeographic }
-      if hasKanji || (text.count >= 2 && text.allSatisfy({ ("ぁ"..."ゖ").contains($0) })) {
-        add(text + "い", "adj-i")
-      }
-      // As with a clipped -tte form, a span can break after the sound
-      // change in -ite or -ide. Require kanji to disambiguate short kana.
-      if hasKanji && text.hasSuffix("い") {
-        let stem = String(text.dropLast())
-        add(stem + "く", "v5k")
-        add(stem + "ぐ", "v5g")
-      }
-      analyzePredicate(text)
+    guard candidate.partOfSpeech == nil else {
+      matchEndings(candidate.lemma, outer: candidate.partOfSpeech)
+      return
     }
-    matchEndings(text, outer: candidate.partOfSpeech)
+    // The scalar trie stores composed kana. Normalize only the working
+    // copy, keeping the supplied spelling available as the identity.
+    let original = candidate.lemma
+    let hasVoicingMarks = original.unicodeScalars.contains { $0 == "\u{3099}" || $0 == "\u{309A}" }
+    let text = hasVoicingMarks ? original.precomposedStringWithCanonicalMapping : original
+    let scalars = text.unicodeScalars
+    if canEndIchidanStem(scalars.last) { add(text + "る", "v1") }
+    let hasKanji = scalars.contains { $0.properties.isIdeographic }
+    if hasKanji || (scalars.count >= 2 && scalars.allSatisfy({ ("ぁ"..."ゖ").contains($0) })) {
+      add(text + "い", "adj-i")
+    }
+    if hasKanji, let last = scalars.last, let endings = Endings.japanese.irrealis[last] {
+      // A tokenizer can split at the a-row stem before a negative or passive.
+      let stem = String(text.dropLast())
+      for (suffix, tag) in endings { add(stem + suffix, tag) }
+    }
+    // A span can also break after the sound change in -ite or -ide.
+    if hasKanji && scalars.last == "い" {
+      let stem = String(text.dropLast())
+      add(stem + "く", "v5k")
+      add(stem + "ぐ", "v5g")
+    }
+    analyzePredicate(text)
+    matchEndings(text, outer: nil)
   }
 
   private mutating func matchEndings(_ text: String, outer: String?) {
-    guard let last = text.last, let endings = Endings.japanese.byLast[last] else { return }
-    for ending in endings {
+    Endings.japanese.suffixes.visit(text) { root, ending in
       // Only peel an auxiliary if the outer conjugation agrees with its class.
-      guard outer == nil || outer == ending.outerTag,
-        text.hasSuffix(ending.surface)
-      else { continue }
-      let root = text.dropLast(ending.surface.count)
-      guard !root.isEmpty || ending.allowsEmptyRoot else { continue }
-      if ending.tag == "v1" && !canEndIchidanStem(root.last) { continue }
+      guard outer == nil || outer == ending.outerTag else { return }
+      guard !root.isEmpty || ending.allowsEmptyRoot else { return }
+      if ending.tag == "v1" && !canEndIchidanStem(root.unicodeScalars.last) { return }
       let lemma = String(root) + ending.dictionary
       add(lemma, ending.tag)
       if ending.tag == "adj-i" && lemma == "よい" { add("いい", "adj-ix") }
@@ -82,25 +98,37 @@ private struct Search {
   // as an untyped dictionary hit.
   private mutating func analyzePredicate(_ text: String) {
     analyzeAdvice(text)
-    for tail in [
-      "です", "でしょう", "でしょ", "だろう", "らしい", "そうです", "ようです",
-      "ように", "ようだ", "ような", "ようで", "べき", "べきだ", "なら", "よ", "ね", "よね", "んです", "のです", "らしいです",
-      "かもしれない", "ですか", "べく", "べきで", "べきです", "よう", "そうだ", "そうだった", "そうでした",
-      "じゃないです", "じゃない", "ではない",
-    ]
-    where text.hasSuffix(tail) && text.count > tail.count {
-      let predicate = String(text.dropLast(tail.count))
+    Self.tails.visit(text) { base, tail in
+      guard !base.isEmpty else { return }
+      // Keep the voiced -nde connective intact. Longer tails such as
+      // -sō de can still attach to a predicate ending in ん.
+      if tail == "で", base.last == "ん" { return }
+      let predicate = String(base)
       analyzeAdvice(predicate)
       for (suffix, tag) in Endings.japanese.plainForms where predicate.hasSuffix(suffix) {
-        if tag == "v1" && !canEndIchidanStem(predicate.dropLast().last) { continue }
+        if tag == "v1" && !canEndIchidanStem(predicate.dropLast().unicodeScalars.last) { continue }
         add(predicate, tag)
       }
       matchEndings(predicate, outer: nil)
     }
   }
 
+  private static let tails: SuffixIndex<String> = {
+    var index = SuffixIndex<String>()
+    for tail in [
+      "です", "でしょう", "でしょ", "だろう", "らしい", "そうです", "ようです",
+      "ように", "ようだ", "ような", "ようで", "べき", "べきだ", "なら", "よ", "ね", "よね", "んです", "のです", "らしいです",
+      "かもしれない", "ですか", "べく", "べきで", "べきです", "よう", "そうだ", "そうだった", "そうでした",
+      "じゃないです", "じゃない", "ではない", "っけ", "の", "かな", "んだ", "んだよ", "んだね",
+      "みたい", "みたいだ", "みたいです", "みたいな", "らしく", "らしかった", "ようでした",
+      "って", "で", "そうで", "そうな", "ならば", "まじき", "ー",
+    ] { index.insert(tail, tail) }
+    return index
+  }()
+
   // A conditional followed by "good" expresses a suggestion.
   private mutating func analyzeAdvice(_ text: String) {
+    guard text.unicodeScalars.last == "い" else { return }
     for adjective in ["いい", "よい", "良い"] where text.hasSuffix(adjective) {
       let conditional = String(text.dropLast(adjective.count))
       if conditional.hasSuffix("ば") || conditional.hasSuffix("たら") || conditional.hasSuffix("だら") {
@@ -109,9 +137,11 @@ private struct Search {
     }
   }
 
-  private func canEndIchidanStem(_ last: Character?) -> Bool {
+  private static let ichidanKana = Set("いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ".unicodeScalars)
+
+  private func canEndIchidanStem(_ last: Unicode.Scalar?) -> Bool {
     guard let last else { return false }
-    return last.unicodeScalars.first?.properties.isIdeographic == true || ("ァ"..."ヺ").contains(last)
-      || "いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ".contains(last)
+    return last.properties.isIdeographic || ("ァ"..."ヺ").contains(last)
+      || Self.ichidanKana.contains(last)
   }
 }

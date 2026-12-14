@@ -1,0 +1,242 @@
+"""Compare three generators under the same ranking and dictionary policies."""
+import argparse
+from collections import defaultdict
+import json
+from pathlib import Path
+import statistics
+import subprocess
+import tarfile
+
+from benchmark import extract, lookup, prefixes, read_tsv, unseen
+from prepare import CACHE, ROOT, baseline, corpus, dictionary, fetch, pud, yomitan
+
+WEIGHTS = {"changed": .5, "plain": .25, "nouns": .25}
+METRICS = ("hit", "first", "mrr", "extras", "ambiguous")
+
+
+def development():
+    paths = [corpus(s) for s in ("test", "dev", "train")] + [pud()]
+    data = {"changed": extract(paths)}
+    controls = {"plain": set(), "nouns": set()}
+    for path in paths:
+        for line in path.read_text().splitlines():
+            if not line[:1].isdigit():
+                continue
+            t = line.split("\t")
+            if t[3] == "NOUN" and t[4].startswith("名詞-普通名詞"):
+                group = "nouns"
+            elif t[3] in ("VERB", "ADJ") and t[4].startswith(("動詞-", "形容詞-")):
+                group = "plain"
+            else:
+                continue
+            if t[1] == t[9].split("UnidicInfo=")[1].split("|")[0].split(",")[3]:
+                controls[group].add(t[1])
+    for group, words in controls.items():
+        data[group] = [(group, w, {w}) for w in sorted(words)]
+    for name in ("gold", "paradigms", "conversation"):
+        data[name] = list(read_tsv(ROOT / f"{name}.tsv"))
+    return data
+
+
+def holdout(dev):
+    revision = "c6ae49d29eca4e1134c6676d682adf5ed6a25f5a"
+    archive = fetch(
+        f"https://codeload.github.com/ku-nlp/KWDLC/tar.gz/{revision}",
+        CACHE / "kwdlc.tar.gz",
+        "0aec50c1ae4e01258567cdd5edbc794e9885cd776603b05d7da5462dcda6b81f",
+    )
+    groups = {name: defaultdict(set) for name in WEIGHTS}
+    with tarfile.open(archive) as tar:
+        for member in tar:
+            if not member.name.endswith(".knp"):
+                continue
+            for line in tar.extractfile(member):
+                f = line.decode().split()
+                if len(f) < 11 or f[0] in ("*", "+", "@", "#"):
+                    continue
+                surface, lemma = f[0], f[2]
+                if f[3] == "動詞" or (f[3] == "形容詞" and f[7].startswith("イ形容詞")):
+                    group = "changed" if surface != lemma else "plain"
+                elif f[3] == "名詞" and f[5] == "普通名詞" and surface == lemma:
+                    group = "nouns"
+                else:
+                    continue
+                groups[group][surface].add(lemma)
+    known = [row for suite in dev.values() for row in suite]
+    return {name: unseen([(name, t, ls) for t, ls in sorted(rows.items())], known)
+            for name, rows in groups.items()}
+
+
+def family(tag):
+    for pos in ("v1", "v5", "vs", "adj-i"):
+        if tag.startswith(pos):
+            return pos
+    return tag
+
+
+def accepted(term, forms, index, flags, broad):
+    if not broad and not flags:
+        return lookup(term, forms, index)
+    if [term, None] not in forms:
+        raise ValueError(f"Missing identity for {term}")
+    matches = set()
+    for word, tag in forms:
+        if word not in index:
+            continue
+        if tag is None:
+            if word == term:
+                matches.add(word)
+            continue
+        classes = {family(pos) for pos in index[word]}
+        if flags:
+            if any(flags.get(pos, 0) & tag for pos in classes):
+                matches.add(word)
+        elif family(tag) in classes:
+            matches.add(word)
+    return matches
+
+
+def measure(rows, ordered, scan):
+    details = []
+    for group, term, wanted in rows:
+        spans = reversed(prefixes(term)) if scan else [term]
+        found = list(dict.fromkeys(w for t in spans for w in ordered[t]))
+        hit = next((i for i, w in enumerate(found, 1) if w in wanted), 0)
+        others = len(set(found) - wanted)
+        details.append(dict(group=group, term=term, expected=sorted(wanted), found=found,
+                            hit=int(bool(hit)), first=int(hit == 1), mrr=1 / hit if hit else 0,
+                            extras=others, ambiguous=int(others > 0)))
+    means = {m: statistics.fmean(row[m] for row in details) for m in METRICS}
+    return {"n": len(details), **means, "rows": details}
+
+
+def summarize(data, ordered, scan):
+    stats = {k: measure(rows, ordered, scan) for k, rows in data.items()}
+    stats["balanced"] = {m: sum(w * stats[k][m] for k, w in WEIGHTS.items()) for m in METRICS}
+    return stats
+
+
+def rank(runner, matches, index, common):
+    # Send only spelling, POS and priority. Each spelling is scored independently
+    # of its source engine and of the evaluation labels.
+    words = {t: sorted(set().union(*(engine[t] for engine in matches.values())))
+             for t in next(iter(matches.values()))}
+    payload = {term: [dict(spelling=w, tags=index[w], common=w in common) for w in choices]
+               for term, choices in words.items()}
+    ranked = json.loads(subprocess.check_output([runner, "--rank"], input=json.dumps(payload).encode()))
+    if any(sorted(ranked[t]) != choices for t, choices in words.items()):
+        raise ValueError("Ranker changed the available spellings")
+    return ranked
+
+
+def verify_lookup(runner, data, forms, index, common, ranked):
+    # Replay the public lookup API independently of the Python filter.
+    # Include rejected spellings so a POS mismatch cannot go unnoticed.
+    terms = sorted({t for rows in data.values() for _, t, _ in rows})
+    words = {w for candidates in forms.values() for w, _ in candidates if w in index}
+    entries = {w: dict(spelling=w, tags=index[w], common=w in common) for w in words}
+    batch = json.dumps(dict(terms=terms, entries=entries)).encode()
+    results = json.loads(subprocess.check_output([runner, "--lookup"], input=batch))
+    for position, mode in enumerate(("whole", "prefix")):
+        for group in data:
+            for row in ranked[mode]["swift"][group]["rows"]:
+                if results[row["term"]][position] != row["found"]:
+                    raise ValueError(f"Swift lookup differs from benchmark for {row['term']} ({mode})")
+
+
+def passes(results):
+    for mode in ("whole", "prefix"):
+        best = results["ranked"][mode]["swift"]["balanced"]
+        for engine in ("jiten", "yomitan"):
+            for ordering in results.values():
+                reference = ordering[mode][engine]["balanced"]
+                if any(best[k] < reference[k] for k in ("hit", "first", "mrr")):
+                    return False
+                if best["first"] == reference["first"] and best["mrr"] == reference["mrr"]:
+                    return False
+    return True
+
+
+def compete(data, engines, flags, index, common, runner, broad):
+    matches = {name: {t: accepted(t, forms, index, flags if name == "yomitan" else None, broad)
+                      for t, forms in forms_by_term.items()}
+               for name, forms_by_term in engines.items()}
+    ranking = rank(runner, matches, index, common)
+    results = {}
+    print("order    mode    engine        recall    top-1     MRR    extra   any extra")
+    for method in ("simple", "ranked"):
+        results[method] = modes = {"whole": {}, "prefix": {}}
+        for name, by_term in matches.items():
+            if method == "simple":
+                ordered = {t: sorted(ws, key=lambda w: (w != t, w not in common, w))
+                           for t, ws in by_term.items()}
+            else:
+                ordered = {t: [w for w in ranking[t] if w in ws] for t, ws in by_term.items()}
+            for mode in modes:
+                stats = summarize(data, ordered, mode == "prefix")
+                modes[mode][name] = stats
+                print(f"{method:8} {mode:7} {name:10} " +
+                      " ".join(f"{stats['balanced'][m]:8.4f}" for m in METRICS))
+    return results
+
+
+def time_engines(runner, path, n):
+    for name, invoke in [
+        ("jiten", lambda: baseline(path, timing=True)),
+        ("yomitan", lambda: yomitan(path, timing=True)),
+        ("swift", lambda: subprocess.check_output([runner, "--time"], input=path.read_text(), text=True))
+    ]:
+        samples = [list(map(int, s.split())) for s in invoke().splitlines() if s[:1].isdigit()]
+        if (len(samples) != 16 or sum(size for _, _, size in samples[:9]) != n
+                or {(count, size) for _, count, size in samples[9:]} != {(samples[-1][1], n)}
+                or sum(count for _, count, _ in samples[:9]) != samples[-1][1]):
+            raise ValueError(f"Unstable output for {name}")
+        times = [ns / (1000 * size) for ns, count, size in samples]
+        print(name, "µs/span, first visit", round(statistics.median(times[2:9]), 3),
+              "repeat", round(statistics.median(times[9:]), 3),
+              "forms/span", round(samples[-1][1] / n, 2), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--holdout", action="store_true")
+    parser.add_argument("--family", action="store_true", help="collapse all POS subtypes")
+    parser.add_argument("--time", action="store_true", help="measure warmed generation instead")
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    if args.time and (args.check or args.family):
+        parser.error("--time measures generation only")
+    data = development()
+    if args.holdout:
+        data = holdout(data)
+    terms = sorted({p for rows in data.values() for _, t, _ in rows for p in prefixes(t)})
+    split = "blind" if args.holdout else "dev"
+    path = CACHE / f"competition-{split}.txt"
+    path.write_text("".join(t + "\n" for t in terms))
+    project = ROOT / "Runner"
+    build = ["swift", "build", "-c", "release", "--package-path", project]
+    subprocess.run(build, check=True)
+    runner = Path(subprocess.check_output(build + ["--show-bin-path"], text=True).strip()) / "Runner"
+    if args.time:
+        return time_engines(runner, path, len(terms))
+    index = dictionary()
+    common = set(json.loads((CACHE / "common.json").read_text()))
+    yt = yomitan(path)
+    engines = {"jiten": baseline(path), "yomitan": yt["results"],
+               "swift": json.loads(subprocess.check_output([runner], input=path.read_bytes()))}
+    if any(forms.keys() != set(terms) for forms in engines.values()):
+        raise ValueError("Missing terms")
+    report = compete(data, engines, yt["flags"], index, common, runner, args.family)
+    if not args.family:
+        verify_lookup(runner, data, engines["swift"], index, common, report["ranked"])
+    passed = passes(report)
+    suffix = "-family" if args.family else ""
+    output = CACHE / f"competition-{split}{suffix}.json"
+    output.write_text(json.dumps(report, ensure_ascii=False) + "\n")
+    print("PASS" if passed else "FAIL", output)
+    if args.check and not passed:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

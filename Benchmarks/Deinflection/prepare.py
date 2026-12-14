@@ -60,7 +60,10 @@ def dictionary():
         "e7c338cdec0beea69fc26d6274a41ad9db1a94719ad9b3285df9f2efd41419d0",
     )
     index = CACHE / "dictionary.json"
-    if not index.exists() or index.stat().st_mtime < max(archive.stat().st_mtime, Path(__file__).stat().st_mtime):
+    priority = CACHE / "common.json"
+    if (not priority.exists() or not index.exists()
+            or index.stat().st_mtime < max(archive.stat().st_mtime, Path(__file__).stat().st_mtime)):
+        common = set()
         tags = defaultdict(set)
         with tarfile.open(archive) as tar:
             data = tar.extractfile("jmdict-eng-3.6.2.json")
@@ -71,8 +74,13 @@ def dictionary():
                 pos = {p for s in entry["sense"] for p in s["partOfSpeech"]}
                 for form in entry["kanji"] + entry["kana"]:
                     tags[form["text"]].update(pos)
+                    if form["common"]:
+                        common.add(form["text"])
+                        if "vs" in pos:
+                            common.add(form["text"] + "する")
                     if "vs" in pos:
                         tags[form["text"] + "する"].add("vs-i")
+        priority.write_text(json.dumps(sorted(common), ensure_ascii=False))
         index.write_text(json.dumps({k: sorted(v) for k, v in tags.items()}, ensure_ascii=False))
     result = json.loads(index.read_text())
     if len(result) != 497310:
@@ -80,7 +88,7 @@ def dictionary():
     return result
 
 
-def baseline(terms):
+def baseline(terms, timing=False):
     project = CACHE / "Baseline"
     for source, digest in SOURCE.items():
         target = project / Path(source).name
@@ -94,7 +102,41 @@ def baseline(terms):
         shutil.copyfile(path, project / path.name)
         key.update(path.read_bytes())
     output = CACHE / f"jiten-{key.hexdigest()}.json"
+    if timing:
+        return subprocess.check_output(
+            ["dotnet", "run", "-c", "Release", "--", terms, "--time"], cwd=project, text=True
+        )
     if not output.exists():
         subprocess.run(["dotnet", "run", "-c", "Release", "--", terms, output],
                        cwd=project, check=True)
+    return json.loads(output.read_text())
+
+
+def yomitan(terms, timing=False):
+    revision = "a169a10e0f92094f4845a4730068561b184d3273"
+    archive = fetch(
+        f"https://codeload.github.com/yomidevs/yomitan/tar.gz/{revision}",
+        CACHE / "yomitan.tar.gz",
+        "ce5ac79585a1023e1ef57864e0451463de727184302dc8ee7ba03f2d8ab3ed01",
+    )
+    project = CACHE / "yomitan"
+    adapter = ROOT / "Baseline" / "yomitan.mjs"
+    key = hashlib.sha256(terms.read_bytes() + revision.encode() + adapter.read_bytes())
+    output = CACHE / f"yomitan-{key.hexdigest()}.json"
+    if timing or not output.exists():
+        # Extract only regular JS files and package metadata from the verified archive.
+        with tarfile.open(archive) as tar:
+            for member in tar:
+                path = Path(member.name).relative_to(f"yomitan-{revision}")
+                if not member.isfile() or ".." in path.parts:
+                    continue
+                if (path.parts[:2] == ("ext", "js") and path.suffix == ".js"
+                        or str(path) in ("package.json", "LICENSE")):
+                    target = project / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(tar.extractfile(member).read())
+        command = ["node", adapter, terms]
+        if timing:
+            return subprocess.check_output(command + ["--time"], text=True)
+        subprocess.run(command + [output], check=True)
     return json.loads(output.read_text())
