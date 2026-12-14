@@ -89,7 +89,14 @@ extension JapaneseDeinflector {
         let derived = ["ている", "でいる", "すぎる", "たがる", "やすい", "づらい", "たい", "ない"]
         // A common dictionary verb may be lexical even when it looks
         // passive or causative (e.g. 生まれる).
-        if hasVoiceSuffix(span) { return score + (entry.common ? 12 : 3) }
+        if hasVoiceSuffix(span) {
+          return score + (entry.common || (span.hasSuffix("せる") && !tags.contains("vt")) ? 12 : 3)
+        }
+        // An independently listed adjective may end in -tai without
+        // expressing desire. Keep it above a speculative verb analysis.
+        if tags.contains("adj-i") && span.hasSuffix("たい") && !tags.contains("n") {
+          return score + 12
+        }
         if span.count >= 3 && derived.contains(where: span.hasSuffix) {
           return score + 3
         }
@@ -102,7 +109,15 @@ extension JapaneseDeinflector {
         // Kana-only nouns lack the okurigana cue of written stems.
         let kanji = span.unicodeScalars.count(where: { $0.properties.isIdeographic })
         // Compound nominalizations often end in an ichidan stem.
-        if kanji >= 2, let last = span.last, Self.eRow.contains(last) { return score + 10 }
+        if kanji >= 2, let last = span.last, Self.eRow.contains(last) {
+          // An internal kana break suggests a nominalized compound verb.
+          if let second = span.dropFirst().first, ("ぁ"..."ゖ").contains(second) {
+            return score + 16
+          }
+          return score + (entry.common ? 12 : 9)
+        }
+        if tags.contains("adv") && (span.hasSuffix("って") || span.hasSuffix("いで")) { return score }
+        if entry.common && span.hasSuffix("い") { return score + 8 }
         return score + (kanji == 0 ? 8 : 3)
       }
       if !tags.isDisjoint(with: ["n-suf", "n-pref", "pref", "suf", "pn", "ctr"]) {
@@ -124,7 +139,7 @@ extension JapaneseDeinflector {
         score += 3
       }
       if hasVoiceSuffix(word) && !entry.common { score -= 6 }
-      if span.hasPrefix(stem + "し") { score -= 5 }
+      if span.hasPrefix(stem + "し") { score -= 6 }
     } else {
       score += 3
     }
@@ -139,9 +154,16 @@ extension JapaneseDeinflector {
     if tags.contains("v5k"), !tags.contains("v5k-s"), span.hasPrefix(stem + "っ") {
       score -= 6
     }
+    // A bare -sure is weak evidence for suru without a following -ba.
+    if tags.contains("vs-s"), word.hasSuffix("する"), span == stem + "れ" { score -= 4 }
+    // Direct continuative and geminate forms compete with nouns.
+    if tags.contains("v5t"), span.hasPrefix(stem + "っ") { score += 2 }
+    if tags.contains("v5u"), span == stem + "い" { score += 1 }
     if tags.contains("v5s") {
       // Direct continuative or passive, also possible with a suru compound.
-      if span.hasPrefix(stem + "し") { score += 3 }
+      if span.hasPrefix(stem + "し") {
+        score += span == stem + "し" ? 3 : 6
+      }
       if span.hasPrefix(stem + "され") { score += 5 }
     }
     if tags.contains("adj-i") {
@@ -156,16 +178,23 @@ extension JapaneseDeinflector {
       score -= 2
       // A longer e-row stem is stronger evidence, except where it
       // coincides with the connective -te/-de.
-      if span.count >= 3, let last = span.last, Self.eRow.contains(last),
-        last != "て", last != "で"
+      if span.count >= 2, let last = span.last, Self.eRow.contains(last),
+        span.count >= 3 || span.unicodeScalars.first?.properties.isIdeographic == true,
+        !["いて", "って", "して", "いで", "んで"].contains(where: span.hasSuffix)
       {
-        score += 3
+        score += 5
       }
     }
     if word == span + "い" || clippedVerb {
       // Avoid inventing a clipped adjective or contracted progressive from
       // a complete past or connective form.
-      if ["た", "だ", "て", "で"].contains(where: span.hasSuffix) { score -= 6 }
+      if ["た", "だ", "て", "で"].contains(where: span.hasSuffix) {
+        // After kanji, -te can also be the stem of an -teru verb.
+        let teStem =
+          clippedVerb && span.last == "て"
+          && span.dropLast().unicodeScalars.last?.properties.isIdeographic == true
+        score -= teStem ? 3 : 6
+      }
     }
     return score
   }

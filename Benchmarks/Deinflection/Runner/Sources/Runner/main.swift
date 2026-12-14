@@ -6,13 +6,22 @@ if CommandLine.arguments.contains("--lookup") {
   struct Batch: Decodable {
     let terms: [String]
     let entries: [String: JapaneseEntry]
+    let headwords: [String: [JapaneseHeadword]]?
   }
   let payload = FileHandle.standardInput.readDataToEndOfFile()
   let batch = try JSONDecoder().decode(Batch.self, from: payload)
+  var entries = batch.entries
+  for (word, records) in batch.headwords ?? [:] {
+    let actual = JapaneseEntry(spelling: word, headwords: records)
+    // A missing headword may still have a reverse gloss.
+    let expected = entries[word]?.tags == ["gloss"] ? nil : entries[word]
+    precondition(actual == expected, "Headword conversion differs for \(word)")
+    if let actual { entries[word] = actual }
+  }
   var result: [String: [[String]]] = [:]
   for term in batch.terms {
     result[term] = [false, true].map { scan in
-      japanese.lookup(term, includingPrefixes: scan) { batch.entries[$0] }.map(\.entry.spelling)
+      japanese.lookup(term, includingPrefixes: scan) { entries[$0] }.map(\.entry.spelling)
     }
   }
   FileHandle.standardOutput.write(try JSONEncoder().encode(result))

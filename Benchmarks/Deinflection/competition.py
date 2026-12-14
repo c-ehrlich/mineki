@@ -48,13 +48,15 @@ def holdout(dev):
     return knp_rows(archive, dev)
 
 
-def wikipedia(dev):
+def wikipedia(dev, *, exclude_previous=True):
     revision = "3e1d28b2120fed7e8f6c30b9ad6e18906fc3a1e7"
     archive = fetch(
         f"https://codeload.github.com/ku-nlp/WikipediaAnnotatedCorpus/tar.gz/{revision}",
         CACHE / "wikipedia.tar.gz",
         "82633a5e6872d26fae0393ff6b8e08db0c5a1bee9052c8c43ac9bd8554fbf3f9",
     )
+    if not exclude_previous:
+        return knp_rows(archive, {})
     known = dict(dev)
     known.update({f"kwdlc-{k}": rows for k, rows in holdout({}).items()})
     return knp_rows(archive, known)
@@ -145,13 +147,14 @@ def rank(runner, matches, index, common):
     return ranked
 
 
-def verify_lookup(runner, data, forms, index, common, ranked):
+def verify_lookup(runner, data, forms, index, common, ranked, raw=None):
     # Replay the public lookup API independently of the Python filter.
     # Include rejected spellings so a POS mismatch cannot go unnoticed.
     terms = sorted({t for rows in data.values() for _, t, _ in rows})
-    words = {w for candidates in forms.values() for w, _ in candidates if w in index}
-    entries = {w: dict(spelling=w, tags=index[w], common=w in common) for w in words}
-    batch = json.dumps(dict(terms=terms, entries=entries)).encode()
+    keys = {w for candidates in forms.values() for w, _ in candidates}
+    entries = {w: dict(spelling=w, tags=index[w], common=w in common) for w in keys if w in index}
+    headwords = {k: v for k, v in raw.items() if k in keys} if raw else None
+    batch = json.dumps(dict(terms=terms, entries=entries, headwords=headwords)).encode()
     results = json.loads(subprocess.check_output([runner, "--lookup"], input=batch))
     for position, mode in enumerate(("whole", "prefix")):
         for group in data:
@@ -255,11 +258,29 @@ def time_engines(runner, path, n, include_cache):
               "forms/span", round(samples[-1][1] / n, 2), flush=True)
 
 
+def coverage_audit(report, index, sources):
+    ceiling = 0
+    for group, weight in WEIGHTS.items():
+        rows = report["ranked"]["whole"]["swift"][group]["rows"]
+        missing = sum(not any(t in index for t in row["expected"]) for row in rows)
+        ceiling += weight * (1 - missing / len(rows))
+        first = defaultdict(int)
+        for row in rows:
+            if row["first"]:
+                first[sources.get(row["found"][0], "jmdict")] += 1
+        print(group, len(rows), "rows, missing", missing, "first hits by source", dict(first))
+    print(f"Dictionary ceiling {ceiling:.4%}")
+    return ceiling
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     corpus_choice = parser.add_mutually_exclusive_group()
     corpus_choice.add_argument("--holdout", action="store_true", help="replay KWDLC")
     corpus_choice.add_argument("--wikipedia", action="store_true", help="exclude both prior suites")
+    corpus_choice.add_argument("--examples", action="store_true", help="disjoint dictionary examples")
+    parser.add_argument("--lexicon", default="jmdict", choices=("jmdict", "japanese", "combined"),
+                        help="optional additional dictionary headwords (see Coverage.md)")
     reference = parser.add_mutually_exclusive_group()
     reference.add_argument("--runner", type=Path, help="save results for a reference Swift executable")
     reference.add_argument("--compare", action="store_true", help="compare with saved --runner results")
@@ -267,15 +288,22 @@ def main():
     parser.add_argument("--time", action="store_true", help="measure warmed generation instead")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    if args.time and (args.check or args.family or args.compare):
+    if args.time and (args.check or args.family or args.compare or args.lexicon != "jmdict"):
         parser.error("--time measures generation only")
     data = development()
+    split = "dev"
     if args.holdout:
-        data = holdout(data)
+        split, data = "blind", holdout(data)
     elif args.wikipedia:
-        data = wikipedia(data)
+        split, data = "wikipedia", wikipedia(data)
+    elif args.examples:
+        from examples import examples
+        previous = [row for suites in (data, holdout({}), wikipedia({}, exclude_previous=False))
+                    for rows in suites.values() for row in rows]
+        split, data = "examples", examples(previous)
+    if not all(data.values()):
+        raise ValueError(f"Empty group in {split}")
     terms = sorted({p for rows in data.values() for _, t, _ in rows for p in prefixes(t)})
-    split = "wikipedia" if args.wikipedia else "blind" if args.holdout else "dev"
     path = CACHE / f"competition-{split}.txt"
     path.write_text("".join(t + "\n" for t in terms))
     runner = args.runner
@@ -293,11 +321,29 @@ def main():
                "swift": json.loads(subprocess.check_output([runner], input=path.read_bytes()))}
     if any(forms.keys() != set(terms) for forms in engines.values()):
         raise ValueError("Missing terms")
+    sources = {}
+    raw = None
+    if args.lexicon != "jmdict":
+        from lexicon import reverse_glosses, japanese_dictionary, supplement
+        japanese = japanese_dictionary()
+        english = reverse_glosses() if args.lexicon == "combined" else {}
+        keys = {word for engine in engines.values() for forms in engine.values() for word, _ in forms}
+        if not args.runner and not args.family:
+            raw = {}
+        sources = supplement(keys, index, japanese, english, raw)
     report = compete(data, engines, yt["flags"], index, common, runner, args.family)
     if not args.family:
-        verify_lookup(runner, data, engines["swift"], index, common, report["ranked"])
+        verify_lookup(runner, data, engines["swift"], index, common, report["ranked"], raw)
     passed = passes(report)
-    suffix = "-family" if args.family else ""
+    # Only after ranking, check whether a missing target would have a
+    # dictionary entry. These audit-only lookups cannot affect any results.
+    if args.lexicon != "jmdict":
+        targets = {w for rows in data.values() for _, _, labels in rows for w in labels}
+        sources.update(supplement(targets, index, japanese, english))
+    coverage_audit(report, index, sources)
+    suffix = "" if args.lexicon == "jmdict" else f"-{args.lexicon}"
+    if args.family:
+        suffix += "-family"
     if args.compare:
         path = CACHE / f"competition-{split}{suffix}-reference.json"
         if not path.exists():
