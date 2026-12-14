@@ -8,8 +8,9 @@ struct Endings {
     let outerTag: String?
   }
 
-  static let byLast = Dictionary(grouping: Endings().forms, by: { $0.surface.last })
-  private var forms: [Ending] = []
+  static let japanese = Endings()
+  private(set) var byLast: [Character: [Ending]] = [:]
+  private(set) var plainForms = [("い", "adj-i")]
 
   private init() {
     godan("v5u", "う", "わ", "い", "え", "お", "って")
@@ -24,43 +25,65 @@ struct Endings {
     godan("v5k-s", "く", "か", "き", "け", "こ", "って")
     godan("v5u-s", "う", "わ", "い", "え", "お", "うて")
     godan("v5r-i", "る", "ら", "り", "れ", "ろ", "って")
-    verb("v1", "る", negative: "", polite: "", te: "て",
-         other: ["れば", "よう", "ろ", "よ", "られる", "させる", "れる"])
-    verb("vs-i", "する", negative: "し", polite: "し", te: "して",
-         other: ["すれば", "しよう", "しろ", "せよ", "される", "させる"], standalone: true)
-    verb("vs-s", "する", negative: "し", polite: "し", te: "して",
-         other: ["すれば", "しよう", "しろ", "せよ", "される", "させる", "せられる"])
-    verb("vz", "ずる", negative: "じ", polite: "じ", te: "じて",
-         other: ["ずれば", "じよう", "じろ", "ぜよ", "じられる", "じさせる"])
-    verb("vk", "くる", negative: "こ", polite: "き", te: "きて",
-         other: ["くれば", "こよう", "こい", "こられる", "こさせる", "これる"], standalone: true)
-    verb("vk", "来る", negative: "来", polite: "来", te: "来て",
-         other: ["来れば", "来よう", "来い", "来られる", "来させる", "来れる"], standalone: true)
-    verb("v5aru", "る", negative: "ら", polite: "い", te: "って",
-         other: ["い", "れば", "ろう", "られる", "らせる"])
+    verb(
+      "v1", "る", negative: "", polite: "", te: "て",
+      other: ["れば", "よう", "ろ", "よ", "られる", "させる", "れる"])
+    verb(
+      "vs-i", "する", negative: "し", polite: "し", te: "して",
+      other: ["すれば", "しよう", "しろ", "せよ", "される", "させる"], standalone: true)
+    verb(
+      "vs-s", "する", negative: "し", polite: "し", te: "して",
+      other: ["すれば", "しよう", "しろ", "せよ", "される", "させる", "せられる"])
+    verb(
+      "vz", "ずる", negative: "じ", polite: "じ", te: "じて",
+      other: ["ずれば", "じよう", "じろ", "ぜよ", "じられる", "じさせる"])
+    verb(
+      "vk", "くる", negative: "こ", polite: "き", te: "きて",
+      other: ["くれば", "こよう", "こい", "こられる", "こさせる", "これる"], standalone: true)
+    verb(
+      "vk", "来る", negative: "来", polite: "来", te: "来て",
+      other: ["来れば", "来よう", "来い", "来られる", "来させる", "来れる"], standalone: true)
+    verb(
+      "v5aru", "る", negative: "ら", polite: "い", te: "って",
+      other: ["い", "れば", "ろう", "られる", "らせる"])
     register("v5aru", "る", ["り"])
-    register("v5r", "ござる", ["ございます", "ございました", "ございません", "ございませんでした"],
-             standalone: true)
-    register("vs-i", "する", ["すんな", "せず", "せずに", "せざる"], standalone: true)
-    register("vs-s", "する", ["すんな", "せず", "せずに", "せざる"])
+    register(
+      "v5r", "ござる", ["ございます", "ございました", "ございません", "ございませんでした"],
+      standalone: true)
+    register("vs-i", "する", ["すんな"], standalone: true)
+    register("vs-s", "する", ["すんな"])
     register("v5r", "る", ["んな"])
     register("v1", "る", ["んな"])
-    register("adj-na", "", ["な", "なら", "で", "だ", "です", "でした", "だった", "だったら",
-                           "ではない", "ではなかった", "じゃない", "じゃなかった", "ではありません"])
-    register("adj-i", "い", ["く", "くて", "かった", "かったら", "かったり", "ければ",
-                              "くない", "くなかった", "くなければ", "くありませんでした",
-                              "そう", "さ", "くありません", "くても", "さそう", "くなさそう"])
+    adjectives()
+  }
+
+  private mutating func adjectives() {
+    register("adj-ku", "し", ["き", "く", "けれ"])
+    register(
+      "adj-na", "",
+      [
+        "な", "なら", "で", "だ", "です", "でした", "だった", "だったら",
+        "ではない", "ではなかった", "じゃない", "じゃなかった", "ではありません",
+      ])
+    register(
+      "adj-i", "い",
+      [
+        "く", "くて", "かった", "かったら", "かったり", "ければ",
+        "くない", "くなかった", "くなければ", "くありませんでした",
+        "そう", "さ", "くありません", "くても", "さそう", "くなさそう", "くなくて", "くなかったら", "くなかったり",
+      ])
     register("adj-i", "い", ["すぎる"], outer: "v1")
     register("adj-i", "い", ["がる"], outer: "v5r")
 
     // Informal vowel fusion, e.g. /ai/ and /oi/ can both become a long /e/.
-    for (short, long) in zip("あかがさざただなはばぱまやらわ", "えけげせぜてでねへべぺめえれえ") {
-      let forms = ["え", "ぇ", "ー"].map { String(long) + $0 }
-      register("adj-i", String(short) + "い", forms)
-    }
-    for (short, long) in zip("おこごそぞとどのほぼぽもよろ", "えけげせぜてでねへべぺめえれ") {
-      let forms = ["え", "ぇ", "ー"].map { String(long) + $0 }
-      register("adj-i", String(short) + "い", forms)
+    for (original, fused) in [
+      ("あかがさざただなはばぱまやらわ", "えけげせぜてでねへべぺめえれえ"),
+      ("おこごそぞとどのほぼぽもよろ", "えけげせぜてでねへべぺめえれ"),
+    ] {
+      for (short, long) in zip(original, fused) {
+        let forms = ["え", "ぇ", "ー"].map { String(long) + $0 }
+        register("adj-i", String(short) + "い", forms)
+      }
     }
     register("adj-i", "い", ["え", "ぇ", "ー"])
   }
@@ -68,16 +91,22 @@ struct Endings {
   private mutating func godan(
     _ tag: String, _ u: String, _ a: String, _ i: String, _ e: String, _ o: String, _ te: String
   ) {
-    verb(tag, u, negative: a, polite: i, te: te,
-         other: [e, e + "ば", o + "う", e + "る", a + "れる", a + "せる", a + "される"])
+    verb(
+      tag, u, negative: a, polite: i, te: te,
+      other: [e, e + "ば", o + "う", e + "る", a + "れる", a + "せる", a + "される"])
   }
 
   private mutating func verb(
     _ tag: String, _ dictionary: String, negative: String, polite: String, te: String,
     other: [String], standalone: Bool = false
   ) {
+    plainForms.append((dictionary, tag))
     let past = String(te.dropLast()) + (te.last == "で" ? "だ" : "た")
-    let negativeForms = ["ない", "なかった", "なくて", "なければ", "なきゃ", "ないで", "ん", "なく", "なくちゃ", "ず", "ずに", "ねえ", "ざる", "なければならない"]
+    let negativeForms = [
+      "ない", "なかった", "なくて", "なければ", "なきゃ", "ないで", "ん", "なく", "なくちゃ", "ねえ", "なかったら", "なかったり", "なけりゃ",
+      "ないと", "なければならない",
+    ]
+    let classicalStem = dictionary == "する" ? "せ" : (dictionary == "ずる" ? "ぜ" : negative)
     let politeForms = ["ます", "ました", "ません", "ませんでした", "ましょう", "なさい"]
     func add(_ endings: [String], outer: String? = nil) {
       register(tag, dictionary, endings, standalone: standalone, outer: outer)
@@ -88,30 +117,47 @@ struct Endings {
     add(other.filter { $0.hasSuffix("う") }.map { $0 + "とする" }, outer: "vs-i")
     add(other.filter { $0.hasSuffix("る") }, outer: "v1")
     add([te, past, past + "ら", past + "り", dictionary + "な"])
+    add(["ず", "ずに", "ざる", "ぬ"].map { classicalStem + $0 })
     add(negativeForms.map { negative + $0 })
     add(politeForms.map { polite + $0 })
     add([polite + "たい", polite + "やすい", polite + "易い", polite + "にくい"], outer: "adj-i")
     add([polite + "たがる"], outer: "v5r")
-    add([polite + "すぎる"], outer: "v1")
+    add([polite + "そう", polite + "そうだ", polite + "そうです"])
+    add(["すぎる", "過ぎる", "始める", "はじめる", "続ける", "つづける"].map { polite + $0 }, outer: "v1")
+    add([polite + "終わる", polite + "おわる"], outer: "v5r")
+    // Humble constructions can be segmented after the honorific prefix.
+    add([polite + "する"], outer: "vs-i")
+    add([polite + "いたす", polite + "致す"], outer: "v5s")
 
     // Auxiliary verbs follow the te-form. Contractions preserve voicing.
     let voiced = te.last == "で"
     let base = String(te.dropLast())
     if base.hasSuffix("っ") { add([base]) }
-    add([te + "ください", te + "ほしい"])
+    add([te + "ください", te + "下さい", te + "も"])
+    add([te + "ほしい", te + "欲しい"], outer: "adj-i")
+    add([te + "いく", te + "行く"], outer: "v5k-s")
+    add([te + "くる", te + "来る"], outer: "vk")
+    add([te + "ある"], outer: "v5r-i")
     add(["いる", "る", "みる", "くれる", "あげる"].map { te + $0 }, outer: "v1")
     add([te + "くださる", te + "下さる"], outer: "v5aru")
     add([te + "いただく", te + "おく", base + (voiced ? "どく" : "とく")], outer: "v5k")
-    add([te + "しまう", te + "もらう", base + (voiced ? "じゃう" : "ちゃう"),
-         base + (voiced ? "じまう" : "ちまう")], outer: "v5u")
+    add(
+      [
+        te + "しまう", te + "もらう", base + (voiced ? "じゃう" : "ちゃう"),
+        base + (voiced ? "じまう" : "ちまう"),
+      ], outer: "v5u")
   }
 
   private mutating func register(
-    _ tag: String, _ dictionary: String, _ surfaces: [String], standalone: Bool = false, outer: String? = nil
+    _ tag: String, _ dictionary: String, _ surfaces: [String], standalone: Bool = false,
+    outer: String? = nil
   ) {
     for surface in surfaces {
-      forms.append(Ending(surface: surface, dictionary: dictionary, tag: tag,
-                          allowsEmptyRoot: standalone, outerTag: outer))
+      guard let last = surface.last else { continue }
+      let ending = Ending(
+        surface: surface, dictionary: dictionary, tag: tag,
+        allowsEmptyRoot: standalone, outerTag: outer)
+      byLast[last, default: []].append(ending)
     }
   }
 }

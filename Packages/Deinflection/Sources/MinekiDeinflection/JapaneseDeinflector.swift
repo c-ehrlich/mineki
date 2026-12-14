@@ -9,7 +9,7 @@ public struct JapaneseDeinflector: Deinflector {
     // A derived lemma can itself be inflected. Traverse in discovery order so
     // shallow analyses take priority when a long span reaches the work limit.
     var index = 0
-    while index < search.results.count && index < 128 {
+    while index < search.results.count && search.results.count < Search.limit {
       search.analyze(search.results[index])
       index += 1
     }
@@ -18,10 +18,12 @@ public struct JapaneseDeinflector: Deinflector {
 }
 
 private struct Search {
+  static let limit = 128
   var results: [Candidate] = []
   var seen: Set<Candidate> = []
 
   mutating func add(_ lemma: String, _ tag: String?) {
+    guard results.count < Self.limit else { return }
     let candidate = Candidate(lemma: lemma, partOfSpeech: tag)
     if seen.insert(candidate).inserted { results.append(candidate) }
   }
@@ -30,8 +32,8 @@ private struct Search {
     let text = candidate.lemma
     if candidate.partOfSpeech == nil {
       if canEndIchidanStem(text.last) { add(text + "る", "v1") }
-      // A bare adjective stem has no inflectional cue. Require a written kanji
-      // anchor rather than extending arbitrary kana fragments.
+      // Only infer bare adjective stems with kanji. Short kana sequences
+      // alone give very little evidence for this analysis.
       if text.unicodeScalars.contains(where: { $0.properties.isIdeographic }) {
         add(text + "い", "adj-i")
       }
@@ -41,14 +43,18 @@ private struct Search {
   }
 
   private mutating func matchEndings(_ text: String, outer: String?) {
-    for ending in Endings.byLast[text.last] ?? [] {
+    guard let last = text.last, let endings = Endings.japanese.byLast[last] else { return }
+    for ending in endings {
       // Only peel an auxiliary if the outer conjugation agrees with its class.
       guard outer == nil || outer == ending.outerTag,
-            text.hasSuffix(ending.surface) else { continue }
+        text.hasSuffix(ending.surface)
+      else { continue }
       let root = text.dropLast(ending.surface.count)
       guard !root.isEmpty || ending.allowsEmptyRoot else { continue }
       if ending.tag == "v1" && !canEndIchidanStem(root.last) { continue }
-      add(root + ending.dictionary, ending.tag)
+      let lemma = String(root) + ending.dictionary
+      add(lemma, ending.tag)
+      if ending.tag == "adj-i" && lemma == "よい" { add("いい", "adj-ix") }
     }
   }
 
@@ -56,11 +62,14 @@ private struct Search {
   // already inflected predicate. Look up both without treating the remainder
   // as an untyped dictionary hit.
   private mutating func analyzePredicate(_ text: String) {
-    for tail in ["です", "でしょう", "でしょ", "だろう", "らしい", "そうです", "ようです",
-                 "ように", "ようだ", "ような", "ようで", "べき", "べきだ", "なら", "よ", "ね"]
-      where text.hasSuffix(tail) && text.count > tail.count {
+    for tail in [
+      "です", "でしょう", "でしょ", "だろう", "らしい", "そうです", "ようです",
+      "ように", "ようだ", "ような", "ようで", "べき", "べきだ", "なら", "よ", "ね", "よね", "んです", "のです", "らしいです",
+      "かもしれない",
+    ]
+    where text.hasSuffix(tail) && text.count > tail.count {
       let predicate = String(text.dropLast(tail.count))
-      for (suffix, tag) in Self.plainForms where predicate.hasSuffix(suffix) {
+      for (suffix, tag) in Endings.japanese.plainForms where predicate.hasSuffix(suffix) {
         if tag == "v1" && !canEndIchidanStem(predicate.dropLast().last) { continue }
         add(predicate, tag)
       }
@@ -68,16 +77,9 @@ private struct Search {
     }
   }
 
-  private static let plainForms = [
-    ("い", "adj-i"), ("う", "v5u"), ("う", "v5u-s"), ("く", "v5k"), ("く", "v5k-s"),
-    ("ぐ", "v5g"), ("す", "v5s"), ("つ", "v5t"), ("ぬ", "v5n"), ("ぶ", "v5b"),
-    ("む", "v5m"), ("る", "v5r"), ("る", "v5r-i"), ("る", "v5aru"), ("る", "v1"),
-    ("する", "vs-i"), ("する", "vs-s"), ("ずる", "vz"), ("来る", "vk"), ("くる", "vk"),
-  ]
-
   private func canEndIchidanStem(_ last: Character?) -> Bool {
     guard let last else { return false }
-    return last.unicodeScalars.first?.properties.isIdeographic == true ||
-      ("ァ"..."ヺ").contains(last) || "いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ".contains(last)
+    return last.unicodeScalars.first?.properties.isIdeographic == true || ("ァ"..."ヺ").contains(last)
+      || "いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ".contains(last)
   }
 }
