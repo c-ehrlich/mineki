@@ -14,8 +14,10 @@ the Swift package at the repository root.
 
 **New Card** opens in Thai on first launch. Take a photo or choose one from
 the system picker, record and replay a sentence, and type a word in any order.
-Tap มะม่วง for an example. Thai, Japanese and English have small, built-in
-sample dictionaries. You can also enter a meaning for any word.
+Tap มะม่วง for an example. Thai, Japanese and English start with a small,
+built-in sample set. Import real Yomitan dictionaries from
+**Library → Dictionaries** and the word field uses them offline. You can also
+enter a meaning for any word.
 
 For full English lookup choose **English → English Lookup → Dictionaries**.
 Tap **Import Yomitan ZIP** and select an English v3 dictionary from Files. The English-to-English
@@ -136,10 +138,11 @@ and keep the full sentence as context. **Done** keeps the current word.
 **Finish Later** also works with just a sentence. A draft can be resumed
 from the library.
 
-Word suggestions combine Apple's word tokenizer with the built-in sample
-entries. Thai uses the local [ThaiLookup package](Packages/ThaiLookup) to
-find dictionary spellings in unspaced text. The word field stays editable
-when the suggestions miss a word or split it incorrectly.
+Word suggestions combine Apple's word tokenizer with the enabled
+dictionaries. Thai uses the local [ThaiLookup package](Packages/ThaiLookup) to
+find dictionary spellings in unspaced text and Japanese deinflects the tokens
+before lookup. The word field stays editable when the suggestions miss a word
+or split it incorrectly.
 
 [Choose a word](docs/screenshots/sentence/suggestions.png) ·
 [Review the card](docs/screenshots/sentence/selected.png) ·
@@ -175,6 +178,39 @@ when the suggestions miss a word or split it incorrectly.
    from the sentence. Further syncs skip completed downloads and retry
    unavailable words. The app lists missing and Opus-only results separately
    from connection errors.
+
+### Dictionaries
+
+Open **Library → Dictionaries**, tap **Import Yomitan Dictionary**, and choose
+one or more format 3 archives. Each archive becomes a SQLite file under the
+app's Application Support directory. Turn a dictionary on to use it for
+lookups in that language; the list order is the definition order. Frequency
+banks rank homographs without adding definitions, and pitch banks are stored
+for later use. Import stays entirely on the device, and the app keeps showing
+the last saved definitions while offline.
+
+The importer supports the ZIP methods Yomitan archives use, including entries
+with a top-level folder, and infers Thai or Japanese from the headwords when
+`index.json` has no `sourceLanguage`. Definitions are rendered to plain text
+for the list and to sanitized HTML for note fields. Japanese lookup
+deinflects the input and matches JMdict part-of-speech tags in the `rules`
+column, including Jitendex's generic `v5` tag.
+
+For a simulator or a prepared device, the package also has a command-line
+importer. Pass the app's `Application Support/Dictionaries` folder:
+
+```sh
+swift run dictionary-import \
+  "/path/to/.../Library/Application Support/Dictionaries" ~/Documents/thai/dicts/*.zip
+```
+
+Use `--lookup <folder> ja 食べた` to check a lookup from the terminal.
+
+[Browse dictionaries](docs/screenshots/dictionaries/library-thai.png) ·
+[Import Japanese dictionaries](docs/screenshots/dictionaries/library-japanese.png) ·
+[Thai lookup](docs/screenshots/dictionaries/thai-lookup.png) ·
+[Japanese lookup](docs/screenshots/dictionaries/japanese-lookup.png) ·
+[Choose a word from a sentence](docs/screenshots/dictionaries/sentence-suggestions.png)
 
 ## Swift package
 

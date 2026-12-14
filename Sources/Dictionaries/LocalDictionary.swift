@@ -124,6 +124,12 @@ private final class Catalog {
 public struct InstalledDictionary: Identifiable, Equatable, Sendable {
   public let id: String
   public var enabled: Bool
+
+  public init(id: String, enabled: Bool) {
+    self.id = id
+    self.enabled = enabled
+  }
+
   public var title: String { String(id.drop(while: { $0 != ":" }).dropFirst()) }
 }
 

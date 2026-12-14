@@ -4,13 +4,11 @@ import SwiftUI
 
 struct EnglishLookupView: View {
   @Environment(\.dismiss) private var dismiss
-  @Binding var dictionaryID: String
-  let store: LocalDictionary
+  @Environment(DictionaryLibrary.self) private var library
   let currentWord: String
   let currentSelection: [MeaningLine]?
   let choose: (String, DefinitionChoices) -> Void
   @State var sentence: String
-  @State private var installed = [InstalledDictionary]()
   @State private var managing = false
   @State private var error: String?
   @State private var reading = false
@@ -21,13 +19,13 @@ struct EnglishLookupView: View {
   @State private var edits: [String: [MeaningLine]] = [:]
 
   private struct Request: Equatable {
-    let id: String
+    let revision: Int
     let managing: Bool
     let text: String
     let target: LookupTarget?
   }
   private var request: Request {
-    Request(id: dictionaryID, managing: managing, text: sentence, target: target)
+    Request(revision: library.revision, managing: managing, text: sentence, target: target)
   }
 
   private var highlightedRanges: [NSRange] {
@@ -41,14 +39,14 @@ struct EnglishLookupView: View {
         Section {
           Button("Dictionaries", systemImage: "books.vertical") { managing = true }
         } footer: {
-          let enabled = installed.filter(\.enabled)
+          let enabled = library.items(for: .english).filter(\.enabled)
           if enabled.isEmpty {
             Text("Import or enable an English Yomitan dictionary to look up words offline.")
           } else {
             Text(enabled.map(\.title).joined(separator: ", "))
           }
         }
-        if !dictionaryID.isEmpty {
+        if !library.usesSamples(.english) {
           Section {
             if reading {
               SentenceReader(
@@ -113,22 +111,19 @@ struct EnglishLookupView: View {
         }
       }
       .sheet(isPresented: $managing) {
-        EnglishDictionariesView(store: store, items: $installed, firstID: $dictionaryID)
-      }
-      .task {
-        do { installed = try await store.englishDictionaries(first: dictionaryID) } catch {
-          self.error = error.localizedDescription
-        }
+        DictionariesView(language: .english)
       }
       .task(id: request) {
         let query = request
         searched = false
         selected = 0
         results = []
-        guard !query.managing, let target = query.target, !query.id.isEmpty else { return }
+        guard !query.managing, let target = query.target, !library.usesSamples(.english) else {
+          return
+        }
         do {
-          let profile = try await store.englishProfile(first: query.id)
-          let found = try await store.lookup(query.text, target: target, in: profile)
+          let profile = library.profile(for: .english)
+          let found = try await library.english.lookup(query.text, target: target, in: profile)
           guard !Task.isCancelled, query == request else { return }
           results = HeadwordResult.group(found) { word in
             edits[word] ?? (word == currentWord ? currentSelection : nil)
