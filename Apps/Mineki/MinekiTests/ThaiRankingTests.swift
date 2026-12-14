@@ -27,6 +27,16 @@ struct ThaiRankingTests {
     let results = await SentenceWord.suggestions(in: text, language: .thai, dictionaries: library)
     #expect(
       results.filter { !$0.isAlternative }.map(\.headword) == ["เธอ", "มี", "ตา", "กลม", "โต"])
+    let eyes = (text as NSString).range(of: "ตา")
+    let focused = await SentenceWord.suggestions(
+      in: text, language: .thai, dictionaries: library, target: .tap(eyes.location))
+    #expect(focused.first?.ranges == [eyes])
+    #expect(focused.contains { $0.headword == "ตาก" && $0.isAlternative })
+    let phrase = (text as NSString).range(of: "ตากลม")
+    let selected = await SentenceWord.suggestions(
+      in: text, language: .thai, dictionaries: library, target: .selection(phrase))
+    #expect(selected.first?.ranges == [phrase])
+    #expect(selected.first?.word == "ตากลม")
     let alternate = try #require(results.first { $0.headword == "ตาก" })
     #expect(alternate.isAlternative)
     #expect(results.contains { $0.headword == "ลม" && $0.isAlternative })
@@ -62,7 +72,12 @@ struct ThaiRankingTests {
     dictionaries[0].enabled = true
     try await library.save(dictionaries, for: .thai)
     let restored = await SentenceWord.suggestions(in: text, language: .thai, dictionaries: library)
-    #expect(restored == results)
+    // The same results now belong to the re-enabled dictionary revision.
+    #expect(restored.allSatisfy { $0.revision == library.revision })
+    #expect(restored.map(\.word) == results.map(\.word))
+    #expect(restored.map(\.ranges) == results.map(\.ranges))
+    #expect(restored.map(\.entries) == results.map(\.entries))
+    #expect(restored.map(\.isAlternative) == results.map(\.isAlternative))
   }
 
   @Test func actualBundledDictionaryResolvesThaiOverlaps() async throws {

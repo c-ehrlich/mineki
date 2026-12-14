@@ -133,10 +133,14 @@ only affects future captures.
 ### Choose a word from a sentence
 
 Tap **Record Sentence**, then **Stop Recording**. Mineki opens the sentence
-editor and starts transcription if the sentence is empty. Review or correct
-the text and choose a word or expression. The card keeps the recording and
-the full sentence, fills in the headword and selects every line from the
-first matching entry. **Done** keeps the sentence and leaves the word alone.
+editor and starts transcription if the sentence is empty. Use **Edit Text**
+to correct the transcript. Tap a word in the transcript or select a phrase
+to narrow the list. The highlight shows the first match. **All Words**
+restores the full list.
+
+Choose a suggestion to add the headword and every line of the top entry
+to the card, keeping the recording and full sentence. **Done** saves the
+sentence without changing your vocabulary word.
 
 Mineki [requires on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition).
 Support varies by device and language. If recognition is unavailable or
@@ -145,10 +149,11 @@ retry from the editor. A new recording never replaces existing sentence
 text without confirmation. Interrupted recordings and reopening a draft
 do not trigger a speech permission prompt.
 
-You can also tap **Add Sentence Text** and type or paste a sentence.
-With an English dictionary that covers the phrase, “She handed it over.”
-offers **handed … over → hand over** alongside individual words. The picker
-uses the same enabled dictionaries for typed and transcribed text.
+You can also tap **Add Sentence Text**, type or paste a sentence and choose
+**Look Up in Sentence**. With a suitable English dictionary, tapping either
+“handed” or “over” in “She handed it over.” offers **handed … over → hand over**
+alongside the individual word. The picker uses the same enabled dictionaries
+for typed and transcribed text.
 
 Try **มะม่วงลูกนี้หวานอร่อยมาก** in Thai. Tap **หวาน** to look up “sweet”
 and keep the full sentence as context. **Done** keeps the current word.
@@ -166,8 +171,10 @@ Japanese deinflects tokens before lookup. The word field stays editable
 when the suggestions miss a word or split it incorrectly.
 
 [Record](docs/screenshots/record-to-word/start.png) ·
-[Choose an expression](docs/screenshots/record-to-word/picker.png) ·
+[All words](docs/screenshots/record-to-word/picker.png) ·
+[Tap an expression](docs/screenshots/record-to-word/focused.png) ·
 [Review definitions](docs/screenshots/record-to-word/selected.png) ·
+[Saved card](docs/screenshots/record-to-word/saved.png) ·
 [Choose a Thai word](docs/screenshots/thai-ranking/picker.png) ·
 [Other matches](docs/screenshots/thai-ranking/alternatives.png) ·
 [Review the card](docs/screenshots/sentence/selected.png) ·
