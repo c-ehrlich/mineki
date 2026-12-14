@@ -53,9 +53,21 @@ if cached || CommandLine.arguments.contains("--time") {
     print(DispatchTime.now().uptimeNanoseconds - start, count, batch.count)
   }
 } else {
+  let includeFragments = CommandLine.arguments.contains("--with-fragments")
+  var fragments: [String: [[String?]]] = [:]
   var result: [String: [[String?]]] = [:]
   for term in terms {
     result[term] = japanese.candidates(for: term).map { [$0.lemma, $0.partOfSpeech] }
+    if includeFragments {
+      let extra = japanese.fragmentCandidates(for: term)
+      if !extra.isEmpty { fragments[term] = extra.map { [$0.lemma, $0.partOfSpeech] } }
+    }
   }
-  FileHandle.standardOutput.write(try JSONEncoder().encode(result))
+  let encoder = JSONEncoder()
+  if includeFragments {
+    FileHandle.standardOutput.write(
+      try encoder.encode(["primary": result, "fragments": fragments]))
+  } else {
+    FileHandle.standardOutput.write(try encoder.encode(result))
+  }
 }

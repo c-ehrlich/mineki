@@ -114,6 +114,13 @@ def accepted(term, forms, index, flags, broad):
     return matches
 
 
+def include_fragments(primary, fragments, index, broad):
+    """Mirror native lookup before ranking. Every added form still passes through accepted()."""
+    for term, extra in fragments.items():
+        if not accepted(term, primary[term], index, None, broad):
+            primary[term].extend(extra)
+
+
 def measure(rows, ordered, scan):
     details = []
     for group, term, wanted in rows:
@@ -269,6 +276,10 @@ def coverage_audit(report, index, sources):
             if row["first"]:
                 first[sources.get(row["found"][0], "jmdict")] += 1
         print(group, len(rows), "rows, missing", missing, "first hits by source", dict(first))
+    nouns = report["ranked"]["whole"]["swift"]["nouns"]["rows"]
+    wrong = sum(bool(row["found"]) and not row["first"] for row in nouns)
+    empty = sum(not row["found"] for row in nouns)
+    print("Whole noun wrong first", wrong, "empty", empty, "extras", sum(r["extras"] for r in nouns))
     print(f"Dictionary ceiling {ceiling:.4%}")
     return ceiling
 
@@ -279,6 +290,8 @@ def main():
     corpus_choice.add_argument("--holdout", action="store_true", help="replay KWDLC")
     corpus_choice.add_argument("--wikipedia", action="store_true", help="exclude both prior suites")
     corpus_choice.add_argument("--examples", action="store_true", help="disjoint dictionary examples")
+    corpus_choice.add_argument("--vocabulary", type=int, choices=(1, 2), nargs="?", const=1,
+                               help="disjoint forward morphology sample (default 1)")
     parser.add_argument("--lexicon", default="jmdict", choices=("jmdict", "japanese", "combined"),
                         help="optional additional dictionary headwords (see Coverage.md)")
     reference = parser.add_mutually_exclusive_group()
@@ -296,11 +309,20 @@ def main():
         split, data = "blind", holdout(data)
     elif args.wikipedia:
         split, data = "wikipedia", wikipedia(data)
-    elif args.examples:
+    elif args.examples or args.vocabulary:
         from examples import examples
         previous = [row for suites in (data, holdout({}), wikipedia({}, exclude_previous=False))
                     for rows in suites.values() for row in rows]
-        split, data = "examples", examples(previous)
+        if args.vocabulary:
+            from vocabulary import vocabulary
+            previous.extend(row for rows in examples([]).values() for row in rows)
+            index = dictionary()
+            split, data = "vocabulary", vocabulary(index, previous)
+            if args.vocabulary == 2:
+                previous.extend(row for rows in data.values() for row in rows)
+                split, data = "vocabulary2", vocabulary(index, previous)
+        else:
+            split, data = "examples", examples(previous)
     if not all(data.values()):
         raise ValueError(f"Empty group in {split}")
     terms = sorted({p for rows in data.values() for _, t, _ in rows for p in prefixes(t)})
@@ -317,8 +339,13 @@ def main():
     index = dictionary()
     common = set(json.loads((CACHE / "common.json").read_text()))
     yt = yomitan(path)
-    engines = {"jiten": baseline(path), "yomitan": yt["results"],
-               "swift": json.loads(subprocess.check_output([runner], input=path.read_bytes()))}
+    swift = json.loads(subprocess.check_output([runner, "--with-fragments"], input=path.read_bytes()))
+    # Earlier runners ignore the switch and return the original flat map.
+    if isinstance(swift.get("primary"), dict):
+        swift, fragments = swift["primary"], swift["fragments"]
+    else:
+        fragments = {}
+    engines = {"jiten": baseline(path), "yomitan": yt["results"], "swift": swift}
     if any(forms.keys() != set(terms) for forms in engines.values()):
         raise ValueError("Missing terms")
     sources = {}
@@ -328,9 +355,11 @@ def main():
         japanese = japanese_dictionary()
         english = reverse_glosses() if args.lexicon == "combined" else {}
         keys = {word for engine in engines.values() for forms in engine.values() for word, _ in forms}
+        keys.update(word for forms in fragments.values() for word, _ in forms)
         if not args.runner and not args.family:
             raw = {}
         sources = supplement(keys, index, japanese, english, raw)
+    include_fragments(swift, fragments, index, args.family)
     report = compete(data, engines, yt["flags"], index, common, runner, args.family)
     if not args.family:
         verify_lookup(runner, data, engines["swift"], index, common, report["ranked"], raw)

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from competition import accepted, knp_rows, measure, paired, passes, summarize
+from competition import accepted, include_fragments, knp_rows, measure, paired, passes, summarize
 
 
 class CompetitionTests(unittest.TestCase):
@@ -49,6 +49,15 @@ EOS""".encode()
         index = {"a": ["v5r-i"], "b": ["adj-ix"]}
         self.assertEqual(accepted("t", forms, index, None, False), {"b"})
         self.assertEqual(accepted("t", forms, index, None, True), {"a", "b"})
+
+    def test_fragment_retry_uses_the_same_dictionary_and_exact_pos(self):
+        primary = {"a": [["a", None]], "b": [["b", None], ["v", "v5k"]], "c": [["c", None]]}
+        fragments = {t: [["v", "v5r"], ["n", "v5r"]] for t in primary}
+        index = {"a": ["n"], "v": ["v5r"], "n": ["n"]}
+        include_fragments(primary, fragments, index, False)
+        self.assertEqual(accepted("a", primary["a"], index, None, False), {"a"})
+        self.assertEqual(accepted("b", primary["b"], index, None, False), {"v"})
+        self.assertEqual(accepted("c", primary["c"], index, None, False), {"v"})
 
     def test_rank_deduplicates_before_scoring_and_keeps_misses(self):
         ordered = {"a": ["x", "y", "z"], "ab": ["x"], "c": []}

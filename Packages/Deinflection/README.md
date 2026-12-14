@@ -46,6 +46,13 @@ competes with a possible verb stem. The ranking is heuristic and has no
 sentence context. Lexicographic order breaks ties. Use `ranked(_:for:)` for
 an existing list of validated entries.
 
+When no ordinary analysis of a span passes dictionary filtering, lookup
+can retry a short tokenizer fragment. This covers a three-hiragana stem
+ending in ら and a single kanji followed by さ before a passive. The extra
+forms still require a matching verb class. For a custom lookup pipeline,
+call `fragmentCandidates(for:)` only after all `candidates(for:)` fail for
+that span, before deduplicating hits across prefixes.
+
 By default only the complete span is considered. For a short window starting
 at a known word boundary, prefix scanning visits nonempty Swift character
 prefixes longest first. The longest accepted match wins for each spelling.
