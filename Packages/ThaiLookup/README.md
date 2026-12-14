@@ -142,6 +142,9 @@ swift test -c release
 python3 -B -m unittest discover -s Tools
 ```
 
+The [fiction error audit](FictionAudit.md) examines which overlaps account for the
+gap to SEFR CUT and tests a second profile on new novel lines.
+
 [Baseline methodology](Benchmark.md), [profile results](CorpusBenchmark.md)
 and the [fiction transfer check](FictionBenchmark.md) include comparisons,
 limitations and input licenses. The benchmark reads local files only. To reproduce it,

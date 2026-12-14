@@ -80,16 +80,21 @@ func run() throws {
     evidence = try JSONDecoder().decode([String: ThaiEvidence].self, from: Data(contentsOf: url))
     args.removeSubrange(option...option + 1)
   }
+  var auditEngine: String?
+  if args.count == 5, args[3] == "--audit" {
+    auditEngine = args.removeLast()
+    args.removeLast()
+  }
   guard args.count >= 3,
     args.dropFirst(3).allSatisfy({ ["--all", "--errors", "--json", "--by-row"].contains($0) })
   else {
     print(
-      "thai-benchmark TERMS.json SPLIT.jsonl [--all] [--errors] [--json | --by-row] [--evidence EVIDENCE.json] [--model MODEL] [--adaptive ARCHIVE]\nthai-benchmark --train SENTENCES.jsonl MODEL\nthai-benchmark --train-adaptive PRIMARY.rows PRIMARY.json ALTERNATE.rows ALTERNATE.json ARCHIVE"
+      "thai-benchmark TERMS.json SPLIT.jsonl [--audit ENGINE | [--all] [--errors] [--json | --by-row]] [--evidence EVIDENCE.json] [--model MODEL] [--adaptive ARCHIVE]\nthai-benchmark --train SENTENCES.jsonl MODEL\nthai-benchmark --train-adaptive PRIMARY.rows PRIMARY.json ALTERNATE.rows ALTERNATE.json ARCHIVE"
     )
     exit(2)
   }
   let byRow = args.contains("--by-row")
-  let json = args.contains("--json") || byRow
+  let json = args.contains("--json") || byRow || auditEngine != nil
   let decoder = JSONDecoder()
   let terms = try decoder.decode(
     [ThaiTerm].self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
@@ -109,6 +114,10 @@ func run() throws {
   for line in input.split(separator: "\n") {
     if byRow { counts.removeAll(keepingCapacity: true) }
     let row = try decoder.decode(Sentence.self, from: Data(line.utf8))
+    if let auditEngine {
+      try audit(row, against: auditEngine, index: index, keys: keys)
+      continue
+    }
     let text = row.text
     var hints = row.others.mapValues { ranges in Set(ranges.map { $0[0]..<$0[1] }) }
     let t = DispatchTime.now().uptimeNanoseconds
@@ -126,10 +135,7 @@ func run() throws {
       let positions = args.contains("--all") ? gold.span : p..<p + 1
       for point in positions {
         let hits = best.matches(.tap(point))
-        let raw = hits.filter { $0.kind == .exact }.sorted {
-          $0.range.count != $1.range.count
-            ? $0.range.count > $1.range.count : $0.range.lowerBound < $1.range.lowerBound
-        }
+        let raw = longestFirst(hits)
         counts["dictionary", default: Counts()].record(gold, raw, covered: covered)
         for (engine, ranges) in hints {
           let exact = raw.filter { ranges.contains($0.range) }
@@ -154,7 +160,7 @@ func run() throws {
       print(String(decoding: data, as: UTF8.self))
     }
   }
-  if byRow { return }
+  if byRow || auditEngine != nil { return }
   guard let sample = counts["swift"] else { throw CocoaError(.fileReadCorruptFile) }
   if json {
     let encoder = JSONEncoder()
