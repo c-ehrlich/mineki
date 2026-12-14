@@ -27,6 +27,7 @@ worker or contacting the laptop.
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
 | [MinekiCore](Sources/MinekiCore) | Language profiles, words, editable drafts, captured notes and durable media references | Foundation |
+| [Deinflection](Sources/Deinflection) | Generate Japanese dictionary candidates with grammatical tags and inflection steps | Foundation |
 | [Dictionaries](Sources/Dictionaries) | Import Yomitan archives and look up inflected words locally | MinekiCore |
 | [Composer](Sources/Composer) | Map definitions into editable Anki fields | MinekiCore, Dictionaries |
 | [WordAudio](Sources/WordAudio) | List voices from a local index and resolve a choice from cache or S3 | MinekiCore |
@@ -47,6 +48,26 @@ With no audio source configured, the composer skips automatic pronunciation.
 You can still record your own clip. When automatic audio is requested, a
 queued note keeps its original language and ordered source IDs even if you
 switch profiles while offline.
+
+### Japanese lookup
+
+Use the standalone [Deinflection](Sources/Deinflection) target for Japanese input.
+Create one `JapaneseDeinflector` and reuse it across lookups.
+
+```swift
+import Deinflection
+
+let japanese = try JapaneseDeinflector()
+let candidates = japanese.candidates(for: "読んじゃった")
+// Includes 読む with the JMdict tag v5m.
+```
+
+The original input comes first. Filter candidates by dictionary spelling or reading
+and part of speech before ranking them. Several tags can share one spelling.
+The module handles one supplied span at a time. The dictionary engine will own
+prefix scanning and ranking. See the [benchmark](docs/japanese-deinflection.md)
+for coverage and limitations. Run `swift test --filter JapaneseDeinflectorTests`
+to exercise the rules offline.
 
 ## Offline behavior
 
