@@ -64,10 +64,18 @@ public struct HTTPAnkiClient: AnkiClient, CatalogProvider {
   private func call<Value: Decodable>(
     _ action: String, params: some Encodable = [String: String](), timeout: TimeInterval = 30
   ) async throws -> Value {
+    try await Self.send(
+      Request(action: action, params: params, key: key), to: endpoint, session: session,
+      timeout: timeout)
+  }
+
+  private static func send<Value: Decodable>(
+    _ body: some Encodable, to endpoint: URL, session: URLSession, timeout: TimeInterval
+  ) async throws -> Value {
     var request = URLRequest(url: endpoint, timeoutInterval: timeout)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONEncoder().encode(Request(action: action, params: params, key: key))
+    request.httpBody = try JSONEncoder().encode(body)
     let (data, response) = try await session.data(for: request, delegate: NoRedirects())
     guard let http = response as? HTTPURLResponse else { throw AnkiError.invalidResponse }
     guard http.statusCode == 200 else { throw AnkiError.http(http.statusCode) }
@@ -79,7 +87,16 @@ public struct HTTPAnkiClient: AnkiClient, CatalogProvider {
   }
 
   public func checkConnection() async throws {
-    let version: Int = try await call("version", timeout: 3)
+    try await Self.checkConnection(at: endpoint, key: key, session: session)
+  }
+
+  /// Setup checks a candidate before creating its outbox and media store.
+  public static func checkConnection(
+    at endpoint: URL, key: String? = nil, session: URLSession = .shared
+  ) async throws {
+    let version: Int = try await send(
+      Request(action: "version", params: [String: String](), key: key), to: endpoint,
+      session: session, timeout: 3)
     guard version >= 6 else { throw AnkiError.incompatibleVersion(version) }
   }
 
