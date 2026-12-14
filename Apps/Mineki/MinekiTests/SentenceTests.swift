@@ -56,6 +56,69 @@ struct SentenceTests {
     #expect(!card.isDraft)
   }
 
+  @MainActor @Test func onlyFreshRecordingsWithEmptyTextStartTranscribing() {
+    for language in StudyLanguage.allCases {
+      var draft = CardDraft(language: language)
+      #expect(!SentenceEditor.Mode.recorded.shouldTranscribe(draft))
+      draft.recording = Data([1, 2, 3])
+      #expect(SentenceEditor.Mode.recorded.shouldTranscribe(draft))
+      #expect(!SentenceEditor.Mode.manual.shouldTranscribe(draft))
+      draft.sentence = "  \n"
+      #expect(SentenceEditor.Mode.recorded.shouldTranscribe(draft))
+      draft.sentence = "Keep this correction"
+      #expect(!SentenceEditor.Mode.recorded.shouldTranscribe(draft))
+    }
+  }
+
+  @MainActor @Test func selectionKeepsAudioAndContextAndUsesDictionaryHeadwords() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let library = try DictionaryLibrary(
+      store: DictionaryStore(directory: folder.appending(path: "Dictionaries")), defaults: defaults)
+    await library.load(archives: [])
+    let examples: [(StudyLanguage, String, String, String)] = [
+      (.english, "She handed it over.", "hand over", "transfer"),
+      (.japanese, "猫が食べた。", "食べる", "eat"),
+      (.thai, "แมวของฉัน", "แมว", "cat"),
+    ]
+    for (language, sentence, headword, meaning) in examples {
+      let url = try dictionaryFixture(
+        in: folder, title: "First", meaning: meaning,
+        language: language.tag.rawValue, word: headword)
+      try await library.importArchive(url, for: language)
+      let other = try dictionaryFixture(
+        in: folder, title: "Second", meaning: "alternative",
+        language: language.tag.rawValue, word: headword)
+      try await library.importArchive(other, for: language)
+      let words = await SentenceWord.suggestions(
+        in: sentence, language: language, dictionaries: library)
+      let choice = try #require(words.first { $0.headword == headword })
+      #expect(words.filter { $0.headword == headword }.count == 1)
+      #expect(choice.meaning?.contains(meaning) == true)
+      if language == .english {
+        #expect(choice.word == "handed … over")
+        #expect(words.contains { $0.word == "it" })
+      }
+      let clip = Data([1, 2, 3])
+      var draft = CardDraft(language: language, recording: clip)
+      draft.applySentence(sentence, selection: choice)
+      #expect(draft.term == headword)
+      #expect(draft.sentence == sentence)
+      #expect(draft.recording == clip)
+      #expect(draft.selected == [meaning, "Extra"])
+      #expect(draft.choices.groups.count == 2)
+      draft.choices.toggle([try #require(draft.choices.checked.last)])
+      draft.applySentence(sentence, selection: choice)
+      #expect(draft.selected == [meaning])
+      draft.applySentence("edited", selection: nil)
+      #expect(draft.term == headword)
+      #expect(draft.selected == [meaning])
+    }
+  }
+
   @Test func speechRequiresLocalProcessingForEveryLanguage() {
     for language in StudyLanguage.allCases {
       let locale = SentenceTranscription.locale(for: language)

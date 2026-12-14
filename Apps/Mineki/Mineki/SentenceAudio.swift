@@ -100,6 +100,7 @@ struct SentenceControl: View {
   let audio: SentenceAudio
   enum Mode { case record, sentence, word }
   var mode: Mode = .record
+  var didRecord: (() -> Void)?
   private var editable: Bool { mode == .record }
   private var playing: AVAudioPlayer? { audio.playingWord == (mode == .word) ? audio.player : nil }
   @State private var duration: TimeInterval = 0
@@ -110,7 +111,7 @@ struct SentenceControl: View {
     // disappearing during that transition cannot stop a newly started recording.
     VStack {
       if let recorder = audio.recorder {
-        Button(action: finish) {
+        Button(action: { finish(userStopped: true) }) {
           HStack(spacing: 14) {
             Image(systemName: "stop.circle.fill").font(.largeTitle)
             Text("Stop Recording").font(.headline)
@@ -172,7 +173,8 @@ struct SentenceControl: View {
               .frame(width: 44)
             VStack(alignment: .leading, spacing: 3) {
               Text("Record Sentence").font(.headline).foregroundStyle(.primary)
-              Text("Tap to start, tap again to stop").font(.subheadline).foregroundStyle(.secondary)
+              Text("Stop to choose a word").font(.subheadline).foregroundStyle(
+                .secondary)
             }
             Spacer()
           }
@@ -221,8 +223,15 @@ struct SentenceControl: View {
     }
   }
 
-  private func finish() {
-    do { data = try audio.finish() } catch { self.error = error.localizedDescription }
+  private func finish(userStopped: Bool = false) {
+    do {
+      data = try audio.finish()
+      // An interruption or moving to the background still saves the clip,
+      // but should never present a sheet or prompt for speech access.
+      if userStopped && phase == .active { didRecord?() }
+    } catch {
+      self.error = error.localizedDescription
+    }
   }
 
   private func stop() {

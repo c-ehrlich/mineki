@@ -1,9 +1,20 @@
+import Dictionaries
 import Foundation
 import NaturalLanguage
 
-struct SentenceWord: Equatable, Sendable {
+struct SentenceWord: Equatable, Sendable, Identifiable {
   let word: String
-  let meaning: String?
+  let entries: [LookupEntry]
+  var headword: String { entries.first?.word.expression ?? word }
+  var id: String { headword }
+  var label: String {
+    word.caseInsensitiveCompare(headword) == .orderedSame ? word : "\(word) → \(headword)"
+  }
+  var meaning: String? {
+    guard let definition = entries.first?.definitions.first else { return nil }
+    let text = definition.plainText.replacingOccurrences(of: "\n", with: " · ")
+    return text.count > 120 ? String(text.prefix(117)) + "…" : text
+  }
 
   /// Keep words in sentence order. A dictionary can cover multiple system
   /// tokens (or just part of one), so offer both ways of splitting the text.
@@ -68,15 +79,52 @@ struct SentenceWord: Equatable, Sendable {
 
     var seen = Set<String>()
     var result: [Self] = []
+    let english = language == .english && !dictionaries.usesSamples(.english)
+    let profile = dictionaries.profile(for: language)
+    func append(_ surface: String, entries: [LookupEntry]) {
+      let candidate = Self(word: surface, entries: entries)
+      let key = english ? candidate.headword : candidate.headword.lowercased()
+      if seen.insert(key).inserted { result.append(candidate) }
+    }
     for span in spans {
-      let key = span.word.lowercased()
-      guard seen.insert(key).inserted else { continue }
       guard !Task.isCancelled else { return [] }
-      let meaning = await dictionaries.meaning(for: span.word, in: language)
-      // Keep a word with no dictionary hit so it can still be chosen, but
-      // skip punctuation-like tokens entirely.
-      result.append(Self(word: span.word, meaning: meaning))
+      if english {
+        // Keep sentence context for POS, inflections and separated verbs.
+        let hits =
+          (try? await dictionaries.english.lookup(
+            text, target: .tap(span.offset), in: profile)) ?? []
+        let token = NSRange(location: span.offset, length: span.word.utf16.count)
+        var covered = false
+        for hit in hits {
+          if hit.ranges == [token] { covered = true }
+          guard hit.ranges.first?.location == span.offset,
+            !seen.contains(hit.entry.word.expression)
+          else { continue }
+          let surface = hit.ranges.compactMap { range in
+            Range(range, in: text).map { String(text[$0]) }
+          }.joined(separator: " … ")
+          let entries = hits.filter {
+            $0.ranges == hit.ranges && $0.entry.word.expression == hit.entry.word.expression
+          }.map(\.entry)
+          append(surface, entries: entries)
+        }
+        if !covered { append(span.word, entries: []) }
+      } else {
+        let entries = (try? await dictionaries.lookup(span.word, in: language)) ?? []
+        append(span.word, entries: entries)
+      }
     }
     return result
+  }
+}
+
+extension CardDraft {
+  mutating func applySentence(_ text: String, selection: SentenceWord?) {
+    sentence = text
+    guard let selection else { return }
+    changeLookup(word: selection.headword, language: language)
+    if !choices.preserveSelection {
+      choices = DefinitionChoices(entries: selection.entries)
+    }
   }
 }
