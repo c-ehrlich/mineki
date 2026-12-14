@@ -54,16 +54,36 @@ extension JapaneseDeinflector {
       .map(\.0)
   }
 
+  // Prefer a direct lexical verb over reversing another potential. Passive
+  // and causative endings, however, strongly support another derivation.
   private func priority(_ entry: JapaneseEntry, for span: String) -> Int {
-    let predicate = entry.tags.contains { $0.hasPrefix("v") || $0.hasPrefix("adj-i") }
+    let word = entry.spelling
+    let tags = entry.tags
     var score = entry.common ? 4 : 0
-    if entry.spelling == span {
-      score += predicate ? 9 : 3
-    } else {
-      if predicate { score += 4 }
-      if ["た", "だ", "て", "で", "ない", "ます", "ました", "ば"].contains(where: span.hasSuffix) {
-        score += 3
+    if word == span {
+      if tags.contains(where: { $0.hasPrefix("v") || $0.hasPrefix("adj-i") }) {
+        let derived = ["される", "られる", "せる", "ている", "でいる", "すぎる", "たがる"]
+        return score + (derived.contains(where: span.hasSuffix) ? 4 : 14)
       }
+      // A noun that also takes suru, or modifies another noun, is stronger
+      // evidence than an isolated nominalization of a verb stem.
+      if !tags.isDisjoint(with: ["vs", "adj-no", "adj-na"]) { return score + 10 }
+      return score + (tags.contains("n") ? 4 : 1)
+    }
+
+    if !tags.isDisjoint(with: ["v5k-s", "v5r-i", "v5aru", "vs-i", "vs-s", "vz", "vk"]) {
+      score += 7
+    } else if tags.contains("v1") || tags.contains("v1-s") {
+      score += 5
+    } else {
+      score += 3
+    }
+    if ["た", "だ", "て", "で", "ない", "ます", "ば", "ず", "れる", "せる", "よう"]
+      .contains(where: span.hasSuffix) { score += 3 }
+    if word == span + "い" || word == span + "る" {
+      // Avoid inventing a clipped adjective or contracted progressive from
+      // a complete past or connective form.
+      if ["た", "だ", "て", "で"].contains(where: span.hasSuffix) { score -= 6 }
     }
     return score
   }
