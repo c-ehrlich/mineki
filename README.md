@@ -17,14 +17,6 @@ the system picker, record and replay a sentence, and type a word in any order.
 Tap มะม่วง for an example. Thai, Japanese and English have small, built-in
 sample dictionaries. You can also enter a meaning for any word.
 
-For full English lookup choose **English → English Lookup → Import Yomitan ZIP**
-and select an English v3 dictionary from Files. The English-to-English
-[WTY download](https://yomidevs.github.io/wiktionary-to-yomitan/download/) supports
-inflected forms. Reimporting the same title replaces its local entries.
-Use the card’s sentence or paste a new one, choose **Look Up**, then tap a word or select a phrase.
-The headword picker offers alternatives. Choose a meaning to set the card
-word and definition. Edits in English Lookup only affect the lookup. Use Add Sentence Text to save the sentence.
-
 - **Finish Later** saves a draft even if you only have a photo or recording.
   Open the tray, select a draft and tap **Resume Draft** to continue.
 - **Add Card** requires a word. It saves locally and clears the form for the
@@ -35,6 +27,33 @@ word and definition. Edits in English Lookup only affect the lookup. Use Add Sen
 
 Run the app tests with Product → Test. Use a physical iPhone to check camera
 capture and microphone quality. In Simulator, use Photo Library to try a photo.
+
+### Manage offline dictionaries
+
+1. In **New Card**, open the language menu and tap **Dictionaries**.
+   Choose Thai, Japanese or English. This changes which dictionaries you
+   manage without changing the language of the current card.
+2. Tap **Import Yomitan ZIP** and choose a v3 dictionary from Files.
+   New dictionaries start enabled. Importing the same title for the same
+   language replaces its entries and keeps its position and switch setting.
+   Cancelling an import leaves the previous version intact.
+3. Use the switches to choose dictionaries and **Edit** to drag them into
+   priority order. Swipe left and confirm to remove a dictionary. Saved cards
+   and queued Anki notes retain their definitions. If all dictionaries for
+   a language are off, New Card uses the sample dictionary.
+
+Type a word in **New Card** to look it up locally. Meanings for the best
+matching headword show their dictionary names. Equal matches use dictionary
+order. Thai and Japanese support direct word lookup here. Sentence suggestions
+still use the system tokenizer and sample entries.
+
+For English, the English-to-English
+[WTY download](https://yomidevs.github.io/wiktionary-to-yomitan/download/) supports
+inflected forms. **English Lookup** uses the same enabled dictionaries and
+keeps your previous selection after upgrading. Use the card’s sentence or
+paste a new one, choose **Look Up**, then tap a word or select a phrase.
+The headword picker offers alternatives by source. Choose a meaning to set
+the card word and definition. Use **Add Sentence Text** to save the sentence.
 
 ### Connect to Anki
 

@@ -262,3 +262,52 @@ private func archive(
     #expect(try await db.lookup("cycles", in: p).map(\.word.expression) == ["cycles", "cycle"])
   }
 }
+
+@Test func preferencesSurviveReopeningReplacementAndRemoval() async throws {
+  try await fixture { dir, db in
+    let a = try await db.importYomitanArchive(
+      at: archive(dir, [row("水", "water")], title: "JP: Everyday", source: "ja"),
+      language: .japanese)
+    let b = try await db.importYomitanArchive(
+      at: archive(dir, [row("水", "H₂O")], title: "Science", source: "ja"), language: .japanese)
+    let thai = try await db.importYomitanArchive(
+      at: archive(dir, [row("น้ำ", "water")], title: "Science", source: "th"), language: .thai)
+    var items = try await db.installed(for: .japanese)
+    #expect(items.map(\.id) == [a, b])
+    #expect(items.first?.title == "JP: Everyday")
+    #expect(items.allSatisfy { $0.enabled })
+    items.reverse()
+    items[1].enabled = false
+    try await db.savePreferences(items, for: .japanese)
+    _ = try await db.importYomitanArchive(
+      at: archive(dir, [row("水", "fresh water")], title: "JP: Everyday", source: "ja"),
+      language: .japanese)
+    let reopened = try LocalDictionary(url: dir.appending(path: "terms.db"))
+    #expect(try await reopened.installed(for: .japanese) == items)
+    let third = try await reopened.importYomitanArchive(
+      at: archive(dir, [row("水", "liquid")], title: "More", source: "ja"), language: .japanese)
+    let all = try await reopened.installed(for: .japanese)
+    #expect(all.map(\.id) == [b, a, third])
+    let profile = LanguageProfile(
+      language: .japanese, dictionaryIDs: all.filter(\.enabled).map(\.id))
+    #expect(
+      try await reopened.lookup("水", in: profile).flatMap(\.definitions).map(\.plainText) == [
+        "H₂O", "liquid",
+      ])
+    await #expect(throws: DictionaryError.self) {
+      try await reopened.savePreferences(items, for: .japanese)
+    }
+    await #expect(throws: DictionaryError.self) {
+      try await reopened.removeDictionary(id: thai, for: .japanese)
+    }
+    try await reopened.removeDictionary(id: a, for: .japanese)
+    #expect(try await reopened.terms("水", in: a).isEmpty)
+    #expect(try await reopened.installed(for: .japanese).map(\.id) == [b, third])
+    #expect(try await reopened.installed(for: .thai).map(\.id) == [thai])
+    _ = try await reopened.importYomitanArchive(
+      at: archive(dir, [row("水", "water")], title: "JP: Everyday", source: "ja"),
+      language: .japanese)
+    let restored = try await reopened.installed(for: .japanese)
+    #expect(restored.last?.id == a && restored.last?.enabled == true)
+  }
+}
