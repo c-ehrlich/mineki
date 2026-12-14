@@ -66,8 +66,12 @@ private struct Search {
     if hasKanji || (scalars.count >= 2 && scalars.allSatisfy({ ("ぁ"..."ゖ").contains($0) })) {
       add(text + "い", "adj-i")
     }
-    // As with a clipped -tte form, a span can break after the sound
-    // change in -ite or -ide. Require kanji to disambiguate short kana.
+    if hasKanji, let last = scalars.last, let endings = Endings.japanese.irrealis[last] {
+      // A tokenizer can split at the a-row stem before a negative or passive.
+      let stem = String(text.dropLast())
+      for (suffix, tag) in endings { add(stem + suffix, tag) }
+    }
+    // A span can also break after the sound change in -ite or -ide.
     if hasKanji && scalars.last == "い" {
       let stem = String(text.dropLast())
       add(stem + "く", "v5k")
@@ -94,8 +98,11 @@ private struct Search {
   // as an untyped dictionary hit.
   private mutating func analyzePredicate(_ text: String) {
     analyzeAdvice(text)
-    Self.tails.visit(text) { base, _ in
+    Self.tails.visit(text) { base, tail in
       guard !base.isEmpty else { return }
+      // Keep the voiced -nde connective intact. Longer tails such as
+      // -sō de can still attach to a predicate ending in ん.
+      if tail == "で", base.last == "ん" { return }
       let predicate = String(base)
       analyzeAdvice(predicate)
       for (suffix, tag) in Endings.japanese.plainForms where predicate.hasSuffix(suffix) {
@@ -106,16 +113,16 @@ private struct Search {
     }
   }
 
-  private static let tails: SuffixIndex<Void> = {
-    var index = SuffixIndex<Void>()
+  private static let tails: SuffixIndex<String> = {
+    var index = SuffixIndex<String>()
     for tail in [
       "です", "でしょう", "でしょ", "だろう", "らしい", "そうです", "ようです",
       "ように", "ようだ", "ような", "ようで", "べき", "べきだ", "なら", "よ", "ね", "よね", "んです", "のです", "らしいです",
       "かもしれない", "ですか", "べく", "べきで", "べきです", "よう", "そうだ", "そうだった", "そうでした",
       "じゃないです", "じゃない", "ではない", "っけ", "の", "かな", "んだ", "んだよ", "んだね",
       "みたい", "みたいだ", "みたいです", "みたいな", "らしく", "らしかった", "ようでした",
-      "って", "そうで", "そうな", "ならば", "まじき", "ー",
-    ] { index.insert(tail, ()) }
+      "って", "で", "そうで", "そうな", "ならば", "まじき", "ー",
+    ] { index.insert(tail, tail) }
     return index
   }()
 

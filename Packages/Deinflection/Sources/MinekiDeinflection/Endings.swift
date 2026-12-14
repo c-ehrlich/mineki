@@ -9,6 +9,7 @@ struct Endings {
 
   static let japanese = Endings()
   private(set) var suffixes = SuffixIndex<Ending>()
+  private(set) var irrealis: [Unicode.Scalar: [(String, String)]] = [:]
   private(set) var plainForms = [("い", "adj-i")]
 
   private init() {
@@ -87,7 +88,8 @@ struct Endings {
       [
         "く", "くて", "かった", "かったら", "かったり", "ければ",
         "くない", "くなかった", "くなければ", "くありませんでした",
-        "そう", "さ", "くありません", "くても", "さそう", "くなさそう", "くなくて", "くなかったら", "くなかったり", "くって", "くねえ", "くねー", "かったろう", "そうに", "くば",
+        "そう", "さ", "くありません", "くても", "さそう", "くなさそう", "くなくて", "くなかったら", "くなかったり", "くって", "くねえ", "くねー",
+        "かったろう", "そうに", "くば",
       ])
     register("adj-i", "い", ["すぎる"], outer: "v1")
     register("adj-i", "い", ["がる"], outer: "v5r")
@@ -111,6 +113,7 @@ struct Endings {
     // Tolerate an a-row stem in place of the i-row before an imperative
     // polite ending in nonstandard writing.
     register(tag, u, [a + "ませ"])
+    if let kana = a.unicodeScalars.first { irrealis[kana, default: []].append((u, tag)) }
     verb(
       tag, u, negative: a, polite: i, te: te,
       other: [e, e + "ば", o + "う", e + "る", a + "れる", a + "せる", a + "される"])
@@ -142,7 +145,9 @@ struct Endings {
     add([negative + "な"])
     add(negativeForms.map { negative + $0 })
     add(["ないでください", "ないで下さい", "ないでほしい", "なかっ"].map { negative + $0 })
-    add([classicalStem + "ねば", classicalStem + "しめる"])
+    add([classicalStem + "ねば"])
+    add([classicalStem + "しめる"], outer: "v1")
+    add([polite + "な"])
     for contraction in ["なきゃ", "なくちゃ", "ないと", "なければ"] {
       add(Self.obligation.map { negative + contraction + $0 })
     }

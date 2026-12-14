@@ -29,14 +29,24 @@ extension JapaneseDeinflector {
     entry: (String) throws -> JapaneseEntry?
   ) rethrows -> [JapaneseMatch] {
     var span = text
+    // Several conjugations and prefixes can reach the same dictionary key.
+    var cache: [String: JapaneseEntry] = [:]
+    var misses: Set<String> = []
     var found: Set<String> = []
     var result: [JapaneseMatch] = []
     while !span.isEmpty {
       var matches: [JapaneseEntry] = []
-      for (word, forms) in Dictionary(grouping: candidates(for: span), by: \.lemma) {
-        guard !found.contains(word), let item = try entry(word),
-          forms.contains(where: item.accepts)
-        else { continue }
+      for candidate in candidates(for: span) {
+        let word = candidate.lemma
+        guard !found.contains(word), !misses.contains(word) else { continue }
+        if cache[word] == nil {
+          guard let item = try entry(word) else {
+            misses.insert(word)
+            continue
+          }
+          cache[word] = item
+        }
+        guard let item = cache[word], item.accepts(candidate) else { continue }
         matches.append(item)
         found.insert(word)
       }
@@ -49,9 +59,19 @@ extension JapaneseDeinflector {
 
   /// Order already validated dictionary spellings, independently of generator order.
   public func ranked(_ entries: [JapaneseEntry], for span: String) -> [JapaneseEntry] {
-    entries.map { ($0, priority($0, for: span)) }
+    guard entries.count > 1 else { return entries }
+    return entries.map { ($0, priority($0, for: span)) }
       .sorted { $0.1 == $1.1 ? $0.0.spelling < $1.0.spelling : $0.1 > $1.1 }
       .map(\.0)
+  }
+
+  // Godan voice uses the a-row, whereas a lexical potential typically
+  // has an e-row stem. Avoid treating every -reru verb as a passive.
+  private func hasVoiceSuffix(_ word: String) -> Bool {
+    guard word.hasSuffix("れる") || word.hasSuffix("せる"),
+      let previous = word.dropLast(2).last
+    else { return false }
+    return "わかがさたなばまら".contains(previous)
   }
 
   // Prefer a direct lexical verb over reversing another potential. Passive
@@ -61,25 +81,51 @@ extension JapaneseDeinflector {
     let tags = entry.tags
     var score = entry.common ? 4 : 0
     if word == span {
-      if tags.contains(where: { $0.hasPrefix("v") || $0.hasPrefix("adj-i") }) {
-        let derived = ["される", "られる", "せる", "ている", "でいる", "すぎる", "たがる"]
-        return score + (derived.contains(where: span.hasSuffix) ? 4 : 14)
+      if tags.contains(where: { $0.hasPrefix("v1") || $0.hasPrefix("v5") || $0.hasPrefix("adj-i") })
+        || !tags.isDisjoint(with: ["vk", "vz", "vs-i", "vs-s"])
+      {
+        let derived = ["ている", "でいる", "すぎる", "たがる", "やすい", "づらい", "たい", "ない"]
+        if hasVoiceSuffix(span) || (span.count >= 3 && derived.contains(where: span.hasSuffix)) {
+          return score + 3
+        }
+        return score + 14
       }
       // A noun that also takes suru, or modifies another noun, is stronger
       // evidence than an isolated nominalization of a verb stem.
       if !tags.isDisjoint(with: ["vs", "adj-no", "adj-na"]) { return score + 10 }
-      return score + (tags.contains("n") ? 4 : 1)
+      if tags.contains("n") {
+        // Kana-only nouns lack the okurigana cue of written stems.
+        let hasKanji = span.unicodeScalars.contains { $0.properties.isIdeographic }
+        return score + (hasKanji ? 3 : 8)
+      }
+      return score + 1
     }
 
     if !tags.isDisjoint(with: ["v5k-s", "v5r-i", "v5aru", "vs-i", "vs-s", "vz", "vk"]) {
-      score += 7
+      score += 10
     } else if tags.contains("v1") || tags.contains("v1-s") {
       score += 5
+      // A directly conjugated ichidan stem needs fewer assumptions than
+      // a potential or a second verb attached after the continuative.
+      let stem = word.dropLast()
+      if span.hasPrefix(stem), let last = stem.last,
+        "えけげせぜてでねへべぺめれ".contains(last)
+      {
+        score += 3
+      }
+      if hasVoiceSuffix(word) { score -= 6 }
+      if span.hasPrefix(stem + "し") { score -= 5 }
     } else {
       score += 3
     }
     if ["た", "だ", "て", "で", "ない", "ます", "ば", "ず", "れる", "せる", "よう"]
-      .contains(where: span.hasSuffix) { score += 3 }
+      .contains(where: span.hasSuffix)
+    {
+      score += 3
+    }
+    if tags.contains("adj-i") && span.hasSuffix("く") { score += 5 }
+    if tags.contains("v5s") && span.hasPrefix(word.dropLast() + "し") { score += 3 }
+    if word == span + "る" { score -= 2 }
     if word == span + "い" || word == span + "る" {
       // Avoid inventing a clipped adjective or contracted progressive from
       // a complete past or connective form.
