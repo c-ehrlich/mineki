@@ -262,3 +262,29 @@ private func archive(
     #expect(try await db.lookup("cycles", in: p).map(\.word.expression) == ["cycles", "cycle"])
   }
 }
+
+@Test func preservesEntriesWithinEachDictionary() async throws {
+  try await fixture { dir, db in
+    let bullets: [String: Any] = [
+      "type": "structured-content",
+      "content": [
+        "tag": "ul",
+        "content": [
+          ["tag": "li", "content": "a place to sit"], ["tag": "li", "content": "a seat"],
+        ],
+      ],
+    ]
+    let a = try await db.importYomitanArchive(
+      at: archive(
+        dir, [row("chair", bullets, "n"), row("chair", "to preside\nto lead\na seat", "v")]),
+      language: .english)
+    let b = try await db.importYomitanArchive(
+      at: archive(dir, [row("chair", "a seat")], title: "Other"), language: .english)
+    let entries = try await db.lookup(
+      "chair", in: LanguageProfile(language: .english, dictionaryIDs: [a, b]))
+    #expect(
+      entries.map { $0.definitionGroups.map { $0.map(\.plainText) } } == [
+        [["a place to sit", "a seat"], ["to preside", "to lead", "a seat"]], [["a seat"]],
+      ])
+  }
+}

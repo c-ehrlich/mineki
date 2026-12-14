@@ -61,7 +61,8 @@ struct AnkiSessionTests {
       url: root.appending(path: "test.store"), cloudKitDatabase: .none)
     try await session.setActive(preset, for: .thai)
     var draft = CardDraft(
-      word: " A & B ", selected: ["a < b", "two"], meaning: "custom\nline",
+      word: " A & B ", choices: DefinitionChoices(saved: ["a < b", "two"].map(MeaningLine.saved)),
+      meaning: "custom\nline",
       recording: Data([1, 2, 3]))
     let data = try #require(try session.export(draft, sources: ["one", "two"]))
     let export = try JSONDecoder().decode(CardExport.self, from: data)
@@ -126,7 +127,8 @@ struct AnkiSessionTests {
       UIColor.orange.setFill()
       ctx.fill(CGRect(x: 0, y: 0, width: 24, height: 16))
     }
-    var draft = CardDraft(word: "มะม่วง", selected: ["mango"], photo: jpeg)
+    var draft = CardDraft(
+      word: "มะม่วง", choices: DefinitionChoices(saved: [.saved("mango")]), photo: jpeg)
     func capture() throws -> CapturedNote {
       let bytes = try #require(try session.export(draft))
       return try JSONDecoder().decode(CardExport.self, from: bytes).note

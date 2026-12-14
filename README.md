@@ -22,8 +22,15 @@ and select an English v3 dictionary from Files. The English-to-English
 [WTY download](https://yomidevs.github.io/wiktionary-to-yomitan/download/) supports
 inflected forms. Reimporting the same title replaces its local entries.
 Use the card’s sentence or paste a new one, choose **Look Up**, then tap a word or select a phrase.
-The headword picker offers alternatives. Choose a meaning to set the card
-word and definition. Edits in English Lookup only affect the lookup. Use Add Sentence Text to save the sentence.
+The headword picker offers alternatives. Mineki searches all imported English
+dictionaries together. **First dictionary** breaks ties between sources.
+Choose **Sample dictionary** to switch back to built-in examples.
+
+For a new lookup, every line of the top entry is checked. Compare entries by
+source, tap **Select all** to add another entry, or toggle individual lines.
+**Clear** affects just that entry. Tap **Use on Card** to apply your choices.
+You can also adjust the same checkboxes on New Card. Identical checked text
+appears once on the saved card. Use **Add Sentence Text** to save the sentence.
 
 - **Finish Later** saves a draft even if you only have a photo or recording.
   Open the tray, select a draft and tap **Resume Draft** to continue.

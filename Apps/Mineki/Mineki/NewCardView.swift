@@ -16,7 +16,6 @@ struct NewCardView: View {
   @State private var englishStore: LocalDictionary?
   @State private var showingLookup = false
   @AppStorage("englishDictionary") private var englishID = ""
-  @State private var definitions: [String] = []
   @State private var photoBusy = false
   @State private var library = false
   @State private var sentenceEditor = false
@@ -100,7 +99,7 @@ struct NewCardView: View {
         .safeAreaInset(edge: .bottom) {
           if focused == nil { saveBar }
         }
-        .onChange(of: definitions) {
+        .onChange(of: draft.choices.groups) {
           if focused == .word {
             withAnimation { reader.scrollTo(Field.word, anchor: .top) }
           }
@@ -156,9 +155,10 @@ struct NewCardView: View {
         if let englishStore {
           EnglishLookupView(
             dictionaryID: $englishID, store: englishStore,
-            choose: { word, meaning in
+            currentWord: draft.term, currentSelection: draft.choices.selection,
+            choose: { word, choices in
               update(word: word)
-              draft.selected = [meaning]
+              draft.choices = choices
             }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
         }
       }
@@ -242,43 +242,17 @@ struct NewCardView: View {
           HStack(spacing: 10) { examples }
           VStack(alignment: .leading) { examples }
         }
-      } else {
-        ForEach(definitions, id: \.self) { meaning in
-          let selected = draft.selected.contains(meaning)
-          Button {
-            if selected {
-              draft.selected.removeAll { $0 == meaning }
-            } else {
-              draft.selected.append(meaning)
-            }
-          } label: {
-            HStack(spacing: 12) {
-              Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .font(.title3).foregroundStyle(selected ? Color.accentColor : Color.secondary)
-              Text(meaning).foregroundStyle(.primary)
-            }
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .accessibilityAddTraits(selected ? .isSelected : [])
-        }
-      }
-      if !draft.term.isEmpty || !draft.meaning.isEmpty {
-        TextField("Add your own meaning", text: $draft.meaning, axis: .vertical)
-          .focused($focused, equals: .meaning).lineLimit(1...5).id(Field.meaning)
       }
     } footer: {
-      if usingEnglish {
-        Text(
-          "\(englishID.dropFirst(3)) · Use English Lookup to choose a headword or change dictionaries."
-        )
-      } else if draft.term.isEmpty {
-        Text("Try a word from the sample dictionary.")
-      } else if definitions.isEmpty {
+      if !draft.term.isEmpty && draft.choices.groups.isEmpty && !usingEnglish {
         Text("No sample entry. You can still save this word.")
-      } else {
-        Text("Sample dictionary · Select one or more meanings.")
+      }
+    }
+    DefinitionSections(choices: $draft.choices)
+    if !draft.term.isEmpty || !draft.meaning.isEmpty {
+      Section {
+        TextField("Add your own meaning", text: $draft.meaning, axis: .vertical)
+          .focused($focused, equals: .meaning).lineLimit(1...5).id(Field.meaning)
       }
     }
   }
@@ -325,14 +299,7 @@ struct NewCardView: View {
 
   private func update(word: String) {
     confirmation = nil
-    let before = lookup
     draft.changeLookup(word: word, language: language)
-    if before != lookup { definitions = [] }
-  }
-
-  private var restoringSelection: Bool {
-    guard let editing else { return false }
-    return editing.word == draft.term && editing.language == draft.language.rawValue
   }
 
   private func openEnglishStore() throws -> LocalDictionary {
@@ -349,21 +316,17 @@ struct NewCardView: View {
     let key = lookup
     guard !showingLookup else { return }
     do {
-      let options: [String]
+      guard !key.term.isEmpty else { return }
+      let entries: [LookupEntry]
       if usingEnglish {
-        let profile = LanguageProfile(language: .english, dictionaryIDs: [englishID])
-        let entries = try await openEnglishStore().lookup(key.term, in: profile)
-        options = entries.first?.definitions.map(\.plainText) ?? []
+        let store = try openEnglishStore()
+        let profile = try await store.englishProfile(first: key.dictionary)
+        entries = try await store.lookup(key.term, in: profile)
       } else {
-        options = try await draft.definitions(using: dictionary)
+        entries = try await draft.entries(using: dictionary)
       }
       guard !Task.isCancelled, key == lookup else { return }
-      if restoringSelection && draft.selected.isEmpty {
-        draft.selected = editing?.selected ?? []
-      } else if draft.selected.isEmpty, let first = options.first {
-        draft.selected = [first]
-      }
-      definitions = options + draft.selected.filter { !options.contains($0) }
+      draft.choices = DefinitionChoices(entries: entries, previous: draft.choices.selection)
     } catch {
       if !Task.isCancelled { self.error = error.localizedDescription }
     }
@@ -373,7 +336,6 @@ struct NewCardView: View {
     audio.stopPlaying()
     focused = nil
     draft = CardDraft(language: language)
-    definitions = []
     editing = nil
   }
 

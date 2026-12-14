@@ -12,12 +12,12 @@ struct CaptureTests {
     for language in StudyLanguage.allCases {
       for word in language.examples {
         let draft = CardDraft(language: language, word: word)
-        let meanings = try await draft.definitions(using: lookup)
+        let meanings = try await draft.entries(using: lookup)
         #expect(!meanings.isEmpty)
       }
     }
     var draft = CardDraft(word: " มะม่วง\n", meaning: "At the market", photo: Data([1]))
-    draft.selected = try await draft.definitions(using: lookup)
+    draft.choices = DefinitionChoices(entries: try await draft.entries(using: lookup))
     #expect(draft.selected == ["mango", "mango tree"])
     draft.changeLookup(word: "มะม่วง", language: .thai)
     #expect(draft.selected.count == 2)
@@ -25,7 +25,7 @@ struct CaptureTests {
     #expect(draft.selected.isEmpty)
     #expect(draft.meaning == "At the market")
     #expect(draft.photo == Data([1]))
-    let missing = try await draft.definitions(using: lookup)
+    let missing = try await draft.entries(using: lookup)
     #expect(missing.isEmpty)
   }
 
