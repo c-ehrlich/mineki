@@ -52,3 +52,23 @@ private func verb(_ word: String, _ type: String, form: String = "終止形-一�
     #expect(japanese.lookup(surface) { index[$0] }.first?.entry.spelling == expected)
   }
 }
+
+@Test func listedCompoundsOutrankAuxiliaryInterpretations() {
+  let japanese = JapaneseDeinflector()
+  for (term, lexical, base) in [
+    (
+      "書き始めた", JapaneseEntry(spelling: "書き始める", tags: ["v1"]),
+      JapaneseEntry(spelling: "書く", tags: ["v5k"], common: true)
+    ),
+    (
+      "読みやすい", JapaneseEntry(spelling: "読みやすい", tags: ["adj-i"]),
+      JapaneseEntry(spelling: "読む", tags: ["v5m"], common: true)
+    ),
+  ] {
+    let index = [lexical.spelling: lexical, base.spelling: base]
+    let matches = japanese.lookup(term) { index[$0] }
+    #expect(matches.map(\.entry) == [lexical, base])
+    let fallback = japanese.lookup(term) { $0 == base.spelling ? base : nil }
+    #expect(fallback.map(\.entry) == [base])
+  }
+}

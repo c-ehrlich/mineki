@@ -74,6 +74,9 @@ extension JapaneseDeinflector {
     return "わかがさたなばまら".contains(previous)
   }
 
+  private static let compoundEndings = [
+    "はじめる", "始める", "続ける", "つづける", "終わる", "おわる", "過ぎる", "すぎる",
+  ]
   private static let eRow = "えけげせぜてでねへべぺめれ"
 
   // Prefer a direct lexical verb over reversing another potential. Passive
@@ -92,15 +95,23 @@ extension JapaneseDeinflector {
         if hasVoiceSuffix(span) {
           return score + (entry.common || (span.hasSuffix("せる") && !tags.contains("vt")) ? 12 : 3)
         }
-        // An independently listed adjective may end in -tai without
-        // expressing desire. Keep it above a speculative verb analysis.
-        if tags.contains("adj-i") && span.hasSuffix("たい") && !tags.contains("n") {
-          return score + 12
+        // Independently listed adjectives may look like desiderative
+        // or negative verbs. Expressions can also list an entire phrase.
+        if tags.contains("adj-i") && !tags.contains("n") {
+          if span.hasSuffix("たい") { return score + 12 }
+          if span.hasSuffix("やすい") || span.hasSuffix("づらい") { return score + 16 }
+          // A stem written with kanji is a stronger cue for a productive
+          // negative. Kana alone can be an established adjective.
+          if span.hasSuffix("ない"), !tags.contains("exp"),
+            span.unicodeScalars.allSatisfy({ ("ぁ"..."ゖ").contains($0) })
+          {
+            return score + 10
+          }
         }
         if span.count >= 3 && derived.contains(where: span.hasSuffix) {
           return score + 3
         }
-        return score + 14
+        return score + 16
       }
       // A noun that also takes suru, or modifies another noun, is stronger
       // evidence than an isolated nominalization of a verb stem.
@@ -126,13 +137,20 @@ extension JapaneseDeinflector {
       return score + 1
     }
 
-    if !tags.isDisjoint(with: ["v5k-s", "v5r-i", "v5aru", "vs-i", "vs-s", "vz", "vk"]) {
+    // The irregular -iku conjugation explains a geminate ending. For
+    // other forms require a common headword and avoid boosting a
+    // reconstructed potential over a lexical -keru verb.
+    let stem = word.dropLast()
+    let exceptionalK =
+      tags.contains("v5k-s")
+      && (span.hasPrefix(stem + "っ")
+        || (entry.common && !span.hasPrefix(stem + "け")))
+    if exceptionalK || !tags.isDisjoint(with: ["v5r-i", "v5aru", "vs-i", "vs-s", "vz", "vk"]) {
       score += 10
     } else if tags.contains("v1") || tags.contains("v1-s") {
       score += tags.contains("v1-s") ? 10 : 5
       // A directly conjugated ichidan stem needs fewer assumptions than
       // a potential or a second verb attached after the continuative.
-      let stem = word.dropLast()
       if span.hasPrefix(stem), let last = stem.last,
         Self.eRow.contains(last)
       {
@@ -148,7 +166,14 @@ extension JapaneseDeinflector {
     {
       score += 3
     }
-    let stem = word.dropLast()
+    // A separately attested compound can be directly conjugated. Keep
+    // the auxiliary interpretation too, especially for productive forms
+    // where only the shorter verb is found in the dictionary.
+    if tags.contains("v1") || tags.contains("v5r"), span.hasPrefix(stem),
+      Self.compoundEndings.contains(where: { word.count > $0.count && word.hasSuffix($0) })
+    {
+      score += 8
+    }
     // A broad godan filter can admit a regular -ku verb for a geminate
     // ending. Only the exceptional -iku class takes -tte instead of -ite.
     if tags.contains("v5k"), !tags.contains("v5k-s"), span.hasPrefix(stem + "っ") {
