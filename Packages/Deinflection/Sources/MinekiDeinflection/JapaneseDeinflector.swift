@@ -62,15 +62,11 @@ private struct Search {
   }
 
   private mutating func matchEndings(_ text: String, outer: String?) {
-    guard let last = text.last, let endings = Endings.japanese.byLast[last] else { return }
-    for ending in endings {
+    Endings.japanese.suffixes.visit(text) { root, ending in
       // Only peel an auxiliary if the outer conjugation agrees with its class.
-      guard outer == nil || outer == ending.outerTag,
-        text.hasSuffix(ending.surface)
-      else { continue }
-      let root = text.dropLast(ending.surface.count)
-      guard !root.isEmpty || ending.allowsEmptyRoot else { continue }
-      if ending.tag == "v1" && !canEndIchidanStem(root.last) { continue }
+      guard outer == nil || outer == ending.outerTag else { return }
+      guard !root.isEmpty || ending.allowsEmptyRoot else { return }
+      if ending.tag == "v1" && !canEndIchidanStem(root.last) { return }
       let lemma = String(root) + ending.dictionary
       add(lemma, ending.tag)
       if ending.tag == "adj-i" && lemma == "よい" { add("いい", "adj-ix") }
@@ -82,14 +78,9 @@ private struct Search {
   // as an untyped dictionary hit.
   private mutating func analyzePredicate(_ text: String) {
     analyzeAdvice(text)
-    for tail in [
-      "です", "でしょう", "でしょ", "だろう", "らしい", "そうです", "ようです",
-      "ように", "ようだ", "ような", "ようで", "べき", "べきだ", "なら", "よ", "ね", "よね", "んです", "のです", "らしいです",
-      "かもしれない", "ですか", "べく", "べきで", "べきです", "よう", "そうだ", "そうだった", "そうでした",
-      "じゃないです", "じゃない", "ではない",
-    ]
-    where text.hasSuffix(tail) && text.count > tail.count {
-      let predicate = String(text.dropLast(tail.count))
+    Self.tails.visit(text) { base, _ in
+      guard !base.isEmpty else { return }
+      let predicate = String(base)
       analyzeAdvice(predicate)
       for (suffix, tag) in Endings.japanese.plainForms where predicate.hasSuffix(suffix) {
         if tag == "v1" && !canEndIchidanStem(predicate.dropLast().last) { continue }
@@ -99,8 +90,20 @@ private struct Search {
     }
   }
 
+  private static let tails: SuffixIndex<Void> = {
+    var index = SuffixIndex<Void>()
+    for tail in [
+      "です", "でしょう", "でしょ", "だろう", "らしい", "そうです", "ようです",
+      "ように", "ようだ", "ような", "ようで", "べき", "べきだ", "なら", "よ", "ね", "よね", "んです", "のです", "らしいです",
+      "かもしれない", "ですか", "べく", "べきで", "べきです", "よう", "そうだ", "そうだった", "そうでした",
+      "じゃないです", "じゃない", "ではない",
+    ] { index.insert(tail, ()) }
+    return index
+  }()
+
   // A conditional followed by "good" expresses a suggestion.
   private mutating func analyzeAdvice(_ text: String) {
+    guard text.last == "い" else { return }
     for adjective in ["いい", "よい", "良い"] where text.hasSuffix(adjective) {
       let conditional = String(text.dropLast(adjective.count))
       if conditional.hasSuffix("ば") || conditional.hasSuffix("たら") || conditional.hasSuffix("だら") {
@@ -109,9 +112,11 @@ private struct Search {
     }
   }
 
+  private static let ichidanKana = Set("いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ")
+
   private func canEndIchidanStem(_ last: Character?) -> Bool {
     guard let last else { return false }
     return last.unicodeScalars.first?.properties.isIdeographic == true || ("ァ"..."ヺ").contains(last)
-      || "いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ".contains(last)
+      || Self.ichidanKana.contains(last)
   }
 }

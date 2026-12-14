@@ -1,7 +1,6 @@
 /// Compile forward conjugations once, then look up possible endings by their last kana.
 struct Endings {
   struct Ending: Sendable {
-    let surface: String
     let dictionary: String
     let tag: String
     let allowsEmptyRoot: Bool
@@ -9,7 +8,7 @@ struct Endings {
   }
 
   static let japanese = Endings()
-  private(set) var byLast: [Character: [Ending]] = [:]
+  private(set) var suffixes = SuffixIndex<Ending>()
   private(set) var plainForms = [("い", "adj-i")]
 
   private init() {
@@ -177,11 +176,11 @@ struct Endings {
     outer: String? = nil
   ) {
     for surface in surfaces {
-      guard let last = surface.last else { continue }
+      precondition(!surface.isEmpty)
       let ending = Ending(
-        surface: surface, dictionary: dictionary, tag: tag,
+        dictionary: dictionary, tag: tag,
         allowsEmptyRoot: standalone, outerTag: outer)
-      byLast[last, default: []].append(ending)
+      suffixes.insert(surface, ending)
     }
   }
 }
