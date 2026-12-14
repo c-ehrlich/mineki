@@ -14,6 +14,9 @@ the Swift package at the repository root.
 
 **New Card** opens in Thai on first launch. Take a photo or choose one from
 the system picker, record and replay a sentence, and type a word in any order.
+When you stop a sentence or word recording, Mineki trims the silence before
+and after your voice, keeping a short margin so the first and last sounds
+stay intact. Recordings without clear silence keep their full length.
 Mineki saves new photos as JPEGs at 85% quality. It limits the longest side
 to 1200 pixels and keeps smaller photos at their original size.
 
