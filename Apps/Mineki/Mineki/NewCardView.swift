@@ -39,9 +39,12 @@ struct NewCardView: View {
             ContextPhoto(data: $draft.photo, busy: $photoBusy, error: $error)
               .disabled(busy)
             if draft.photo != nil, let preset = anki.active(language) {
+              let destinations = preset.destinations(for: .photo)
               Label(
-                preset.photo.map { "Send photo to Anki · " + $0 } ?? "Photo stays on iPhone",
-                systemImage: preset.photo == nil ? "iphone" : "photo"
+                destinations.isEmpty
+                  ? "Photo stays on iPhone"
+                  : "Send photo to Anki · " + destinations.joined(separator: ", "),
+                systemImage: destinations.isEmpty ? "iphone" : "photo"
               )
               .font(.footnote).foregroundStyle(.secondary)
             }

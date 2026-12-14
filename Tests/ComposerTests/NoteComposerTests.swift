@@ -80,15 +80,21 @@ private let entry = LookupEntry(
     ])
   var preset = MiningPreset(
     name: "Vocabulary", language: .japanese, deck: "Japanese",
-    noteType: "JP", expression: "Expression", definition: "Definition",
-    reading: "Reading", recording: "Recording")
+    noteType: "JP",
+    templates: [
+      "Expression": "{{ word }}", "Definition": "{{ definition }}",
+      "Reading": "{{ reading }}", "Recording": "{{ sentence_audio }}",
+    ])
   let recording = AudioFile(format: .m4a)
   let draft = try NoteComposer.draft(
     for: entry, preset: preset, catalog: catalog, recording: recording)
   #expect(draft.fields["Expression"] == "猫 &amp; 犬")
   #expect(draft.fields["Reading"] == "ねこ &lt; いぬ")
-  #expect(draft.attachments == [AudioAttachment(field: "Recording", audio: .local(recording))])
-  preset.definition = "OldField"
+  #expect(
+    draft.attachments == [
+      AudioAttachment(field: "Recording", audio: .local(recording), slot: .sentenceAudio)
+    ])
+  preset.templates["OldField"] = "{{ definition }}"
   #expect(throws: AnkiCatalog.MappingError.missingField("OldField")) {
     try NoteComposer.draft(for: entry, preset: preset, catalog: catalog)
   }
@@ -96,4 +102,50 @@ private let entry = LookupEntry(
   #expect(throws: AnkiCatalog.MappingError.wrongLanguage) {
     try NoteComposer.draft(for: entry, preset: preset, catalog: catalog)
   }
+}
+
+@Test func legacyPresetsPreservePhotoPlacementAndAudioOptIns() throws {
+  let legacy = """
+    {"id":"6a77c8d4-880c-4b3b-baa3-58aacf28a1e9","name":"My preset","language":"ja",
+     "deck":"Japanese","noteType":"Basic","expression":"Front","definition":"Back",
+     "photo":"Back","pronunciation":"Audio","recording":"Recording"}
+    """
+  let preset = try JSONDecoder().decode(MiningPreset.self, from: Data(legacy.utf8))
+  #expect(
+    preset.templates == [
+      "Front": "{{ word }}", "Back": "{{ definition }}\n{{ photo }}",
+      "Audio": "{{ word_audio }}", "Recording": "{{ sentence_audio }}",
+    ])
+  #expect(try JSONDecoder().decode(MiningPreset.self, from: JSONEncoder().encode(preset)) == preset)
+}
+
+@Test func templatesAreSinglePassAndSkipAbsentMedia() throws {
+  let catalog = AnkiCatalog(
+    decks: ["Japanese": 1],
+    noteTypes: [
+      "Basic": .init(id: 2, fields: ["Front", "Back"])
+    ])
+  var preset = MiningPreset(
+    name: "Basic", language: .japanese, deck: "Japanese", noteType: "Basic",
+    templates: [
+      "Front": "{{word}} ({{ reading }})\r\n{{ word_audio }}",
+      "Back": "{{ photo }}\n{{ definition }}\n<Context> {{ sentence }}\n {{ sentence_audio }} ",
+    ])
+  let draft = try NoteComposer.draft(
+    for: entry, preset: preset, catalog: catalog, sentence: "{{ photo }} & <cat>\n犬")
+  #expect(draft.fields["Front"] == "猫 &amp; 犬 (ねこ &lt; いぬ)")
+  #expect(
+    draft.fields["Back"]
+      == "<b>cat &amp; dog</b><br>&lt;Context&gt; {{ photo }} &amp; &lt;cat&gt;<br>犬")
+  #expect(draft.localMedia.isEmpty)
+  #expect(draft.attachments.isEmpty)
+  preset.templates["Front"] = "  "
+  #expect(throws: FieldTemplate.Failure.emptyFirstField("Front")) {
+    try preset.compiled(in: catalog)
+  }
+}
+
+@Test(arguments: ["{{ typo }}", "word }}", "{{ word", "{{}}", "{{#if photo}}", "{{ word\n}}"])
+func malformedTemplatesAreRejected(_ source: String) {
+  #expect(throws: FieldTemplate.Failure.self) { try FieldTemplate(source, field: "Back") }
 }

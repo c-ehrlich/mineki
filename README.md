@@ -37,12 +37,9 @@ capture and microphone quality. In Simulator, use Photo Library to try a photo.
    For Simulator testing, run `python3 Tools/mock_anki.py` on the Mac,
    then tap **Use Local Mock Server** and **Connect to Anki**.
 2. Open a language under **Mining presets** and choose **New Preset**.
-   Name the preset, choose a deck and note type, then map the word and
-   meaning to separate fields. Optionally map word audio and sentence audio.
-   **Context Photo** defaults to **On iPhone**. Choose a dedicated field
-   to send photos to Anki, or select the meaning field to put the photo
-   below the definitions. In the mock, try Thai → Vocabulary with Word,
-   Meaning, Photo, Audio and Recording.
+   Name the preset, choose a deck and note type, then edit the field
+   templates. Tap **+** by a field to append a placeholder on a new line.
+   Photos and audio stay on the phone unless you include their placeholders.
    Tap **Save & Use**. Switch back to **Save on iPhone only** at any time.
 3. Add a card. The selected definitions and typed meaning share a field
    with line breaks. Mineki copies mapped photos and sentence recordings
@@ -60,6 +57,49 @@ delivery UUID. Mineki clears that snapshot after SQLite acknowledges the
 same UUID. A restart between these writes resumes the transfer. Each server
 URL gets a separate database and media directory. Finish or remove pending
 notes before disconnecting.
+
+### Anki field templates
+
+Each template fills one field of an existing Anki note type. Mineki leaves
+the desktop card design alone. For a **Basic** note with **Front** and **Back**
+fields, tap **Add Photo and Audio** on the default layout to get these values.
+
+**Front**
+
+```text
+{{ word }}
+{{ word_audio }}
+```
+
+**Back**
+
+```text
+{{ photo }}
+{{ definition }}
+{{ sentence_audio }}
+```
+
+For a dedicated image field, choose **Vocabulary** in the mock and put
+`{{ photo }}` in **Photo**. On your laptop, make sure the Anki card design
+displays that field. You can reuse a placeholder in several fields.
+
+| Placeholder | Content |
+| --- | --- |
+| `{{ word }}` | The word saved on the card |
+| `{{ definition }}` | Selected definitions followed by the typed meaning |
+| `{{ sentence }}` | Typed or transcribed sentence |
+| `{{ photo }}` | Context photo |
+| `{{ word_audio }}` | Pronunciation from the selected sources, if requested |
+| `{{ sentence_audio }}` | Sentence recording |
+| `{{ reading }}` | Reading when the lookup supplies one. Sample entries have none. |
+
+Mix placeholders with plain text. Spaces inside the braces are optional.
+Each nonempty line becomes a line in Anki. A missing photo or recording
+on its own line leaves no gap. The first Anki field needs a value. Use
+`{{ word }}` there for a reliable default. The editor supports substitutions
+only. HTML, helpers and conditional blocks are outside the template syntax.
+Existing presets keep their original field assignments. Editing a preset
+only affects future captures.
 
 ### Choose a word from a sentence
 

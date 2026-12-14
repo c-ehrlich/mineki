@@ -29,14 +29,13 @@ private struct DesktopPronunciation: WordAudioResolver {
 }
 
 enum SetupError: LocalizedError, Equatable {
-  case address, disconnected, pending, invalidMapping, destinationChanged
+  case address, disconnected, pending, destinationChanged
 
   var errorDescription: String? {
     switch self {
     case .address: "Enter an HTTPS address or the loopback address of a local server."
     case .disconnected: "Connect to Anki and refresh the list of decks first."
     case .pending: "Finish syncing or remove queued notes before disconnecting."
-    case .invalidMapping: "Only Meaning and Context Photo can share an Anki field."
     case .destinationChanged: "This card was saved for a different Anki server."
     }
   }
@@ -159,16 +158,7 @@ final class AnkiSession {
     var updated = settings
     if let preset {
       guard preset.language == language.tag else { throw AnkiCatalog.MappingError.wrongLanguage }
-      let fields = [preset.expression, preset.definition, preset.pronunciation, preset.recording]
-        .compactMap { $0 }
-      guard Set(fields).count == fields.count else { throw SetupError.invalidMapping }
-      // Allow Basic notes to append a photo below the meaning.
-      if let photo = preset.photo, fields.contains(photo), photo != preset.definition {
-        throw SetupError.invalidMapping
-      }
-      try catalog.validate(
-        deck: preset.deck, noteType: preset.noteType,
-        fields: fields + [preset.photo].compactMap { $0 })
+      _ = try preset.compiled(in: catalog)
       updated.presets.removeAll { $0.id == preset.id }
       updated.presets.append(preset)
     }
@@ -196,15 +186,15 @@ final class AnkiSession {
         language: draft.language.tag, dictionaryIDs: [],
         audioSourceIDs: draft.wantsWordAudio ? sources : []),
       word: Word(expression: draft.term), definitions: definitions)
-    var note = try NoteComposer.draft(
-      for: entry, selecting: definitions, preset: preset, catalog: catalog)
-    if let recording = draft.recording, let field = preset.recording {
-      let file = try store.media.save(recording, format: .m4a)
-      note.attachments.append(AudioAttachment(field: field, audio: .local(file)))
-    }
-    if let photo = draft.photo, let field = preset.photo {
-      note.photo = PhotoAttachment(field: field, id: try store.media.saveJPEG(photo))
-    }
+    let recording =
+      try preset.destinations(for: .sentenceAudio).isEmpty
+      ? nil : draft.recording.map { try store.media.save($0, format: .m4a) }
+    let photo =
+      try preset.destinations(for: .photo).isEmpty
+      ? nil : draft.photo.map { try store.media.saveJPEG($0) }
+    let note = try NoteComposer.draft(
+      for: entry, selecting: definitions, preset: preset, catalog: catalog,
+      sentence: draft.sentence, recording: recording, photo: photo)
     return try JSONEncoder().encode(
       CardExport(
         destination: endpoint, note: CapturedNote(capturedAt: capturedAt, draft: note)))
@@ -253,7 +243,9 @@ final class AnkiSession {
       guard let id = card.ankiID, let field = card.ankiAudioField,
         let item = try await store.item(id: id), card.modelContext != nil
       else { continue }
-      if let attachment = item.note.draft.attachments.first(where: { $0.field == field }),
+      if let attachment = item.note.draft.attachments.first(where: {
+        $0.field == field && $0.slot != .sentenceAudio
+      }),
         case .local(let file) = attachment.audio
       {
         card.wordAudio = try Data(contentsOf: store.media.url(for: file))

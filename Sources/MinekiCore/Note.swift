@@ -38,8 +38,10 @@ public struct AudioAttachment: Codable, Equatable, Sendable {
 
   public let field: String
   public let audio: Audio
+  public let slot: FieldTemplate.Token?
 
-  public init(field: String, audio: Audio) {
+  public init(field: String, audio: Audio, slot: FieldTemplate.Token? = nil) {
+    self.slot = slot
     self.field = field
     self.audio = audio
   }
@@ -66,6 +68,16 @@ public struct NoteDraft: Codable, Equatable, Sendable {
   public var tags: [String]
   public var attachments: [AudioAttachment]
   public var photo: PhotoAttachment?
+  /// Fields containing media keep their ordered parts until pronunciation resolves.
+  public var mediaFields: [String: FieldTemplate]?
+
+  public func renderedFields(media: [FieldTemplate.Token: String] = [:]) -> [String: String] {
+    var result = fields
+    if let mediaFields {
+      for (name, layout) in mediaFields { result[name] = layout.render(media) }
+    }
+    return result
+  }
 
   public var localMedia: [MediaFile] {
     var files: [MediaFile] = attachments.compactMap {

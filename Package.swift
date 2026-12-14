@@ -27,11 +27,14 @@ let package = Package(
     .target(name: "AnkiConnect", dependencies: ["MinekiCore"]),
     .target(name: "Delivery", dependencies: ["MinekiCore", "WordAudio", "Outbox", "AnkiConnect"]),
     .testTarget(
-      name: "DeinflectionTests", dependencies: ["Deinflection"], resources: [.copy("Paradigms.txt")]),
+      name: "DeinflectionTests", dependencies: ["Deinflection"], resources: [.copy("Paradigms.txt")]
+    ),
     .testTarget(name: "OutboxTests", dependencies: ["MinekiCore", "Outbox"]),
     .testTarget(name: "ComposerTests", dependencies: ["MinekiCore", "Composer", "Dictionaries"]),
     .testTarget(
       name: "DeliveryTests",
-      dependencies: ["MinekiCore", "Delivery", "WordAudio", "Outbox", "AnkiConnect"]),
+      dependencies: [
+        "MinekiCore", "Delivery", "WordAudio", "Outbox", "AnkiConnect", "Composer", "Dictionaries",
+      ]),
   ]
 )
