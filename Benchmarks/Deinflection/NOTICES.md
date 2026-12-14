@@ -116,3 +116,17 @@ The optional labeler uses [fugashi 1.4.0](https://pypi.org/project/fugashi/1.4.0
 with UniDic 2.1.2 (UniDic Consortium, BSD option). See the installed
 LICENSE, LICENSE.mecab and dictionary COPYING and BSD notices.
 These dependencies stay outside the Swift package.
+
+### Window evaluation round 1
+
+Four further Aozora Bunko texts carry [CC BY 2.1 Japan](https://creativecommons.org/licenses/by/2.1/jp/).
+The same local extraction and attribution notes apply to these works.
+
+- [青空のリスタート](https://www.aozora.gr.jp/cards/000055/files/698_51256.html) by 富田倫生.
+- [ボヘミアの醜聞](https://www.aozora.gr.jp/cards/000009/files/226_31222.html) by Arthur Conan Doyle, translated by 大久保ゆう.
+- [赤毛連盟](https://www.aozora.gr.jp/cards/000009/files/8_31220.html) by Arthur Conan Doyle, translated by 大久保ゆう.
+- [ごくあくウサギのものがたり](https://www.aozora.gr.jp/cards/001505/files/56842_53390.html) by Beatrix Potter, translated by おおくぼゆう.
+
+The GSD window check reuses the UD Japanese GSD release credited above.
+It concatenates annotated tokens and extracts short windows locally.
+Only aggregate scores, source identifiers and checksums are committed.

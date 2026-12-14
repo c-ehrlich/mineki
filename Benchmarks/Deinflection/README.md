@@ -1,5 +1,11 @@
 # Japanese dictionary recovery benchmark
 
+Use the [window evaluation](Windows.md) for Japanese lookup with an
+unknown word ending. For each ranking round, reserve additional texts
+before tuning, freeze the implementation, and run the fresh-text check
+alongside the earlier regression suites. An already evaluated manifest
+can only reproduce a previous check.
+
 See [the six-text transfer audit](Transfer.md) for independent measurements
 on CC writing and [Japanese lookup precision](Precision.md) for earlier results and
 disjoint vocabulary checks. See the [dictionary coverage audit](Coverage.md) for

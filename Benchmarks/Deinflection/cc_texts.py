@@ -39,10 +39,14 @@ def scp_body(page):
     return clean("\n".join(paragraphs[start:]))
 
 
-def texts():
-    for name, (key, digest) in AOZORA.items():
+def aozora_texts(sources):
+    for name, (key, digest) in sources.items():
         path = fetch(f"https://www.aozora.gr.jp/cards/{key}.html", TEXTS / (key.split("/")[-1] + ".html"), digest)
         yield name, aozora_body(path.read_text(encoding="cp932"))
+
+
+def texts():
+    yield from aozora_texts(AOZORA)
     path = TEXTS / "scp.html"
     if not path.exists():
         subprocess.run(["curl", "-fsSL", "--retry", "3", SCP, "-o", path], check=True)
