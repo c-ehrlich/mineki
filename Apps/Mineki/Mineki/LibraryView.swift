@@ -25,6 +25,10 @@ struct LibraryView: View {
   var body: some View {
     NavigationStack {
       List {
+        if session.endpoint != nil, cards.contains(where: { session.delivery(of: $0) == .waiting })
+        {
+          SyncStatus(session: session)
+        }
         if session.endpoint != nil, !phoneOnly.isEmpty {
           Section {
             if !sendable.isEmpty {
@@ -147,6 +151,37 @@ struct LibraryView: View {
   }
 }
 
+/// The last error and a manual retry, shown wherever cards are waiting to sync.
+private struct SyncStatus: View {
+  let session: AnkiSession
+  @Environment(\.modelContext) private var context
+
+  var body: some View {
+    Section {
+      if let issue = session.issue {
+        Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+      }
+      Button {
+        session.requestSync(in: context)
+      } label: {
+        HStack {
+          Label(
+            session.syncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
+          Spacer()
+          if session.syncing { ProgressView() }
+        }
+      }
+      .disabled(session.syncing)
+    } footer: {
+      if !session.syncing, let next = session.nextRetry {
+        Text(
+          "Mineki tries again at \(next.formatted(date: .omitted, time: .shortened)) and waits longer after each failed try."
+        )
+      }
+    }
+  }
+}
+
 private struct DeliveryLabel: View {
   let delivery: AnkiSession.Delivery
 
@@ -242,6 +277,9 @@ private struct CardDetail: View {
               Text("Turn on Anki for \(card.language) in Settings to send this card.")
             }
           }
+        }
+        if delivery == .waiting, session.endpoint != nil {
+          SyncStatus(session: session)
         }
       }
       if card.isDraft {
