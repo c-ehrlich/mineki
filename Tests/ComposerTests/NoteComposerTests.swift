@@ -164,3 +164,13 @@ func malformedTemplatesAreRejected(_ source: String) {
     composer.draft(for: example, selecting: [], deck: "Test", noteType: "Basic").fields["Meaning"]
       == "")
 }
+
+@Test func singlePlaceholderIsAFieldMapping() {
+  #expect(FieldTemplate.mapping("{{ sentence_audio }}") == .sentenceAudio)
+  #expect(FieldTemplate.mapping("{{word}}") == .word)
+  #expect(FieldTemplate.mapping("  {{ photo }} ") == .photo)
+  #expect(FieldTemplate.mapping("") == nil)
+  #expect(FieldTemplate.mapping("{{ word }}\n{{ word_audio }}") == nil)
+  #expect(FieldTemplate.mapping("To: {{ word }}") == nil)
+  #expect(FieldTemplate.mapping("{{ unknown }}") == nil)
+}

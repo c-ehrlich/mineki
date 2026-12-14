@@ -100,15 +100,17 @@ capture and microphone quality. In Simulator, use Photo Library to try a photo.
 2. Languages unlock once sync works. Open a language under **Languages** and
    turn on **Send New Cards to Anki**. Mineki picks the deck named after the
    language and the Basic note type when they exist. Change the deck and note
-   type, then edit the field templates. Tap **+** by a field to append a
-   placeholder on a new line. Photos and audio stay on the phone unless you
-   include their placeholders. Changes save as you make them. Turn the switch
+   type, then choose what fills each field, such as **Sentence Audio** for a
+   `Recording` field. Choose **Custom Template** to combine placeholders and
+   text in one field. Photos and audio stay on the phone unless a field
+   uses them. Changes save as you make them. Turn the switch
    off to keep new cards on the iPhone; turning it back on restores the fields.
    In **New Card**, the line above **Add Card** shows the deck, or
    **On iPhone only · Choose Anki Deck** when the language isn't set up.
 
    [Settings](docs/screenshots/settings/settings.png) ·
    [Language](docs/screenshots/settings/language.png) ·
+   [Field menu](docs/screenshots/settings/field-menu.png) ·
    [New Card](docs/screenshots/settings/new-card.png)
 3. Add a card. The selected definitions and typed meaning share a field
    with line breaks. Mineki copies mapped photos and sentence recordings
@@ -138,8 +140,10 @@ applies its card layout and styles when you review.
 
 ### Anki field templates
 
-Each template fills one field of an existing Anki note type. Mineki leaves
-the desktop card design alone. For a **Basic** note with **Front** and **Back**
+Each field of an existing Anki note type gets one source: nothing, a single
+value such as **Word Audio**, or a **Custom Template**. Mineki leaves the
+desktop card design alone. A single value is the same as a template holding
+only that placeholder, so `{{ sentence_audio }}` shows as **Sentence Audio**. For a **Basic** note with **Front** and **Back**
 fields, tap **Add Photo and Audio** on the default layout to get these values.
 
 **Front**

@@ -170,6 +170,8 @@ private struct LanguageSettingsView: View {
   @State private var enabled: Bool
   @State private var error: String?
   @State private var dictionaries = false
+  /// Fields switched to a template stay one even while the text is a single placeholder.
+  @State private var custom: Set<String> = []
 
   init(session: AnkiSession, language: StudyLanguage) {
     self.session = session
@@ -203,12 +205,13 @@ private struct LanguageSettingsView: View {
           )
           .onChange(of: preset.noteType) {
             preset.templates = Self.defaults(for: fields)
+            custom = []
           }
         }
         if !fields.isEmpty {
           Section {
             ForEach(fields, id: \.self) { field in
-              templateEditor(field)
+              fieldEditor(field)
             }
             if fields == ["Front", "Back"], preset.templates == Self.defaults(for: fields) {
               Button("Add Photo and Audio", systemImage: "photo.badge.plus") {
@@ -222,7 +225,7 @@ private struct LanguageSettingsView: View {
             Text("Fields")
           } footer: {
             Text(
-              "Use + to add a placeholder on a new line, or type your own text. Empty lines are skipped. Only included photos and audio go to Anki."
+              "Choose what fills each field. To combine several, or add your own text, choose Custom Template and use placeholders like {{ word }}. Only included photos and audio go to Anki."
             )
           }
           let missing = preset.templates.keys.filter { !fields.contains($0) }.sorted()
@@ -292,32 +295,68 @@ private struct LanguageSettingsView: View {
     return [first: "{{ word }}\n{{ definition }}"]
   }
 
-  private func templateEditor(_ field: String) -> some View {
-    let binding = Binding(
+  private enum Source: Hashable {
+    case nothing
+    case token(FieldTemplate.Token)
+    case template
+  }
+
+  private func source(of field: String) -> Source {
+    let text = preset.templates[field] ?? ""
+    if custom.contains(field) { return .template }
+    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .nothing }
+    return FieldTemplate.mapping(text).map(Source.token) ?? .template
+  }
+
+  private func fieldEditor(_ field: String) -> some View {
+    let selection = Binding(
+      get: { source(of: field) },
+      set: { choice in
+        switch choice {
+        case .nothing:
+          custom.remove(field)
+          preset.templates[field] = nil
+        case .token(let token):
+          custom.remove(field)
+          preset.templates[field] = token.marker
+        case .template:
+          custom.insert(field)
+        }
+      })
+    let text = Binding(
       get: { preset.templates[field] ?? "" },
       set: { preset.templates[field] = $0.isEmpty ? nil : $0 })
-    return VStack(alignment: .leading, spacing: 5) {
-      HStack {
-        Text(field).font(.headline)
-        Spacer()
-        Menu {
-          ForEach(FieldTemplate.Token.allCases, id: \.self) { token in
-            Button(token.title, systemImage: token.icon) {
-              let current = binding.wrappedValue
-              let separator = current.isEmpty || current.hasSuffix("\n") ? "" : "\n"
-              binding.wrappedValue += separator + token.marker
-            }
-          }
-        } label: {
-          Image(systemName: "plus.circle").font(.title3)
+    return VStack(alignment: .leading, spacing: 8) {
+      Picker(selection: selection) {
+        Text("Nothing").tag(Source.nothing)
+        ForEach(FieldTemplate.Token.allCases, id: \.self) { token in
+          Text(token.title).tag(Source.token(token))
         }
-        .accessibilityLabel("Add to \(field)")
+        Text("Custom Template").tag(Source.template)
+      } label: {
+        Text(field).font(.headline)
       }
-      TextField("Unused", text: binding, axis: .vertical)
-        .accessibilityLabel("\(field) template")
-        .autocorrectionDisabled().textInputAutocapitalization(.never)
-        .font(.system(.subheadline, design: .monospaced))
-        .foregroundStyle(.secondary)
+      if selection.wrappedValue == .template {
+        HStack(alignment: .firstTextBaseline) {
+          TextField("Text and {{ placeholders }}", text: text, axis: .vertical)
+            .accessibilityLabel("\(field) template")
+            .autocorrectionDisabled().textInputAutocapitalization(.never)
+            .font(.system(.subheadline, design: .monospaced))
+            .foregroundStyle(.secondary)
+          Menu {
+            ForEach(FieldTemplate.Token.allCases, id: \.self) { token in
+              Button(token.title, systemImage: token.icon) {
+                let current = text.wrappedValue
+                let separator = current.isEmpty || current.hasSuffix("\n") ? "" : "\n"
+                text.wrappedValue += separator + token.marker
+              }
+            }
+          } label: {
+            Image(systemName: "plus.circle").font(.title3)
+          }
+          .accessibilityLabel("Add placeholder to \(field)")
+        }
+      }
     }
     .padding(.vertical, 5)
   }
