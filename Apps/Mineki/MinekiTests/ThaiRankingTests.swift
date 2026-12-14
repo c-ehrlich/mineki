@@ -105,3 +105,70 @@ struct ThaiRankingTests {
     #expect(eye.entries.first?.definitions.first?.plainText.contains("Ex:") == true)
   }
 }
+
+extension ThaiRankingTests {
+  @Test func upgradedLibraryAddsThaiReaderAndKeepsRankingPreference() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = try DictionaryStore(directory: folder.appending(path: "Dictionaries"))
+    let library = try DictionaryLibrary(store: store, defaults: defaults)
+    let archives = DictionaryLibrary.bundledArchives().filter { $0.name.hasSuffix("-th-en") }
+    try #require(archives.count == 2)
+    await library.load(archives: [archives[0]])
+    #expect(try await library.lookup("ฉัน", in: .thai).isEmpty)
+    await library.load(archives: archives)
+    #expect(library.loadError == nil)
+    #expect(library.thaiRanking == .general)
+    #expect(Bundle.main.url(forResource: "ThaiReader-Credits", withExtension: "txt") != nil)
+    var items = library.items(for: .thai)
+    try #require(items.count == 2)
+    #expect(items[1].title.contains("ThaiReader"))
+    #expect(items[1].count == 7721)
+    let pronoun = try await library.lookup("ฉัน", in: .thai)
+    #expect(pronoun.first?.definitions.first?.plainText == "[pron] I, me")
+    let senses = try await library.lookup("ว่า", in: .thai)
+    #expect(senses.first?.definitionGroups.count == 3)
+
+    let text = "📚เขามีท่าทางแปลกไป"
+    let phrase = (text as NSString).range(of: "ท่าทาง")
+    let tap = phrase.location + phrase.length / 2
+    func choices(_ source: DictionaryLibrary) async -> [SentenceWord] {
+      await SentenceWord.suggestions(
+        in: text, language: .thai, dictionaries: source, target: .tap(tap))
+    }
+    let general = await choices(library)
+    #expect(general.first?.headword == "ทาง")
+    #expect(general.contains { $0.headword == "ท่าทาง" && $0.isAlternative })
+    let revision = library.revision
+    library.thaiRanking = .fiction
+    #expect(library.revision > revision)
+    let fiction = await choices(library)
+    #expect(fiction.first?.headword == "ท่าทาง")
+    #expect(fiction.first?.ranges == [phrase])
+    #expect(fiction.contains { $0.headword == "ทาง" && $0.isAlternative })
+    let selected = await SentenceWord.suggestions(
+      in: text, language: .thai, dictionaries: library, target: .selection(phrase))
+    #expect(selected.first?.ranges == [phrase])
+    items[1].enabled = false
+    try await library.save(items, for: .thai)
+    #expect(try await library.lookup("ฉัน", in: .thai).isEmpty)
+    let relaunched = try DictionaryLibrary(store: store, defaults: defaults)
+    await relaunched.load(archives: archives)
+    #expect(relaunched.thaiRanking == .fiction)
+    #expect(relaunched.items(for: .thai) == items)
+    items[1].enabled = true
+    try await relaunched.save(items, for: .thai)
+    #expect(try await relaunched.lookup("ฉัน", in: .thai) == pronoun)
+    let corrupt = folder.appending(path: "bad.thaimodel")
+    try Data([1, 2, 3]).write(to: corrupt)
+    let fallback = try DictionaryLibrary(store: store, defaults: defaults, fictionModelURL: corrupt)
+    await fallback.load(archives: archives)
+    #expect(await choices(fallback).map(\.headword) == general.map(\.headword))
+    try await relaunched.remove(items[1], for: .thai)
+    await relaunched.load(archives: archives)
+    #expect(relaunched.items(for: .thai).count == 1)
+  }
+}

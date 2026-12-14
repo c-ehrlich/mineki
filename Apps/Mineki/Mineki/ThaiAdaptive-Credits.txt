@@ -34,3 +34,24 @@ no definitions. The sources do not endorse this adaptation.
 
 The model data is separate from the MIT-licensed ThaiLookup software.
 The Creative Commons licenses include disclaimers of warranties.
+
+ThaiFiction.thaimodel and updates to ThaiAdaptive.thaimodel
+© Mineki contributors. Distributed under CC BY-SA 4.0 International.
+https://creativecommons.org/licenses/by-sa/4.0/
+
+• Attapol T. Rutherford and Papatchol Thientong (2026), ThaiTrees:
+  Thai Syntactic Dependency Trees Across Domains. CC BY-SA 4.0.
+  https://huggingface.co/datasets/nlp-chula/ThaiTrees/tree/60f7e90cfb3254678f6967163f727770224a632d
+  https://arxiv.org/abs/2609.27558
+  Word boundaries supplied by ThaiTrees were predicted by AttaCut.
+• Thai learner word list, release v52, by ThaiReader. CC BY-SA 4.0.
+  https://thaireader.app/words/downloads
+  See ThaiReader-Credits.txt for additional acknowledgments.
+• This product is created by the adaptation of LEXiTRON developed by NECTEC (http://www.nectec.or.th/).
+  Yomitan conversion by Foxmean.
+
+We sampled, filtered and deduplicated spoken transcripts, counted whole
+and split dictionary spellings, and used a limited number of observations
+to adjust disputed boundaries in General. We trained and quantized a new
+boundary model for Fiction. No transcripts are included. No endorsement
+by the original authors is implied.

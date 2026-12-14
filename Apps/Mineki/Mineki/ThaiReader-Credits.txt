@@ -1,0 +1,24 @@
+Thai learner word list, release v52, by ThaiReader
+https://thaireader.app/words/downloads
+Released 2026-12-01, commit 551c08ba3
+https://thaireader.app/learner/v52/senses.tsv
+
+Mineki contributors converted the headwords, parts of speech and English
+glosses into a Thai–English Yomitan dictionary with separate senses.
+ThaiReader created the senses with assistance from Claude (Anthropic).
+The original and adaptation are licensed under CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+https://creativecommons.org/licenses/by-sa/4.0/legalcode.en
+Provided without warranties. The sources do not endorse this adaptation.
+
+Source acknowledgments from ThaiReader
+• VOLUBILIS Mundo Multilingual Thai Dictionary & Database by Belisan,
+  CC BY-SA 4.0, https://belisan-volubilis.blogspot.com/
+• English Wiktionary contributors via Kaikki (Wiktextract), CC BY-SA 4.0
+  and GFDL, https://en.wiktionary.org/ and https://kaikki.org/
+• This product is created by the adaptation of LEXiTRON developed by NECTEC (http://www.nectec.or.th/).
+• OPUS OpenSubtitles v2024. P. Lison and J. Tiedemann, OpenSubtitles2016:
+  Extracting Large Parallel Corpora from Movie and TV Subtitles, LREC 2016.
+  https://www.opensubtitles.org/
+• Thai National Corpus and Thai Textbook Corpus word lists via PyThaiNLP
+  (CC0) and Wikidata (CC0). No subtitles or frequency tables are included.

@@ -21,15 +21,28 @@ final class DictionaryLibrary {
   private let defaults: UserDefaults
   private var inventory: [StudyLanguage: [Item]] = [:]
   private let thaiModelURL: URL?
+  private let fictionModelURL: URL?
   @ObservationIgnored private var thaiCache: Task<ThaiIndex, Never>?
+  enum ThaiRanking: String { case general, fiction }
+  var thaiRanking: ThaiRanking {
+    didSet {
+      guard thaiRanking != oldValue else { return }
+      defaults.set(thaiRanking.rawValue, forKey: "thaiRanking")
+      thaiCache = nil
+      revision += 1
+    }
+  }
   private(set) var revision = 0
   private(set) var loadError: String?
 
   init(
     store: DictionaryStore, defaults: UserDefaults = .standard,
-    thaiModelURL: URL? = Bundle.main.url(forResource: "ThaiAdaptive", withExtension: "thaimodel")
+    thaiModelURL: URL? = Bundle.main.url(forResource: "ThaiAdaptive", withExtension: "thaimodel"),
+    fictionModelURL: URL? = Bundle.main.url(forResource: "ThaiFiction", withExtension: "thaimodel")
   ) throws {
     self.thaiModelURL = thaiModelURL
+    self.fictionModelURL = fictionModelURL
+    thaiRanking = ThaiRanking(rawValue: defaults.string(forKey: "thaiRanking") ?? "") ?? .general
     self.store = store
     self.defaults = defaults
     let folder = store.directory.deletingLastPathComponent()
@@ -37,7 +50,9 @@ final class DictionaryLibrary {
   }
 
   private(set) var installing: String?
-  nonisolated static let bundledDictionaryNames = ["lexitron-th-en", "jitendex"]
+  nonisolated static let bundledDictionaryNames = [
+    "lexitron-th-en", "thaireader-th-en", "jitendex",
+  ]
 
   nonisolated static func bundledArchives(in bundle: Bundle = .main) -> [(name: String, url: URL)] {
     bundledDictionaryNames.compactMap { name in
@@ -198,12 +213,18 @@ final class DictionaryLibrary {
     }
   }
 
+  private struct FictionArchive: Decodable {
+    let model: Data
+    let counts: [String: ThaiEvidence]
+  }
+
   func thaiIndex() async -> ThaiIndex {
     // Share the build as well as the result across edits. Clearing the task on
     // a dictionary change prevents an older build from repopulating the cache.
     if let thaiCache { return await thaiCache.value }
     let ids = profile(for: .thai).dictionaryIDs
     let samples = usesSamples(.thai)
+    let fiction = thaiRanking == .fiction ? fictionModelURL : nil
     let task = Task.detached(priority: .userInitiated) { [store, thaiModelURL] in
       let words: [String]
       if samples {
@@ -212,6 +233,19 @@ final class DictionaryLibrary {
         words = (try? await store.headwords(for: .thai, dictionaryIDs: ids)) ?? []
       }
       let terms = words.map { ThaiTerm($0) }
+      if let fiction {
+        do {
+          let data = try Data(contentsOf: fiction, options: .mappedIfSafe)
+          let archive = try PropertyListDecoder().decode(FictionArchive.self, from: data)
+          let model = try ThaiBoundaryModel(data: archive.model)
+          return ThaiIndex(
+            lookup: ThaiLookup(terms, evidence: archive.counts, model: model),
+            useTokenizerHints: false)
+        } catch {
+          Logger(subsystem: "Mineki", category: "ThaiLookup").error(
+            "Failed to load Thai fiction model. Trying general ranking.")
+        }
+      }
       if let thaiModelURL {
         do {
           let data = try Data(contentsOf: thaiModelURL, options: .mappedIfSafe)
