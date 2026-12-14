@@ -7,7 +7,6 @@ struct AnkiSettingsView: View {
   let session: AnkiSession
   @Environment(\.dismiss) private var dismiss
   @Environment(\.modelContext) private var context
-  @State private var address = ""
   @State private var key = ""
   @State private var disconnect = false
   @State private var error: String?
@@ -72,30 +71,7 @@ struct AnkiSettingsView: View {
               .disabled(session.connecting || session.syncing)
           }
         } else {
-          Section {
-            TextField("https://your-computer.example", text: $address)
-              .keyboardType(.URL).accessibilityLabel("AnkiConnect URL")
-              .textInputAutocapitalization(.never).autocorrectionDisabled()
-            credential
-            Button("Connect to Anki") { connect(address) }
-              .disabled(address.isEmpty || session.connecting)
-          } header: {
-            Text("AnkiConnect")
-          } footer: {
-            Text(
-              "Open Anki on your computer and enter its private HTTPS address. Mineki checks the connection and downloads decks, note types and fields."
-            )
-          }
-          #if targetEnvironment(simulator)
-            Section {
-              Button("Use Local Mock Server") {
-                address = "http://127.0.0.1:18765/"
-                key = ""
-              }
-            } footer: {
-              Text("Use the development server running on this Mac.")
-            }
-          #endif
+          AnkiSetupView(session: session)
         }
         if session.connecting { ProgressView("Checking Anki…") }
       }
@@ -106,7 +82,6 @@ struct AnkiSettingsView: View {
         Button("Disconnect", role: .destructive) {
           perform {
             try await session.disconnect(in: context)
-            address = ""
             key = ""
           }
         }

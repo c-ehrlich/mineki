@@ -33,7 +33,7 @@ enum SetupError: LocalizedError, Equatable {
 
   var errorDescription: String? {
     switch self {
-    case .address: "Enter an HTTPS address or the loopback address of a local server."
+    case .address: "Enter a Tailscale computer name or a private HTTPS URL."
     case .disconnected: "Connect to Anki and refresh the list of decks first."
     case .pending: "Finish syncing or remove queued notes before disconnecting."
     case .destinationChanged: "This card was saved for a different Anki server."
@@ -85,14 +85,32 @@ final class AnkiSession {
   }
 
   func connect(address: String, key: String) async throws {
-    guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
-      url.scheme?.lowercased() == "https"
-        || (url.scheme == "http" && ["127.0.0.1", "localhost"].contains(url.host)),
-      endpoint == nil || endpoint == url
-    else { throw SetupError.address }
     connecting = true
     defer { connecting = false }
-    try await open(AnkiConnection(endpoint: url, key: key), verify: true)
+    let input = address.trimmingCharacters(in: .whitespacesAndNewlines)
+    let manual = input.contains("://")
+    let url: URL
+    if manual {
+      guard let address = URL(string: input),
+        address.scheme?.lowercased() == "https"
+          || (address.scheme == "http" && ["127.0.0.1", "localhost"].contains(address.host)),
+        endpoint == nil || endpoint == address
+      else { throw SetupError.address }
+      url = address
+    } else {
+      guard endpoint == nil, key.isEmpty else { throw SetupError.address }
+      url = try await AnkiDiscovery.find(input)
+    }
+
+    let connection = try AnkiConnection(endpoint: url, key: key)
+    do {
+      if manual {
+        try await HTTPAnkiClient.checkConnection(at: url, key: key.isEmpty ? nil : key)
+      }
+      try await open(connection, verify: true)
+    } catch AnkiError.remote(let message) where key.isEmpty && AnkiDiscovery.requiresKey(message) {
+      throw AnkiDiscovery.Failure.keyRequired(url)
+    }
     await coordinator?.startMonitoring()
   }
 
@@ -105,7 +123,6 @@ final class AnkiSession {
     let worker = DeliveryWorker(
       client: client, store: store, resolver: DesktopPronunciation(media: store.media))
     if verify {
-      try await client.checkConnection()
       try await worker.refreshCatalog()
     }
     let catalog = try await store.cachedCatalog()
@@ -308,6 +325,8 @@ final class AnkiSession {
     switch error {
     case StorageError.invalidJPEG:
       "The photo couldn’t be saved for Anki. Choose another photo or remove it."
+    case AnkiError.remote(let message) where AnkiDiscovery.requiresKey(message):
+      "Check the API key in the AnkiConnect settings on your computer."
     case AnkiError.remote(let message): message
     case AnkiError.http(let status): "AnkiConnect returned HTTP \(status)."
     case AnkiError.incompatibleVersion: "AnkiConnect version 6 or newer is required."

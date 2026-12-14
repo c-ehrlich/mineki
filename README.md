@@ -74,10 +74,27 @@ capture and microphone quality. In Simulator, use Photo Library to try a photo.
 
 ### Connect to Anki
 
-1. Open Anki on your laptop with AnkiConnect enabled. Tap the sync arrows
-   in **New Card** and enter the private HTTPS URL for AnkiConnect plus
-   its API key if configured. The connection is saved in Keychain after
-   Mineki verifies the API and downloads the deck and note type catalog.
+1. Open Anki on your laptop with AnkiConnect enabled. Connect both devices
+   to Tailscale with MagicDNS enabled. AnkiConnect usually listens on
+   `http://127.0.0.1:8765` on the laptop. To give your phone private HTTPS
+   access, use [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve).
+   Check `tailscale serve status` first. If HTTPS port 443 is unused, run
+   `tailscale serve --bg http://127.0.0.1:8765` on the laptop. Restrict
+   access to your devices and keep AnkiConnect bound to loopback.
+
+   Tap the sync arrows in **New Card** and enter the computer name shown
+   in Tailscale, such as `study-mac`. Tap **Connect to Anki**. Mineki uses
+   MagicDNS to find the full name and checks AnkiConnect over HTTPS on
+   port 8765, then 443. If neither answers, enter a custom HTTPS port.
+   You can also paste a complete HTTPS URL to use just that address,
+   including any port and path. Mineki only asks for an API key if
+   AnkiConnect requires one. It saves the connection in Keychain after
+   verifying the API and downloading the deck and note type catalog.
+
+   [Setup](docs/screenshots/anki-setup/start.png) ·
+   [Custom port](docs/screenshots/anki-setup/port.png) ·
+   [API key](docs/screenshots/anki-setup/key.png)
+
    For Simulator testing, run `python3 Tools/mock_anki.py` on the Mac,
    then tap **Use Local Mock Server** and **Connect to Anki**.
 2. Open a language under **Mining presets** and choose **New Preset**.
