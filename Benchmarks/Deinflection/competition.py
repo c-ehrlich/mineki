@@ -290,6 +290,7 @@ def main():
     corpus_choice.add_argument("--holdout", action="store_true", help="replay KWDLC")
     corpus_choice.add_argument("--wikipedia", action="store_true", help="exclude both prior suites")
     corpus_choice.add_argument("--examples", action="store_true", help="disjoint dictionary examples")
+    corpus_choice.add_argument("--vocabulary", action="store_true", help="disjoint forward morphology")
     parser.add_argument("--lexicon", default="jmdict", choices=("jmdict", "japanese", "combined"),
                         help="optional additional dictionary headwords (see Coverage.md)")
     reference = parser.add_mutually_exclusive_group()
@@ -307,11 +308,16 @@ def main():
         split, data = "blind", holdout(data)
     elif args.wikipedia:
         split, data = "wikipedia", wikipedia(data)
-    elif args.examples:
+    elif args.examples or args.vocabulary:
         from examples import examples
         previous = [row for suites in (data, holdout({}), wikipedia({}, exclude_previous=False))
                     for rows in suites.values() for row in rows]
-        split, data = "examples", examples(previous)
+        if args.vocabulary:
+            from vocabulary import vocabulary
+            previous.extend(row for rows in examples([]).values() for row in rows)
+            split, data = "vocabulary", vocabulary(dictionary(), previous)
+        else:
+            split, data = "examples", examples(previous)
     if not all(data.values()):
         raise ValueError(f"Empty group in {split}")
     terms = sorted({p for rows in data.values() for _, t, _ in rows for p in prefixes(t)})
