@@ -134,6 +134,11 @@ extension JapaneseDeinflector {
       score += 3
     }
     let stem = word.dropLast()
+    // A broad godan filter can admit a regular -ku verb for a geminate
+    // ending. Only the exceptional -iku class takes -tte instead of -ite.
+    if tags.contains("v5k"), !tags.contains("v5k-s"), span.hasPrefix(stem + "っ") {
+      score -= 6
+    }
     if tags.contains("v5s") {
       // Direct continuative or passive, also possible with a suru compound.
       if span.hasPrefix(stem + "し") { score += 3 }

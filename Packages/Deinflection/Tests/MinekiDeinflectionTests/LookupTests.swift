@@ -116,3 +116,10 @@ private let japanese = JapaneseDeinflector()
     #expect(japanese.ranked([other, first], for: text) == [first, other])
   }
 }
+
+@Test func broadGodanRankingRespectsGemination() {
+  let regular = JapaneseEntry(spelling: "かく", tags: ["v5k"], common: true)
+  let geminated = JapaneseEntry(spelling: "かう", tags: ["v5u"])
+  #expect(japanese.ranked([regular, geminated], for: "かった").first == geminated)
+  #expect(japanese.ranked([regular, geminated], for: "かいた").first == regular)
+}
