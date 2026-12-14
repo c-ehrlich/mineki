@@ -1,0 +1,232 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100000000000000000000001 /* Dictionaries in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000001 /* Dictionaries */; };
+		100000000000000000000002 /* MinekiCore in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000002 /* MinekiCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		100000000000000000000003 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 100000000000000000000004 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 400000000000000000000001;
+			remoteInfo = Mineki;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		300000000000000000000001 /* Mineki.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Mineki.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		300000000000000000000002 /* MinekiTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MinekiTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		300000000000000000000003 /* Mineki */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Mineki; sourceTree = "<group>"; };
+		300000000000000000000004 /* MinekiTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = MinekiTests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		500000000000000000000001 = {
+			isa = PBXFrameworksBuildPhase;
+			files = (100000000000000000000001, 100000000000000000000002,);
+		};
+		500000000000000000000002 = {isa = PBXFrameworksBuildPhase; files = (); };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		300000000000000000000005 = {
+			isa = PBXGroup;
+			children = (300000000000000000000003, 300000000000000000000004, 300000000000000000000006,);
+			sourceTree = "<group>";
+		};
+		300000000000000000000006 /* Products */ = {
+			isa = PBXGroup;
+			children = (300000000000000000000001, 300000000000000000000002,);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		400000000000000000000001 /* Mineki */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000000000000000000001;
+			buildPhases = (500000000000000000000003, 500000000000000000000001, 500000000000000000000005,);
+			dependencies = ();
+			fileSystemSynchronizedGroups = (300000000000000000000003,);
+			name = Mineki;
+			packageProductDependencies = (200000000000000000000001, 200000000000000000000002,);
+			productName = Mineki;
+			productReference = 300000000000000000000001;
+			productType = "com.apple.product-type.application";
+		};
+		400000000000000000000002 /* MinekiTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000000000000000000002;
+			buildPhases = (500000000000000000000004, 500000000000000000000002,);
+			dependencies = (100000000000000000000005,);
+			fileSystemSynchronizedGroups = (300000000000000000000004,);
+			name = MinekiTests;
+			productName = MinekiTests;
+			productReference = 300000000000000000000002;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		100000000000000000000004 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2630; };
+			buildConfigurationList = 600000000000000000000003;
+			developmentRegion = en;
+			knownRegions = (en, Base,);
+			mainGroup = 300000000000000000000005;
+			packageReferences = (200000000000000000000003,);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 300000000000000000000006;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (400000000000000000000001, 400000000000000000000002,);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		500000000000000000000005 = {isa = PBXResourcesBuildPhase; files = (); };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		500000000000000000000003 = {isa = PBXSourcesBuildPhase; files = (); };
+		500000000000000000000004 = {isa = PBXSourcesBuildPhase; files = (); };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		100000000000000000000005 = {isa = PBXTargetDependency; target = 400000000000000000000001; targetProxy = 100000000000000000000003; };
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		700000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = "Automatic";
+				CURRENT_PROJECT_VERSION = "1";
+				GENERATE_INFOPLIST_FILE = "YES";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take a context photo for a vocabulary card.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a spoken sentence for your vocabulary card.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = "1.0";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.cehrlich.mineki";
+			};
+			name = Debug;
+		};
+		700000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = "Automatic";
+				CURRENT_PROJECT_VERSION = "1";
+				GENERATE_INFOPLIST_FILE = "YES";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take a context photo for a vocabulary card.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a spoken sentence for your vocabulary card.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = "1.0";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.cehrlich.mineki";
+			};
+			name = Release;
+		};
+		700000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = "YES";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.cehrlich.mineki.tests";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mineki.app/Mineki";
+			};
+			name = Debug;
+		};
+		700000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = "YES";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.cehrlich.mineki.tests";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mineki.app/Mineki";
+			};
+			name = Release;
+		};
+		700000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = "YES";
+				ENABLE_TESTABILITY = "YES";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				ONLY_ACTIVE_ARCH = "YES";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = "iphoneos";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = "6.0";
+				TARGETED_DEVICE_FAMILY = "1";
+			};
+			name = Debug;
+		};
+		700000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = "YES";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = "iphoneos";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_COMPILATION_MODE = "wholemodule";
+				SWIFT_VERSION = "6.0";
+				TARGETED_DEVICE_FAMILY = "1";
+				VALIDATE_PRODUCT = "YES";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		600000000000000000000001 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (700000000000000000000001, 700000000000000000000002,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (700000000000000000000003, 700000000000000000000004,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000000000000000000003 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (700000000000000000000005, 700000000000000000000006,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		200000000000000000000003 = {isa = XCLocalSwiftPackageReference; relativePath = ../..; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		200000000000000000000001 /* Dictionaries */ = {isa = XCSwiftPackageProductDependency; productName = Dictionaries; };
+		200000000000000000000002 /* MinekiCore */ = {isa = XCSwiftPackageProductDependency; productName = MinekiCore; };
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 100000000000000000000004;
+}
