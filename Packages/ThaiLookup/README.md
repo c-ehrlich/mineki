@@ -118,8 +118,9 @@ swift test -c release
 python3 -B -m unittest discover -s Tools
 ```
 
-[Baseline methodology](Benchmark.md) and [updated results](CorpusBenchmark.md)
-include comparisons, limitations and input licenses. The benchmark reads local files only. To reproduce it,
+[Baseline methodology](Benchmark.md), [profile results](CorpusBenchmark.md)
+and the [fiction transfer check](FictionBenchmark.md) include comparisons,
+limitations and input licenses. The benchmark reads local files only. To reproduce it,
 place the following pinned files in a temporary directory outside the checkout.
 Use the filenames shown here.
 
