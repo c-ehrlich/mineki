@@ -19,8 +19,18 @@ struct SentenceText: View {
 }
 
 struct SentenceEditor: View {
+  enum Mode: Identifiable {
+    case manual, recorded
+    var id: Self { self }
+
+    func shouldTranscribe(_ draft: CardDraft) -> Bool {
+      self == .recorded && draft.recording != nil
+        && draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+  }
+
   let draft: CardDraft
-  let apply: (String, String?) -> Void
+  let apply: (String, SentenceWord?) -> Void
   @State private var text: String
   @State private var suggestions: [SentenceWord] = []
   @State private var audio = SentenceAudio()
@@ -31,10 +41,11 @@ struct SentenceEditor: View {
   @Environment(DictionaryLibrary.self) private var dictionaries
   @FocusState private var editing: Bool
 
-  init(draft: CardDraft, apply: @escaping (String, String?) -> Void) {
+  init(draft: CardDraft, mode: Mode, apply: @escaping (String, SentenceWord?) -> Void) {
     self.draft = draft
     self.apply = apply
     _text = State(initialValue: draft.sentence)
+    _transcribing = State(initialValue: mode.shouldTranscribe(draft))
   }
 
   var body: some View {
@@ -49,7 +60,7 @@ struct SentenceEditor: View {
             if transcribing {
               HStack {
                 ProgressView()
-                Text("Transcribing…")
+                Text("Transcribing on this iPhone…")
                 Spacer()
                 Button("Stop") { transcribing = false }.buttonStyle(.borderless)
               }
@@ -74,32 +85,36 @@ struct SentenceEditor: View {
         }
         if !suggestions.isEmpty {
           Section {
-            ForEach(suggestions, id: \.word) { suggestion in
+            ForEach(suggestions) { suggestion in
               Button {
-                finish(word: suggestion.word)
+                finish(word: suggestion)
               } label: {
                 HStack(spacing: 12) {
                   VStack(alignment: .leading, spacing: 2) {
-                    Text(suggestion.word).font(.headline).foregroundStyle(.primary)
+                    Text(suggestion.label).font(.headline).foregroundStyle(.primary)
                     if let meaning = suggestion.meaning {
                       Text(meaning).font(.subheadline).foregroundStyle(.secondary)
                     }
                   }
                   Spacer()
-                  Image(systemName: suggestion.word == draft.term ? "checkmark" : "arrow.up.left")
-                    .foregroundStyle(Color.accentColor).accessibilityHidden(true)
+                  Image(
+                    systemName: suggestion.headword == draft.term ? "checkmark" : "arrow.up.left"
+                  )
+                  .foregroundStyle(Color.accentColor).accessibilityHidden(true)
                 }
                 .frame(minHeight: 36)
                 .contentShape(Rectangle())
               }
               .buttonStyle(.plain)
               .accessibilityHint("Use this word on the card")
-              .accessibilityAddTraits(suggestion.word == draft.term ? .isSelected : [])
+              .accessibilityAddTraits(suggestion.headword == draft.term ? .isSelected : [])
             }
           } header: {
             Text("Choose a Word")
           } footer: {
-            Text("Tap a word to look it up. Done saves the sentence without changing the word.")
+            Text(
+              "Choose a word or expression to add it and its definitions. Tap Done to keep your current word."
+            )
           }
           .disabled(transcribing)
         }
@@ -151,7 +166,7 @@ struct SentenceEditor: View {
     let revision: Int
   }
 
-  private func finish(word: String?) {
+  private func finish(word: SentenceWord?) {
     apply(text.trimmingCharacters(in: .whitespacesAndNewlines), word)
     dismiss()
   }
