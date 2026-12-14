@@ -162,8 +162,13 @@ def verify_lookup(runner, data, forms, index, common, ranked, raw=None):
     entries = {w: dict(spelling=w, tags=index[w], common=w in common) for w in keys if w in index}
     headwords = {k: v for k, v in raw.items() if k in keys} if raw else None
     batch = json.dumps(dict(terms=terms, entries=entries, headwords=headwords)).encode()
-    results = json.loads(subprocess.check_output([runner, "--lookup"], input=batch))
-    for position, mode in enumerate(("whole", "prefix")):
+    modes = ["whole", "prefix"]
+    command = [runner, "--lookup"]
+    if "window" in ranked:
+        command.append("--windows")
+        modes.append("window")
+    results = json.loads(subprocess.check_output(command, input=batch))
+    for position, mode in enumerate(modes):
         for group in data:
             for row in ranked[mode]["swift"][group]["rows"]:
                 if results[row["term"]][position] != row["found"]:
@@ -217,7 +222,23 @@ def compare_reference(report, reference):
     return passed
 
 
-def compete(data, engines, flags, index, common, runner, broad):
+def window_matches(term, ordered, index, common):
+    # Keep all spans until the ranker chooses a boundary.
+    return [dict(span=p, entry=dict(spelling=w, tags=index[w], common=w in common))
+            for p in reversed(prefixes(term)) for w in ordered[p]]
+
+
+def rank_windows(runner, data, ordered, index, common):
+    terms = sorted({t for rows in data.values() for _, t, _ in rows})
+    payload = {t: window_matches(t, ordered, index, common) for t in terms}
+    results = json.loads(subprocess.check_output([runner, "--rank-windows"], input=json.dumps(payload).encode()))
+    for term, matches in payload.items():
+        if sorted(results[term]) != sorted({m["entry"]["spelling"] for m in matches}):
+            raise ValueError(f"Window ranking changed the spellings for {term}")
+    return results
+
+
+def compete(data, engines, flags, index, common, runner, broad, windows=False):
     matches = {name: {t: accepted(t, forms, index, flags if name == "yomitan" else None, broad)
                       for t, forms in forms_by_term.items()}
                for name, forms_by_term in engines.items()}
@@ -226,6 +247,8 @@ def compete(data, engines, flags, index, common, runner, broad):
     print("order    mode    engine        recall    top-1     MRR    extra   any extra")
     for method in ("simple", "ranked"):
         results[method] = modes = {"whole": {}, "prefix": {}}
+        if windows and method == "ranked":
+            modes["window"] = {}
         for name, by_term in matches.items():
             if method == "simple":
                 ordered = {t: sorted(ws, key=lambda w: (w != t, w not in common, w))
@@ -233,7 +256,8 @@ def compete(data, engines, flags, index, common, runner, broad):
             else:
                 ordered = {t: [w for w in ranking[t] if w in ws] for t, ws in by_term.items()}
             for mode in modes:
-                stats = summarize(data, ordered, mode == "prefix")
+                inputs = rank_windows(runner, data, ordered, index, common) if mode == "window" else ordered
+                stats = summarize(data, inputs, mode == "prefix")
                 modes[mode][name] = stats
                 print(f"{method:8} {mode:7} {name:10} " +
                       " ".join(f"{stats['balanced'][m]:8.4f}" for m in METRICS))
@@ -284,7 +308,7 @@ def coverage_audit(report, index, sources):
     return ceiling
 
 
-def evaluate(data, split, lexicon, reference=None, broad=False, timing=False):
+def evaluate(data, split, lexicon, reference=None, broad=False, timing=False, *, windows=False):
     """Run all engines once for the union of requested spellings and their prefixes."""
     terms = sorted({p for rows in data.values() for _, t, _ in rows for p in prefixes(t)})
     path = CACHE / f"competition-{split}.txt"
@@ -322,7 +346,7 @@ def evaluate(data, split, lexicon, reference=None, broad=False, timing=False):
             raw = {}
         sources = supplement(keys, index, japanese, english, raw)
     include_fragments(swift, fragments, index, broad)
-    report = compete(data, engines, yt["flags"], index, common, runner, broad)
+    report = compete(data, engines, yt["flags"], index, common, runner, broad, windows)
     if not broad:
         verify_lookup(runner, data, engines["swift"], index, common, report["ranked"], raw)
     # Only after ranking, check whether a missing target would have a

@@ -59,6 +59,31 @@ prefixes longest first. The longest accepted match wins for each spelling.
 The closure runs at most once per key per call, including misses. Errors
 propagate. Callers own segmentation and dictionary data.
 
+## When the word ending is unknown
+
+Use `lookupWindow` on a short slice that starts at the word of interest.
+It can rank a lexical unit ahead of a longer phrase. For example, a reader
+looking up the first word in 予約しました may want the verbal noun 予約.
+
+```swift
+let index = [
+  "予約": JapaneseEntry(spelling: "予約", tags: ["n", "vs"], common: true),
+  "予約する": JapaneseEntry(spelling: "予約する", tags: ["vs-i"], common: true),
+]
+let hits = JapaneseDeinflector().lookupWindow("予約しました。") { index[$0] }
+// 予約 comes first, with 予約する still available.
+```
+
+The method considers the same validated spellings as prefix lookup and
+queries each key at most once. It can promote one result and return its
+shorter matched span. The remaining spellings retain their relative order.
+The heuristic looks at conjugations, following particles, script changes
+and noun components. It can split a useful compound. Use
+`lookup(_:includingPrefixes:entry:)` with `includingPrefixes: true` when
+the longest available span should win. For custom candidate sources,
+`rankedWindow(_:in:)` expects validated hits in longest-first order with
+each span already ranked. Include repeated spellings across spans.
+
 ## Adding dictionary coverage
 
 If your primary index lacks a key, you can supply records from a second
