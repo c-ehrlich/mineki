@@ -27,10 +27,12 @@ def distinct(rows):
     return [(g, t, targets[g, t]) for g, t in sorted(targets)]
 
 
-def collect(tagger):
+def collect(tagger, sources=None):
     works = {}
     sample = defaultdict(list)
-    for name, text in texts():
+    if sources is None:
+        sources = texts()
+    for name, text in sources:
         views = {"bare": [], "joined": []}
         for number, line in enumerate(text.splitlines()):
             words = list(tokens(tagger, line))

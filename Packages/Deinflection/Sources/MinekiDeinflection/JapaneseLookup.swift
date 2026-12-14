@@ -17,9 +17,14 @@ public struct JapaneseEntry: Hashable, Sendable, Codable {
   }
 }
 
-public struct JapaneseMatch: Sendable, Equatable {
+public struct JapaneseMatch: Sendable, Equatable, Codable {
   public let span: String
   public let entry: JapaneseEntry
+
+  public init(span: String, entry: JapaneseEntry) {
+    self.span = span
+    self.entry = entry
+  }
 }
 
 extension JapaneseDeinflector {
@@ -45,6 +50,15 @@ extension JapaneseDeinflector {
     _ text: String, includingPrefixes: Bool = false,
     entry: (String) throws -> JapaneseEntry?
   ) rethrows -> [JapaneseMatch] {
+    try scan(text, includingPrefixes: includingPrefixes, keepRepeatedSpans: false, entry: entry)
+  }
+
+  // Window ranking needs to see the same spelling at multiple boundaries
+  // before choosing the best span. Dictionary reads are still shared.
+  func scan(
+    _ text: String, includingPrefixes: Bool, keepRepeatedSpans: Bool,
+    entry: (String) throws -> JapaneseEntry?
+  ) rethrows -> [JapaneseMatch] {
     var span = text
     // Several conjugations and prefixes can reach the same dictionary key.
     var cache: [String: JapaneseEntry] = [:]
@@ -52,6 +66,7 @@ extension JapaneseDeinflector {
     var found: Set<String> = []
     var result: [JapaneseMatch] = []
     while !span.isEmpty {
+      if keepRepeatedSpans { found.removeAll(keepingCapacity: true) }
       var matches: [JapaneseEntry] = []
       // A matching spelling already emitted by a longer prefix still
       // blocks a speculative reading of this span.
