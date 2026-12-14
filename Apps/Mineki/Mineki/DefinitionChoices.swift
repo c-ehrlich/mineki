@@ -18,6 +18,8 @@ struct MeaningLine: Hashable, Codable {
 
 struct DefinitionChoices: Equatable {
   var groups: [[MeaningLine]] = []
+  // Keep the contextual ranking from a sentence until the dictionary list changes.
+  var sentenceRevision: Int?
   var preserveSelection = false
   private(set) var selection: [MeaningLine]?
   var checked: [MeaningLine] { selection ?? [] }

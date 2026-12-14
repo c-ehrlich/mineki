@@ -105,6 +105,7 @@ struct SentenceTests {
       let clip = Data([1, 2, 3])
       var draft = CardDraft(language: language, recording: clip)
       draft.applySentence(sentence, selection: choice)
+      #expect(draft.choices.sentenceRevision == library.revision)
       #expect(draft.term == headword)
       #expect(draft.sentence == sentence)
       #expect(draft.recording == clip)
@@ -114,9 +115,76 @@ struct SentenceTests {
       draft.applySentence(sentence, selection: choice)
       #expect(draft.selected == [meaning])
       draft.applySentence("edited", selection: nil)
+      #expect(draft.choices.sentenceRevision == library.revision)
       #expect(draft.term == headword)
       #expect(draft.selected == [meaning])
+      draft.changeLookup(word: "changed", language: language)
+      #expect(draft.choices.sentenceRevision == nil)
     }
+  }
+
+  @MainActor @Test func focusUsesOriginalOffsetsForRepeatedWordsAndSelections() async throws {
+    let library = try sampleLibrary()
+    let text = "🥭 Sweet, sweet mango!"
+    let second = (text as NSString).range(of: "sweet")
+    let focused = await SentenceWord.suggestions(
+      in: text, language: .english, dictionaries: library, target: .tap(second.location + 2))
+    #expect(focused.map(\.ranges) == [[second]])
+    let selection = (text as NSString).range(of: "sweet mango")
+    let selected = await SentenceWord.suggestions(
+      in: text, language: .english, dictionaries: library, target: .selection(selection))
+    #expect(selected.map(\.word) == ["sweet mango", "sweet", "mango"])
+    for bad in [
+      LookupTarget.tap(-1), .tap(text.utf16.count), .selection(NSRange(location: 1, length: 4)),
+      .selection(NSRange(location: NSNotFound, length: 1)),
+    ] {
+      let invalid = await SentenceWord.suggestions(
+        in: text, language: .english, dictionaries: library, target: bad)
+      #expect(invalid.isEmpty)
+    }
+
+    let thai = "🥭มะม่วงลูกนี้หวานอร่อยมาก"
+    let sweet = (thai as NSString).range(of: "หวาน")
+    let thaiResults = await SentenceWord.suggestions(
+      in: thai, language: .thai, dictionaries: library, target: .tap(sweet.location + 1))
+    #expect(thaiResults.first?.ranges == [sweet])
+    #expect(thaiResults.first?.meaning == "sweet")
+    let japanese = "🍎猫が食べる。"
+    let verb = (japanese as NSString).range(of: "食べる")
+    let japaneseResults = await SentenceWord.suggestions(
+      in: japanese, language: .japanese, dictionaries: library, target: .tap(NSMaxRange(verb) - 1))
+    #expect(japaneseResults.first?.ranges == [verb])
+    #expect(japaneseResults.first?.meaning == "to eat")
+  }
+
+  @MainActor @Test func focusOnEitherHalfOfSeparatedVerbKeepsObjectIndependent() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let library = try DictionaryLibrary(
+      store: DictionaryStore(directory: folder.appending(path: "Dictionaries")), defaults: defaults)
+    await library.load(archives: [])
+    for word in ["pick up", "up", "pick"] {
+      try await library.importArchive(
+        dictionaryFixture(
+          in: folder, title: word,
+          meaning: "Meaning of " + word, word: word), for: .english)
+    }
+    let text = "📚 They picked it up."
+    let pieces = ["picked", "up"].map { (text as NSString).range(of: $0) }
+    for part in pieces {
+      let suggestions = await SentenceWord.suggestions(
+        in: text, language: .english, dictionaries: library, target: .tap(part.location))
+      #expect(suggestions.first?.headword == "pick up")
+      #expect(suggestions.first?.ranges == pieces)
+      #expect(suggestions.contains { $0.ranges == [part] })
+    }
+    let object = (text as NSString).range(of: "it")
+    let suggestions = await SentenceWord.suggestions(
+      in: text, language: .english, dictionaries: library, target: .tap(object.location))
+    #expect(suggestions.map(\.word) == ["it"])
   }
 
   @Test func speechRequiresLocalProcessingForEveryLanguage() {

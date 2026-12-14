@@ -1,3 +1,4 @@
+import Dictionaries
 import SwiftUI
 
 struct SentenceText: View {
@@ -32,6 +33,8 @@ struct SentenceEditor: View {
   let draft: CardDraft
   let apply: (String, SentenceWord?) -> Void
   @State private var text: String
+  @State private var target: LookupTarget?
+  @State private var enteringText: Bool
   @State private var suggestions: [SentenceWord] = []
   @State private var audio = SentenceAudio()
   @State private var transcribing = false
@@ -45,6 +48,7 @@ struct SentenceEditor: View {
     self.draft = draft
     self.apply = apply
     _text = State(initialValue: draft.sentence)
+    _enteringText = State(initialValue: draft.sentence.isEmpty)
     _transcribing = State(initialValue: mode.shouldTranscribe(draft))
   }
 
@@ -79,10 +83,37 @@ struct SentenceEditor: View {
           }
         }
 
-        Section(draft.language.rawValue) {
-          TextField("Type or paste a sentence", text: $text, axis: .vertical)
-            .lineLimit(2...6).font(.title3).focused($editing).disabled(transcribing)
-        }
+        Section {
+          if enteringText {
+            TextField("Type or paste a sentence", text: $text, axis: .vertical)
+              .lineLimit(2...6).font(.title3).focused($editing).disabled(transcribing)
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+              Button("Look Up in Sentence", systemImage: "text.magnifyingglass") {
+                editing = false
+                enteringText = false
+              }.disabled(transcribing)
+            }
+          } else {
+            SentenceReader(
+              text: text, highlights: target == nil ? [] : suggestions.first?.ranges ?? [],
+              target: $target
+            )
+            .frame(minHeight: 76, maxHeight: 220)
+            HStack {
+              Button("Edit Text", systemImage: "pencil") {
+                target = nil
+                enteringText = true
+                editing = true
+              }
+              Spacer()
+              if target != nil { Button("All Words") { target = nil } }
+            }.buttonStyle(.borderless)
+          }
+        } header: {
+          Text(draft.language.rawValue)
+        } footer: {
+          if !enteringText { Text("Tap a word or select a phrase to narrow the list.") }
+        }.disabled(transcribing)
         if !suggestions.isEmpty {
           Section {
             ForEach(suggestions) { suggestion in
@@ -132,14 +163,17 @@ struct SentenceEditor: View {
       }
       .interactiveDismissDisabled(text != draft.sentence)
       .onAppear { editing = text.isEmpty && draft.recording == nil }
-      .task(id: SuggestionRequest(text: text, revision: dictionaries.revision)) {
+      .task(id: SuggestionRequest(text: text, revision: dictionaries.revision, target: target)) {
         suggestions = []
         guard !text.isEmpty else { return }
         let sentence = text
-        do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+        let focus = target
+        if enteringText {
+          do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+        }
         let results = await SentenceWord.suggestions(
-          in: sentence, language: draft.language, dictionaries: dictionaries)
-        guard !Task.isCancelled, text == sentence else { return }
+          in: sentence, language: draft.language, dictionaries: dictionaries, target: focus)
+        guard !Task.isCancelled, text == sentence, target == focus else { return }
         suggestions = results
       }
       .task(id: transcribing) {
@@ -151,7 +185,9 @@ struct SentenceEditor: View {
           let result = try await SentenceTranscription.transcribe(
             recording, language: draft.language)
           guard !Task.isCancelled else { return }
+          target = nil
           text = result
+          enteringText = false
         } catch {
           guard !Task.isCancelled else { return }
           self.error = error.localizedDescription
@@ -164,6 +200,7 @@ struct SentenceEditor: View {
   private struct SuggestionRequest: Equatable {
     let text: String
     let revision: Int
+    let target: LookupTarget?
   }
 
   private func finish(word: SentenceWord?) {

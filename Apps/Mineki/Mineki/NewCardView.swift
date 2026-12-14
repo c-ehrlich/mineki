@@ -310,10 +310,14 @@ struct NewCardView: View {
 
   private func loadDefinitions() async {
     let key = lookup
-    guard !showingLookup, key.revision > 0, !key.term.isEmpty else { return }
+    guard !showingLookup, key.revision > 0, !key.term.isEmpty,
+      draft.choices.sentenceRevision != key.revision
+    else { return }
     do {
       let entries = try await dictionaries.lookup(key.term, in: key.language)
-      guard !Task.isCancelled, key == lookup else { return }
+      guard !Task.isCancelled, key == lookup, draft.choices.sentenceRevision != key.revision else {
+        return
+      }
       let previous = draft.choices.preserveSelection ? draft.choices.selection : nil
       draft.choices = DefinitionChoices(entries: entries, previous: previous)
     } catch {
