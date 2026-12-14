@@ -37,3 +37,8 @@ public protocol OutboxStore: NoteBuffer, AudioCheckpoint {
   func outstanding() async throws -> [OutboxItem]
   func setState(_ state: DeliveryState, for id: UUID) async throws
 }
+
+public protocol CatalogCache: Sendable {
+  func saveCatalog(_ catalog: AnkiCatalog) async throws
+  func cachedCatalog() async throws -> AnkiCatalog?
+}

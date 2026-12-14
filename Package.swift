@@ -15,14 +15,16 @@ let package = Package(
     .library(name: "Delivery", targets: ["Delivery"]),
   ],
   targets: [
+    .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
     .target(name: "MinekiCore"),
     .target(name: "Dictionaries", dependencies: ["MinekiCore"]),
     .target(name: "WordAudio", dependencies: ["MinekiCore"]),
     .target(name: "Recording", dependencies: ["MinekiCore"]),
     .target(name: "Composer", dependencies: ["MinekiCore", "Dictionaries"]),
-    .target(name: "Outbox", dependencies: ["MinekiCore"]),
+    .target(name: "Outbox", dependencies: ["MinekiCore", "CSQLite"]),
     .target(name: "AnkiConnect", dependencies: ["MinekiCore"]),
     .target(name: "Delivery", dependencies: ["MinekiCore", "WordAudio", "Outbox", "AnkiConnect"]),
+    .testTarget(name: "OutboxTests", dependencies: ["MinekiCore", "Outbox"]),
     .testTarget(name: "ComposerTests", dependencies: ["MinekiCore", "Composer", "Dictionaries"]),
     .testTarget(
       name: "DeliveryTests",

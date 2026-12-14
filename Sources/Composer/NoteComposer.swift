@@ -3,7 +3,7 @@ import Foundation
 import MinekiCore
 
 public struct NoteComposer: Sendable {
-  public enum ConfigurationError: Error { case overlappingFields }
+  public enum ConfigurationError: Error { case overlappingFields, noRecordingField }
 
   public let expressionField: String
   public let readingField: String?
@@ -47,5 +47,33 @@ public struct NoteComposer: Sendable {
     text.replacingOccurrences(of: "&", with: "&amp;")
       .replacingOccurrences(of: "<", with: "&lt;")
       .replacingOccurrences(of: ">", with: "&gt;")
+  }
+}
+
+extension NoteComposer {
+  /// Use the last complete catalog even when the laptop is unavailable.
+  public static func draft(
+    for entry: LookupEntry, selecting selection: [Definition]? = nil,
+    preset: MiningPreset, catalog: AnkiCatalog, recording: AudioFile? = nil
+  ) throws -> NoteDraft {
+    guard entry.profile.language == preset.language else {
+      throw AnkiCatalog.MappingError.wrongLanguage
+    }
+    let fields = [
+      preset.expression, preset.definition, preset.reading, preset.pronunciation, preset.recording,
+    ]
+    try catalog.validate(
+      deck: preset.deck, noteType: preset.noteType, fields: fields.compactMap { $0 })
+    let composer = try NoteComposer(
+      expressionField: preset.expression, readingField: preset.reading,
+      definitionField: preset.definition)
+    var draft = composer.draft(
+      for: entry, selecting: selection, deck: preset.deck,
+      noteType: preset.noteType, automaticAudioField: preset.pronunciation)
+    if let recording {
+      guard let field = preset.recording else { throw ConfigurationError.noRecordingField }
+      draft.attachments.append(AudioAttachment(field: field, audio: .local(recording)))
+    }
+    return draft
   }
 }

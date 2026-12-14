@@ -22,8 +22,12 @@ public struct AnkiNote: Equatable, Sendable {
 public protocol AnkiClient: Sendable {
   func sync() async throws
   func findNotes(tag: String) async throws -> [Int64]
-  /// Validate deck, note type and fields first. Return false for duplicates.
+  /// The caller validates field names against the catalog. Return false only for duplicates.
   func canAdd(_ note: AnkiNote) async throws -> Bool
   func storeMediaFile(_ file: AudioFile) async throws
   func add(_ note: AnkiNote) async throws -> Int64
+}
+
+public protocol CatalogProvider: Sendable {
+  func fetchCatalog() async throws -> AnkiCatalog
 }

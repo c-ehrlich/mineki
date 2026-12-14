@@ -71,3 +71,29 @@ private let entry = LookupEntry(
   #expect(query.sourceIDs == ["uk", "us"])
   #expect(query.word == word)
 }
+
+@Test func presetUsesCachedFieldsAndRejectsIncompatibleMappings() throws {
+  let catalog = AnkiCatalog(
+    decks: ["Japanese": 1],
+    noteTypes: [
+      "JP": .init(id: 2, fields: ["Expression", "Reading", "Definition", "Recording"])
+    ])
+  var preset = MiningPreset(
+    name: "Vocabulary", language: .japanese, deck: "Japanese",
+    noteType: "JP", expression: "Expression", definition: "Definition",
+    reading: "Reading", recording: "Recording")
+  let recording = AudioFile(format: .m4a)
+  let draft = try NoteComposer.draft(
+    for: entry, preset: preset, catalog: catalog, recording: recording)
+  #expect(draft.fields["Expression"] == "猫 &amp; 犬")
+  #expect(draft.fields["Reading"] == "ねこ &lt; いぬ")
+  #expect(draft.attachments == [AudioAttachment(field: "Recording", audio: .local(recording))])
+  preset.definition = "OldField"
+  #expect(throws: AnkiCatalog.MappingError.missingField("OldField")) {
+    try NoteComposer.draft(for: entry, preset: preset, catalog: catalog)
+  }
+  preset.language = .english
+  #expect(throws: AnkiCatalog.MappingError.wrongLanguage) {
+    try NoteComposer.draft(for: entry, preset: preset, catalog: catalog)
+  }
+}

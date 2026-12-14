@@ -10,11 +10,13 @@ AnkiConnect over Tailscale and handles AnkiWeb sync. Review stays in Anki.
 Open [Package.swift](Package.swift) in Xcode or run `swift test` with Swift 6.
 For a single module, use `swift build --target WordAudio` or
 `swift test --filter DeliveryTests`. No credentials, dictionaries or live Anki
-profile are needed for the tests.
+profile are needed for the tests. On macOS and Linux the HTTP tests start
+isolated local servers using Python 3. Linux also needs SQLite development
+headers (`libsqlite3-dev` on Debian).
 
-The package contains the interfaces, note composer and pre-delivery audio
-preparation. The iOS app, share extension, storage and service implementations
-are still to come.
+The package implements note composition, SQLite storage, shared media,
+AnkiConnect discovery and delivery. The iOS app, share extension, dictionary
+engine, pronunciation provider and microphone recorder are still to come.
 
 ## Modules
 
@@ -29,7 +31,7 @@ worker or contacting the laptop.
 | [Composer](Sources/Composer) | Map definitions into editable Anki fields | MinekiCore, Dictionaries |
 | [WordAudio](Sources/WordAudio) | List voices from a local index and resolve a choice from cache or S3 | MinekiCore |
 | [Recording](Sources/Recording) | Record, finish or cancel a microphone clip | MinekiCore |
-| [Outbox](Sources/Outbox) | Queue captured notes, track delivery state and save resolved audio | MinekiCore |
+| [Outbox](Sources/Outbox) | Persist notes, media, delivery state, settings and cached metadata | MinekiCore, system SQLite |
 | [AnkiConnect](Sources/AnkiConnect) | Talk to desktop Anki and upload completed notes and files | MinekiCore |
 | [Delivery](Sources/Delivery) | Prepare notes and coordinate retries, duplicate checks and sync | MinekiCore, WordAudio, Outbox, AnkiConnect |
 
@@ -60,6 +62,64 @@ switch profiles while offline.
 - Render sound markers only when preparing the Anki payload. Persisting those
   markers in the draft would append them again on retry.
 
-Next, implement the SQLite outbox and shared media directory, then exercise
-delivery against a fake Anki client before trying a disposable desktop profile.
-See [stack research](docs/stack-research.md) for the proposed sync sequence.
+## Setup and delivery
+
+Open `SQLiteOutbox(directory:)` in the app and extension using the same App
+Group directory. Each has its own connection. The store manages a versioned
+database and a `Media` directory. Use a separate directory for mock data so
+test notes cannot end up in a real collection.
+
+1. Configure `HTTPAnkiClient` with the laptop endpoint, optional API key and
+   `store.media`. Call `checkConnection()` and `DeliveryWorker.refreshCatalog()`.
+   The latter replaces the cached decks, note types and ordered fields only
+   after all requests succeed.
+2. Save profiles and named mining presets with `saveSettings(_:)`. Compose
+   offline using the cached catalog. Each draft keeps its own deck, note type
+   and mapped fields. Save recordings with `store.media.save` before enqueueing.
+3. The app owns a single `DeliveryWorker`. Call `flush()` to sync the laptop,
+   refresh metadata, check duplicates, upload files and add notes in capture
+   order. A final successful sync response marks sent notes confirmed.
+   This records the AnkiConnect response, not independent verification on AnkiWeb.
+4. Retry a network failure by calling `flush()` again. The worker checks the
+   delivery tag of an interrupted add before resending. Missing audio,
+   renamed fields and duplicates stay visible in `outstanding()` for review.
+   Use `requeue(id:replacingDraft:)` to repair failed notes or omit missing audio.
+   Automatic retry scheduling and the review UI remain future work.
+
+## Local development server
+
+Run `python3 Tools/mock_anki.py` from the repository root. It listens only
+on `http://127.0.0.1:18765/` and starts with English, Japanese and Thai decks.
+Inspect `/state` for the catalog, action log, notes and SHA-256 media hashes.
+Restart to clear all data. The [mock](Tools/mock_anki.py) implements the v6
+actions Mineki uses. Sync is a no-op and duplicate detection compares trimmed
+first fields within a note type. It never connects to desktop Anki or AnkiWeb.
+
+```sh
+curl -sS http://127.0.0.1:18765/ -H 'Content-Type: application/json' \
+  -d '{"action":"modelNamesAndIds","version":6}'
+curl -sS http://127.0.0.1:18765/state
+# Save the next note but return HTTP 503 instead of its ID.
+curl -sS http://127.0.0.1:18765/mock -d '{"fault":"afterAdd"}'
+```
+
+Use `{"fault":"push"}` to fail the first sync after an add, or an action name
+such as `{"fault":"storeMediaFile"}` to fail the next matching invocation.
+Pass `--key test-only` to exercise authentication with a dummy key.
+Use `--catalog path/to/catalog.json` to load a custom catalog, or POST
+`{"catalog": ...}` to `/mock` to replace it while the server is running.
+A catalog file has this shape.
+
+```json
+{
+  "decks": {"Japanese": 102},
+  "noteTypes": {
+    "JP Mining": {"id": 202, "fields": ["Expression", "Reading", "Meaning", "Voice"]}
+  }
+}
+```
+
+Run `swift test --filter interruptedDelivery` for the recovery scenarios.
+Tests bind ephemeral ports and leave any manual development server alone.
+Use a disposable desktop Anki profile for the first live compatibility check.
+See [stack research](docs/stack-research.md) for longer-term sync plans.
