@@ -5,6 +5,7 @@ import SwiftUI
 final class SentenceAudio {
   private let session = AVAudioSession.sharedInstance()
   private(set) var recorder: AVAudioRecorder?
+  private(set) var playingWord = false
   private(set) var player: AVAudioPlayer?
   private(set) var requestingAccess = false
 
@@ -65,7 +66,7 @@ final class SentenceAudio {
     (try? AVAudioPlayer(data: data).duration) ?? 0
   }
 
-  func play(_ data: Data) throws {
+  func play(_ data: Data, word: Bool = false) throws {
     guard !busy else { return }
     stopPlaying()
     do {
@@ -73,6 +74,7 @@ final class SentenceAudio {
       try session.setActive(true)
       let audio = try AVAudioPlayer(data: data)
       guard audio.play() else { throw Failure.play }
+      playingWord = word
       player = audio
     } catch {
       deactivate()
@@ -96,7 +98,10 @@ struct SentenceControl: View {
   @Binding var data: Data?
   @Binding var error: String?
   let audio: SentenceAudio
-  var editable = true
+  enum Mode { case record, sentence, word }
+  var mode: Mode = .record
+  private var editable: Bool { mode == .record }
+  private var playing: AVAudioPlayer? { audio.playingWord == (mode == .word) ? audio.player : nil }
   @State private var duration: TimeInterval = 0
   @Environment(\.scenePhase) private var phase
 
@@ -121,19 +126,22 @@ struct SentenceControl: View {
       } else if let data {
         HStack(spacing: 12) {
           Button {
-            if audio.player != nil {
+            if playing != nil {
               audio.stopPlaying()
             } else {
-              do { try audio.play(data) } catch { self.error = error.localizedDescription }
+              do { try audio.play(data, word: mode == .word) } catch {
+                self.error = error.localizedDescription
+              }
             }
           } label: {
-            Image(systemName: audio.player == nil ? "play.circle.fill" : "stop.circle.fill")
+            Image(systemName: playing == nil ? "play.circle.fill" : "stop.circle.fill")
               .font(.largeTitle).frame(width: 44, height: 52)
           }
-          .accessibilityLabel(audio.player == nil ? "Play sentence" : "Stop playback")
+          .accessibilityLabel(
+            playing == nil ? (mode == .word ? "Play word" : "Play sentence") : "Stop playback")
           VStack(alignment: .leading) {
-            Text("Sentence").font(.headline)
-            if let player = audio.player {
+            Text(mode == .word ? "Word" : "Sentence").font(.headline)
+            if let player = playing {
               TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                 ProgressView(value: player.currentTime, total: max(player.duration, 0.01))
                   .accessibilityLabel("Playback")
@@ -184,8 +192,8 @@ struct SentenceControl: View {
       }
       if audio.recorder === recorder { finish() }
     }
-    .task(id: audio.player != nil) {
-      guard let player = audio.player else { return }
+    .task(id: playing) {
+      guard let player = playing else { return }
       while player.isPlaying {
         do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
       }
@@ -218,7 +226,7 @@ struct SentenceControl: View {
   }
 
   private func stop() {
-    audio.stopPlaying()
+    if playing != nil { audio.stopPlaying() }
     if audio.recorder != nil { finish() }
   }
 }

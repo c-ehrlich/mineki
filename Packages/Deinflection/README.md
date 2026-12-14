@@ -19,13 +19,43 @@ let recovered = forms.contains(Candidate(lemma: "叫ぶ", partOfSpeech: "v5b"))
 Empty input returns no candidates. Otherwise the unchanged span comes first with
 a nil tag. Match that spelling against any dictionary entry. For all subsequent
 candidates require both a matching spelling or reading and a compatible tag.
-Several analyses can share a lemma. Results are deterministic and unranked.
-The caller owns segmentation, scanning, dictionary lookup and ranking.
+Several analyses can share a lemma. This low-level API remains deterministic
+and unranked.
+
+## Ranked dictionary lookup
+
+Supply a local spelling or reading index. The closure returns the tags for the
+requested key across its entries and an optional common-word flag. Return nil
+for unknown keys. Use specific JMdict tags such as v5b, v1 and vs-i.
+
+```swift
+let dictionary = [
+  "叫ぶ": JapaneseEntry(spelling: "叫ぶ", tags: ["v5b"], common: true)
+]
+let matches = JapaneseDeinflector().lookup("叫んじゃった。", includingPrefixes: true) {
+  dictionary[$0]
+}
+// matches.first?.span is "叫んじゃった" and its entry spelling is "叫ぶ".
+```
+
+Lookup filters analyses against the supplied POS tags (adj-i also accepts
+adj-ix), then ranks the remaining spellings by grammatical evidence and
+dictionary priority. For example, an irregular verb can explain a sound
+change that also suggests a less likely regular verb. An unchanged noun
+competes with a possible verb stem. The ranking is heuristic and has no
+sentence context. Lexicographic order breaks ties. Use `ranked(_:for:)` for
+an existing list of validated entries.
+
+By default only the complete span is considered. For a short window starting
+at a known word boundary, prefix scanning visits nonempty Swift character
+prefixes longest first. The longest accepted match wins for each spelling.
+The closure runs at most once per key per call, including misses. Errors
+propagate. Callers own segmentation and dictionary data.
 
 ## How Japanese analysis works
 
 The grammar generates endings from consonant-stem vowel rows, vowel stems,
-irregular paradigms and adjective forms. It indexes these by final character.
+irregular paradigms and adjective forms. A reversed trie indexes the suffixes.
 A breadth-first search can peel a further layer when the reconstructed form
 has the class required by that auxiliary. For instance, an inflected completion
 auxiliary can yield a godan verb in う, which in turn permits expansion of the
@@ -39,8 +69,8 @@ stems require kanji or at least two hiragana. For kana-only spans beginning
 with katakana, the engine also tries a hiragana analysis and projects the
 resulting lemmas back to katakana. Supply normalized full-width text. The
 engine tolerates clipped stems and some nonstandard polite endings, so short
-inputs can produce extra plausible readings. For another language implement the public `Deinflector` protocol with
-its own grammar and tag vocabulary.
+inputs can produce extra plausible readings. For another language implement
+the public `Deinflector` protocol with its own grammar and tag vocabulary.
 
 ## Provenance and license
 

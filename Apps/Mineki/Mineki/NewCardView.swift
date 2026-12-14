@@ -6,6 +6,7 @@ import SwiftUI
 struct NewCardView: View {
   @Environment(\.modelContext) private var context
   @AppStorage("studyLanguage") private var language = StudyLanguage.thai
+  var audioSources = AudioSources()
   @State private var draft = CardDraft()
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
@@ -15,6 +16,7 @@ struct NewCardView: View {
   @State private var definitions: [String] = []
   @State private var photoBusy = false
   @State private var library = false
+  @State private var sentenceEditor = false
   @State private var discard = false
   @State private var error: String?
   @State private var confirmation: String?
@@ -48,8 +50,36 @@ struct NewCardView: View {
           Section {
             SentenceControl(data: $draft.recording, error: $error, audio: audio)
               .disabled(photoBusy)
+            Button {
+              audio.stopPlaying()
+              focused = nil
+              sentenceEditor = true
+            } label: {
+              HStack(spacing: 12) {
+                Image(systemName: "text.quote").foregroundStyle(.tint).frame(width: 44)
+                if draft.sentence.isEmpty {
+                  Text(draft.recording == nil ? "Add Sentence Text" : "Transcribe or Type Sentence")
+                    .foregroundStyle(.tint)
+                } else {
+                  SentenceText(sentence: draft.sentence, word: draft.term).lineLimit(3)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                  .foregroundStyle(.tertiary)
+              }
+              .frame(minHeight: 36)
+              .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Edit the sentence or choose a word")
+            .disabled(busy)
           }
           wordSection
+          if !draft.term.isEmpty && !audioSources.ids(for: language).isEmpty {
+            Section {
+              Toggle("Get Word Audio at Sync", isOn: $draft.wantsWordAudio)
+            }
+          }
         }
         .contentMargins(.top, 12, for: .scrollContent)
         .listSectionSpacing(16)
@@ -109,7 +139,14 @@ struct NewCardView: View {
             choose: { word, meaning in
               update(word: word)
               draft.selected = [meaning]
-            }, sentence: draft.term)
+            }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
+        }
+      }
+      .sheet(isPresented: $sentenceEditor) {
+        SentenceEditor(draft: draft) { text, word in
+          confirmation = nil
+          draft.sentence = text
+          if let word { update(word: word) }
         }
       }
       .sheet(isPresented: $library) {
@@ -168,10 +205,12 @@ struct NewCardView: View {
         Button("English Lookup", systemImage: "book") {
           do {
             focused = nil
+            audio.stopPlaying()
             _ = try openEnglishStore()
             showingLookup = true
           } catch { self.error = error.localizedDescription }
         }
+        .disabled(busy)
       }
       if draft.term.isEmpty && !usingEnglish {
         ViewThatFits(in: .horizontal) {
@@ -307,7 +346,9 @@ struct NewCardView: View {
 
   private func save(finishing: Bool) {
     do {
-      try LocalCard.save(draft, finishing: finishing, replacing: editing, in: context)
+      try LocalCard.save(
+        draft, finishing: finishing, replacing: editing,
+        sources: audioSources.ids(for: draft.language), in: context)
       reset()
       confirmation = finishing ? "Card saved on this iPhone" : "Draft saved in Library"
       UIAccessibility.post(notification: .announcement, argument: confirmation)

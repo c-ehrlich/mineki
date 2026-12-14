@@ -1,0 +1,100 @@
+import Foundation
+import MinekiCore
+import SwiftData
+import Testing
+import WordAudio
+
+@testable import Mineki
+
+@MainActor
+struct WordAudioTests {
+  @Test func onlyFinishedOptedInCardsRequestAudio() throws {
+    let container = try ModelContainer(
+      for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let context = container.mainContext
+    var draft = CardDraft(word: "แมว", recording: Data([1]))
+    try LocalCard.save(draft, finishing: false, replacing: nil, sources: ["forvo"], in: context)
+    let saved = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
+    #expect(saved.audioRequest == nil)
+    draft.wantsWordAudio = false
+    try LocalCard.save(draft, finishing: true, replacing: saved, sources: ["forvo"], in: context)
+    #expect(saved.audioRequest == nil)
+    #expect(saved.recording == Data([1]))
+    try LocalCard.save(CardDraft(word: "test"), finishing: true, replacing: nil, in: context)
+    #expect(try context.fetch(FetchDescriptor<LocalCard>()).allSatisfy { $0.audioRequest == nil })
+  }
+
+  @Test func existingCardsCanRequestChangeOrCancelAudio() throws {
+    let container = try ModelContainer(
+      for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let context = container.mainContext
+    try LocalCard.save(CardDraft(word: "กิน"), finishing: true, replacing: nil, in: context)
+    let card = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
+    let date = card.updatedAt
+    #expect(card.audioRequest == nil)
+    try card.requestWordAudio(from: ["forvo"], in: context)
+    #expect(card.audioRequest != nil)
+    card.wordAudioIssue = .noMatch
+    try card.requestWordAudio(from: ["thai"], in: context)
+    #expect(card.wordAudioSources == ["thai"])
+    #expect(card.wordAudioIssue == nil)
+    try card.requestWordAudio(from: [], in: context)
+    #expect(card.audioRequest == nil)
+    #expect(card.updatedAt == date)
+  }
+
+  @Test func syncKeepsCompletedAudioAcrossAnInterruption() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let config = ModelConfiguration(
+      url: folder.appending(path: "Test.store"), cloudKitDatabase: .none)
+    do {
+      let container = try ModelContainer(for: LocalCard.self, configurations: config)
+      let context = container.mainContext
+      for term in ["แมว", "น้ำ", "หวาน", "กิน"] {
+        try LocalCard.save(
+          CardDraft(word: term, recording: Data([1])), finishing: true, replacing: nil,
+          sources: ["th", "forvo"], in: context)
+      }
+      let cards = try context.fetch(FetchDescriptor<LocalCard>())
+      let order = try ["แมว", "น้ำ", "หวาน", "กิน"].map { term in
+        try #require(cards.first { $0.word == term })
+      }
+      do {
+        try await WordAudioView.sync(order, in: context) { request in
+          guard case .automatic(let query) = request else { throw CocoaError(.coderInvalidValue) }
+          #expect(query.sourceIDs == ["th", "forvo"])
+          #expect(query.language == .thai)
+          switch query.word.expression {
+          case "แมว": return .init(data: Data([2]), format: .mp3)
+          case "น้ำ": return nil
+          case "หวาน": throw LocalAudioServer.Failure.unsupportedFormat
+          default: throw URLError(.notConnectedToInternet)
+          }
+        }
+        Issue.record("Expected a connection failure")
+      } catch let error as URLError { #expect(error.code == .notConnectedToInternet) }
+    }
+
+    let container = try ModelContainer(for: LocalCard.self, configurations: config)
+    let context = container.mainContext
+    let cards = try context.fetch(FetchDescriptor<LocalCard>())
+    let ready = try #require(cards.first { $0.word == "แมว" })
+    #expect(ready.wordAudio == Data([2]))
+    #expect(ready.wordAudioFormat == "mp3")
+    #expect(ready.audioRequest == nil)
+    #expect(cards.filter { $0.wordAudioIssue == .noMatch }.map(\.word) == ["น้ำ"])
+    #expect(cards.filter { $0.wordAudioIssue == .unsupported }.map(\.word) == ["หวาน"])
+    var retries = 0
+    try await WordAudioView.sync(cards, in: context) { _ in
+      retries += 1
+      return .init(data: Data([3]), format: .m4a)
+    }
+    #expect(retries == 3)
+    #expect(
+      cards.allSatisfy {
+        $0.audioRequest == nil && $0.wordAudioIssue == nil && $0.recording == Data([1])
+      })
+  }
+}

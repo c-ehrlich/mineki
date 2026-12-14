@@ -22,9 +22,20 @@ final class SQLite {
 
   deinit { sqlite3_close(handle) }
 
-  private func migrate() throws {
+  func write<T>(_ body: () throws -> T) throws -> T {
     try run("BEGIN IMMEDIATE")
     do {
+      let value = try body()
+      try run("COMMIT")
+      return value
+    } catch {
+      _ = try? run("ROLLBACK")
+      throw error
+    }
+  }
+
+  private func migrate() throws {
+    try write {
       switch try run("PRAGMA user_version").first?.first {
       case "0":
         try run(
@@ -36,14 +47,29 @@ final class SQLite {
           """)
         try run("CREATE INDEX outstanding ON notes(confirmed, captured_at)")
         try run("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        try run("PRAGMA user_version = 1")
-      case "1": break
+        fallthrough
+      case "1":
+        try run("ALTER TABLE notes ADD COLUMN confirmed_at REAL")
+        // Give pre-migration history a full retention window.
+        try run(
+          "UPDATE notes SET confirmed_at = ? WHERE confirmed = 1",
+          [String(Date.now.timeIntervalSince1970)])
+        // V1 used conflict for both ordinary duplicates and ambiguous sends.
+        // Preserve the latter as read-only so edits cannot cause a second add.
+        for row in try run("SELECT id, state FROM notes WHERE confirmed = 0") {
+          let state = try JSONDecoder().decode(DeliveryState.self, from: Data(row[1].utf8))
+          guard case .conflict(let reason) = state, reason != "Duplicate in Anki" else { continue }
+          let expectedID = reason.split(separator: " ").last.flatMap { Int64($0) }
+          let updated = try JSONEncoder().encode(
+            DeliveryState.needsVerification(expectedID: expectedID))
+          try run(
+            "UPDATE notes SET state = ? WHERE id = ?",
+            [String(decoding: updated, as: UTF8.self), row[0]])
+        }
+        try run("PRAGMA user_version = 2")
+      case "2": break
       default: throw StorageError.unsupportedVersion
       }
-      try run("COMMIT")
-    } catch {
-      _ = try? run("ROLLBACK")
-      throw error
     }
   }
 

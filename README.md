@@ -21,9 +21,9 @@ For full English lookup choose **English → English Lookup → Import Yomitan Z
 and select an English v3 dictionary from Files. The English-to-English
 [WTY download](https://yomidevs.github.io/wiktionary-to-yomitan/download/) supports
 inflected forms. Reimporting the same title replaces its local entries.
-Paste a sentence, choose **Look Up**, then tap a word or select a phrase.
+Use the card’s sentence or paste a new one, choose **Look Up**, then tap a word or select a phrase.
 The headword picker offers alternatives. Choose a meaning to set the card
-word and definition. The sentence is temporary lookup context.
+word and definition. Edits in English Lookup only affect the lookup. Use Add Sentence Text to save the sentence.
 
 - **Finish Later** saves a draft even if you only have a photo or recording.
   Open the tray, select a draft and tap **Resume Draft** to continue.
@@ -31,10 +31,64 @@ word and definition. The sentence is temporary lookup context.
   next word. Use the tray to review cards or swipe to delete.
 - Use either save action before closing the app. The current form is in memory.
   Saved cards and media live in a local SwiftData library separate from the
-  Anki outbox. This version does not sync them or fetch word pronunciations.
+  Anki outbox. The app can sync word audio. Sending cards to Anki from this
+  library is still to come.
 
 Run the app tests with Product → Test. Use a physical iPhone to check camera
 capture and microphone quality. In Simulator, use Photo Library to try a photo.
+
+### Choose a word from a sentence
+
+Tap **Add Sentence Text** to type or paste a sentence. If you have a recording,
+tap **Transcribe or Type Sentence** to replay it and optionally transcribe it.
+Mineki [requires on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition).
+Language support depends on the device. If unavailable or permission is
+denied, the recording stays on the card and you can still type.
+
+Try **มะม่วงลูกนี้หวานอร่อยมาก** in Thai. Tap **หวาน** to look up “sweet”
+and keep the full sentence as context. **Done** keeps the current word.
+**Finish Later** also works with just a sentence. A draft can be resumed
+from the library.
+
+Word suggestions combine Apple's word tokenizer with the built-in sample
+entries. Thai uses the local [ThaiLookup package](Packages/ThaiLookup) to
+find dictionary spellings in unspaced text. The word field stays editable
+when the suggestions miss a word or split it incorrectly.
+
+[Choose a word](docs/screenshots/sentence/suggestions.png) ·
+[Review the card](docs/screenshots/sentence/selected.png) ·
+[Open it in the library](docs/screenshots/sentence/library.png)
+
+### Word audio at sync
+
+1. Install [Local Audio Server for Yomichan](https://ankiweb.net/shared/info/1045800357)
+   in desktop Anki. Follow the [add-on setup](https://github.com/yomidevs/local-audio-yomichan)
+   to install and index your own MP3 or M4A clips. The add-on alone has no
+   recordings. Leave Anki running during sync.
+2. The [server](https://github.com/yomidevs/local-audio-yomichan/blob/master/plugin/consts.py)
+   listens on the laptop’s loopback interface. Give your phone private access
+   via [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve).
+   For example, with an unused HTTPS port and the default add-on port, run
+   `tailscale serve --bg --https=8443 http://127.0.0.1:5050` on the laptop.
+   Limit access to your devices. The add-on has no authentication. Keep this
+   endpoint private and separate from AnkiConnect. For Simulator on the same
+   Mac, you can use `http://127.0.0.1:5050` directly.
+3. Open **Library → Word Audio** and enter the HTTPS origin printed by Serve,
+   including the port. Enter source IDs from your add-on configuration for
+   each language you want. For example, use `forvo` if that collection
+   contains your Thai recordings, or `jpod,nhk16` for Japanese. The add-on
+   has no language filter. Use distinct collections for different languages.
+   A blank list turns off requests for new cards in that language.
+4. **Add Card** saves the word and ordered source IDs offline. Turn off
+   **Get Word Audio at Sync** to skip one card. Drafts wait until finished.
+   Already saved cards keep their original choices. Open a saved card to
+   request audio, switch a pending request to the current sources or cancel it.
+5. Tap **Sync Word Audio** in the library’s Word Audio screen. Mineki sends
+   lookup terms and source IDs to the configured desktop. It takes the first
+   compatible recording in source order. Play it in card details, separately
+   from the sentence. Further syncs skip completed downloads and retry
+   unavailable words. The app lists missing and Opus-only results separately
+   from connection errors.
 
 ## Swift package
 
@@ -46,8 +100,9 @@ isolated local servers using Python 3. Linux also needs SQLite development
 and zlib headers (`libsqlite3-dev` and `zlib1g-dev` on Debian).
 
 The package implements note composition, SQLite storage, shared media,
-AnkiConnect discovery and delivery. The share extension,
-pronunciation provider and app integration with delivery are still to come.
+AnkiConnect discovery and delivery. WordAudio provides the desktop lookup
+client and a resolver for delivery. The share extension and app integration
+with delivery are still to come.
 
 ## Modules
 
@@ -61,7 +116,7 @@ worker or contacting the laptop.
 | [Deinflection](Sources/Deinflection) | Generate Japanese dictionary candidates with grammatical tags and inflection steps | Foundation |
 | [Dictionaries](Sources/Dictionaries) | Index Yomitan v3 terms and rank English words and expressions locally | MinekiCore, SQLite, ZIPFoundation, optional NaturalLanguage |
 | [Composer](Sources/Composer) | Map definitions into editable Anki fields | MinekiCore, Dictionaries |
-| [WordAudio](Sources/WordAudio) | List voices from a local index and resolve a choice from cache or S3 | MinekiCore |
+| [WordAudio](Sources/WordAudio) | Resolve pronunciations from the desktop add-on during sync | MinekiCore |
 | [Recording](Sources/Recording) | Record, finish or cancel a microphone clip | MinekiCore |
 | [Outbox](Sources/Outbox) | Persist notes, media, delivery state, settings and cached metadata | MinekiCore, system SQLite |
 | [AnkiConnect](Sources/AnkiConnect) | Talk to desktop Anki and upload completed notes and files | MinekiCore |
@@ -102,8 +157,9 @@ See the [English benchmark](Benchmarks/English) for coverage and limits.
 
 The independently MIT-licensed [MinekiDeinflection](Packages/Deinflection)
 package has its own SwiftPM manifest. Run `swift test --package-path Packages/Deinflection`
-to test it. See the [reproducible benchmark](Benchmarks/Deinflection) for the
-comparison with Jiten and the held-out results.
+to test it. Its ranked lookup API accepts a local spelling and part-of-speech
+index and can scan prefixes. See the [comparison with Jiten and Yomitan](Benchmarks/Deinflection/Competition.md)
+and the [coverage benchmark](Benchmarks/Deinflection).
 
 The root package continues to expose the [Deinflection](Sources/Deinflection) target.
 Create one `JapaneseDeinflector` and reuse it across lookups.
@@ -144,22 +200,56 @@ Group directory. Each has its own connection. The store manages a versioned
 database and a `Media` directory. Use a separate directory for mock data so
 test notes cannot end up in a real collection.
 
-1. Configure `HTTPAnkiClient` with the laptop endpoint, optional API key and
-   `store.media`. Call `checkConnection()` and `DeliveryWorker.refreshCatalog()`.
-   The latter replaces the cached decks, note types and ordered fields only
-   after all requests succeed.
+1. Construct an `AnkiConnection` with the laptop endpoint and optional API key.
+   Call `connection.client(media: store.media)`, then `checkConnection()` and
+   `DeliveryWorker.refreshCatalog()`. Only complete catalogs replace the cache.
+   On Apple platforms use `KeychainConnectionStore(profile: .laptop)` to save
+   and load the connection. Use `.development` for the mock. Both use
+   device-local Keychain items available when unlocked.
 2. Save profiles and named mining presets with `saveSettings(_:)`. Compose
    offline using the cached catalog. Each draft keeps its own deck, note type
    and mapped fields. Save recordings with `store.media.save` before enqueueing.
-3. The app owns a single `DeliveryWorker`. Call `flush()` to sync the laptop,
-   refresh metadata, check duplicates, upload files and add notes in capture
-   order. A final successful sync response marks sent notes confirmed.
-   This records the AnkiConnect response, not independent verification on AnkiWeb.
-4. Retry a network failure by calling `flush()` again. The worker checks the
-   delivery tag of an interrupted add before resending. Missing audio,
-   renamed fields and duplicates stay visible in `outstanding()` for review.
-   Use `requeue(id:replacingDraft:)` to repair failed notes or omit missing audio.
-   Automatic retry scheduling and the review UI remain future work.
+3. Keep one `SyncCoordinator(worker:)` for the active connection. Call
+   `startMonitoring()` for network changes on Apple platforms and `sync()` on
+   foreground, enqueue or manual retry. Call `stop()` before switching connections.
+   These hooks still need wiring into the iOS app. The coordinator checks for
+   work before contacting Anki. Use `refreshCatalog()` for setup and manual refresh.
+4. A delivery pass syncs the laptop, refreshes metadata, checks duplicates,
+   uploads files and adds notes in capture order. A successful final sync
+   response marks sent notes confirmed. This records AnkiConnect's response
+   without independently checking AnkiWeb.
+5. Transient connection errors, HTTP 408, 429 and 5xx trigger retries after
+   2, 4, 8, 16 and 32 seconds. New sync requests interrupt a pending delay.
+   A permanent error or exhausted retries stop that pass. The next trigger
+   starts fresh. Retry timers live in memory and the queue survives restarts.
+
+### Queue management
+
+Use `outstanding()` for pending and blocked items and `history(limit:)` for
+recent confirmations. Use `requeue(id:replacingDraft:)` to edit pending notes,
+repair mappings, change duplicate fields or omit missing audio. Omit the draft
+to retry unchanged. Use `discard(id:)` to remove an unsent note.
+
+Delivery reserves the snapshot before preparing audio. An edit or discard
+before reservation makes the worker skip the stale snapshot. In-flight, sent,
+unverified and confirmed notes are locked against edits and discards.
+Interrupted adds are checked by delivery tag. If the tag is ambiguous or a
+known desktop ID disappears, fix it in Anki and sync again. Mineki only
+rechecks the tag for those notes.
+
+Call `prune(orphanedBefore:)` to remove old managed audio files with no
+remaining references. Files modified within the last day are protected.
+Pass `confirmedBefore:` explicitly to expire history by confirmation time.
+No history expires by default. Version 1 databases get a fresh retention
+window for existing confirmations when migrated to version 2.
+
+To use the same desktop source with the package outbox, pass
+`LocalAudioResolver(server: try LocalAudioServer(endpoint: audioURL), media: store.media)`
+to the worker. The composer queues the profile’s source IDs, word and optional
+reading when the preset maps a pronunciation field. The resolver also accepts
+a specific source ID and a file key relative to that source. The worker
+checkpoints the file before upload, so an interrupted upload can resume
+without another lookup.
 
 ## Local development server
 

@@ -24,7 +24,16 @@ struct LibraryView: View {
         }
       }
       .navigationTitle("Library")
-      .toolbar { Button("Done") { dismiss() } }
+      .toolbar {
+        ToolbarItem(placement: .topBarLeading) {
+          NavigationLink {
+            WordAudioView(cards: cards)
+          } label: {
+            Label("Word Audio", systemImage: "speaker.wave.2")
+          }
+        }
+        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+      }
       .alert(
         "Delete this capture?",
         isPresented: Binding(
@@ -65,7 +74,7 @@ struct LibraryView: View {
                   .clipShape(RoundedRectangle(cornerRadius: 10))
               }
               VStack(alignment: .leading) {
-                Text(card.word.isEmpty ? "Untitled" : card.word).font(.headline)
+                Text(card.displayTitle).font(.headline).lineLimit(2)
                 Text(
                   "\(card.language) · \(card.updatedAt.formatted(.relative(presentation: .named)))"
                 )
@@ -91,6 +100,8 @@ private struct CardDetail: View {
   let card: LocalCard
   let canResume: Bool
   let resume: (LocalCard) -> Void
+  @Environment(\.modelContext) private var context
+  var sources = AudioSources()
   @State private var audio = SentenceAudio()
   @State private var error: String?
 
@@ -100,9 +111,32 @@ private struct CardDetail: View {
         Image(uiImage: image).resizable().scaledToFit().listRowInsets(EdgeInsets())
           .accessibilityLabel("Context photo")
       }
-      if card.recording != nil {
+      if card.recording != nil || !card.sentence.isEmpty {
+        Section {
+          if card.recording != nil {
+            SentenceControl(
+              data: .constant(card.recording), error: $error, audio: audio, mode: .sentence)
+          }
+          if !card.sentence.isEmpty {
+            SentenceText(sentence: card.sentence, word: card.word).font(.title3).textSelection(
+              .enabled)
+          }
+        }
+      }
+      if let clip = card.wordAudio {
         SentenceControl(
-          data: .constant(card.recording), error: $error, audio: audio, editable: false)
+          data: .constant(clip), error: $error, audio: audio, mode: .word)
+      } else if !card.isDraft, let language = StudyLanguage(rawValue: card.language) {
+        let ids = sources.ids(for: language)
+        if card.audioRequest != nil {
+          LabeledContent("Word Audio", value: card.wordAudioStatus)
+          if !ids.isEmpty && ids != card.wordAudioSources {
+            Button("Use Current Audio Sources") { requestAudio(ids) }
+          }
+          Button("Cancel Word Audio Request") { requestAudio([]) }
+        } else if !ids.isEmpty {
+          Button("Get Word Audio at Next Sync", systemImage: "speaker.wave.2") { requestAudio(ids) }
+        }
       }
       Section(card.language) {
         ForEach(card.selected, id: \.self) { Text($0) }
@@ -118,14 +152,20 @@ private struct CardDetail: View {
         }
       }
     }
-    .navigationTitle(card.word.isEmpty ? "Untitled" : card.word)
+    .navigationTitle(card.displayTitle)
     .alert(
-      "Recording",
+      "Audio",
       isPresented: Binding(
         get: { error != nil }, set: { if !$0 { error = nil } })
     ) {
     } message: {
       Text(error ?? "")
+    }
+  }
+
+  private func requestAudio(_ ids: [String]) {
+    do { try card.requestWordAudio(from: ids, in: context) } catch {
+      self.error = error.localizedDescription
     }
   }
 }

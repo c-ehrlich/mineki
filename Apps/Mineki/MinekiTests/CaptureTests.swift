@@ -35,7 +35,9 @@ struct CaptureTests {
     defer { try? FileManager.default.removeItem(at: folder) }
     let config = ModelConfiguration(
       url: folder.appending(path: "Test.store"), cloudKitDatabase: .none)
-    let draft = CardDraft(photo: Data(repeating: 123, count: 200_000), recording: Data([2, 3, 4]))
+    let draft = CardDraft(
+      sentence: "มะม่วงลูกนี้หวานอร่อยมาก", photo: Data(repeating: 123, count: 200_000),
+      recording: Data([2, 3, 4]))
     do {
       let container = try ModelContainer(for: LocalCard.self, configurations: config)
       let context = container.mainContext

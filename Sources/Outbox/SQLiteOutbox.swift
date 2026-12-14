@@ -10,7 +10,7 @@ public enum StorageError: Error, Equatable {
 }
 
 public struct SharedMediaStore: MediaStore {
-  private let directory: URL
+  fileprivate let directory: URL
 
   public init(directory: URL) throws {
     self.directory = directory
@@ -53,12 +53,22 @@ public actor SQLiteOutbox: OutboxStore, CatalogCache {
   }
 
   public func enqueue(_ note: CapturedNote) throws {
-    try db.run(
-      "INSERT INTO notes(id, captured_at, payload, state) VALUES (?, ?, ?, ?)",
-      [
-        note.id.uuidString, String(note.capturedAt.timeIntervalSince1970), try payload(note),
-        try encode(DeliveryState.pending),
-      ])
+    try db.write {
+      _ = try db.run(
+        "INSERT INTO notes(id, captured_at, payload, state) VALUES (?, ?, ?, ?)",
+        [
+          note.id.uuidString, String(note.capturedAt.timeIntervalSince1970), try payload(note),
+          try encode(DeliveryState.pending),
+        ])
+    }
+  }
+
+  public func claim(_ note: CapturedNote) throws -> Bool {
+    try db.write {
+      guard try item(id: note.id) == OutboxItem(note: note, state: .pending) else { return false }
+      try setState(.inFlight, for: note.id)
+      return true
+    }
   }
 
   public func outstanding() throws -> [OutboxItem] {
@@ -78,36 +88,97 @@ public actor SQLiteOutbox: OutboxStore, CatalogCache {
     let confirmed: Bool
     if case .confirmed = state { confirmed = true } else { confirmed = false }
     try db.run(
-      "UPDATE notes SET state = ?, confirmed = ? WHERE id = ?",
+      "UPDATE notes SET state = ?, confirmed = ?, confirmed_at = NULLIF(?, '') WHERE id = ?",
       [
-        try encode(state), confirmed ? "1" : "0", id.uuidString,
+        try encode(state), confirmed ? "1" : "0",
+        confirmed ? String(Date.now.timeIntervalSince1970) : "", id.uuidString,
       ])
     guard db.changedRows == 1 else { throw StorageError.missingNote(id) }
   }
 
   public func saveResolvedAudio(_ note: CapturedNote) throws {
-    try db.run(
-      "UPDATE notes SET payload = ? WHERE id = ?", [try payload(note), note.id.uuidString])
-    guard db.changedRows == 1 else { throw StorageError.missingNote(note.id) }
+    try db.write {
+      try db.run(
+        "UPDATE notes SET payload = ? WHERE id = ?", [try payload(note), note.id.uuidString])
+      guard db.changedRows == 1 else { throw StorageError.missingNote(note.id) }
+    }
   }
 
-  /// Commit a field repair or an explicit decision to omit unavailable audio.
-  /// Preserve the capture day and delivery tag. Never reset an uncertain send.
-  public func requeue(id: UUID, replacingDraft draft: NoteDraft) throws {
-    guard
-      let row = try db.run("SELECT payload, state FROM notes WHERE id = ?", [id.uuidString]).first
-    else { throw StorageError.missingNote(id) }
-    let item = try decodeItem(row)
+  private func editableNote(id: UUID) throws -> CapturedNote {
+    guard let item = try item(id: id) else { throw StorageError.missingNote(id) }
     switch item.state {
-    case .failed, .missingAudio: break
-    default: throw StorageError.notEditable(id)
+    case .pending, .failed, .missingAudio, .conflict: return item.note
+    case .inFlight, .sent, .confirmed, .needsVerification: throw StorageError.notEditable(id)
     }
-    var note = item.note
-    note.draft = draft
+  }
+
+  /// Edit, repair or retry a queued note without changing the delivery tag or capture day.
+  public func requeue(id: UUID, replacingDraft draft: NoteDraft? = nil) throws {
+    try db.write {
+      var note = try editableNote(id: id)
+      if let draft { note.draft = draft }
+      try db.run(
+        "UPDATE notes SET payload = ?, state = ? WHERE id = ?",
+        [try payload(note), try encode(DeliveryState.pending), id.uuidString])
+    }
+  }
+
+  public func discard(id: UUID) throws {
+    try db.write {
+      _ = try editableNote(id: id)
+      try db.run("DELETE FROM notes WHERE id = ?", [id.uuidString])
+    }
+  }
+
+  public func history(limit: Int = 100) throws -> [OutboxItem] {
     try db.run(
-      "UPDATE notes SET payload = ?, state = ? WHERE id = ? AND state = ? AND payload = ?",
-      [try payload(note), try encode(DeliveryState.pending), id.uuidString, row[1], row[0]])
-    guard db.changedRows == 1 else { throw StorageError.notEditable(id) }
+      "SELECT payload, state FROM notes WHERE confirmed = 1 ORDER BY confirmed_at DESC, rowid DESC LIMIT ?",
+      [String(max(limit, 0))]
+    ).map(decodeItem)
+  }
+
+  /// History expiration is opt-in. Always protect media in retained notes and give
+  /// in-progress recordings and downloads at least a day to reach the queue.
+  @discardableResult
+  public func prune(confirmedBefore: Date? = nil, orphanedBefore: Date) throws -> Int {
+    if let cutoff = confirmedBefore {
+      try db.run(
+        "DELETE FROM notes WHERE confirmed = 1 AND confirmed_at < ?",
+        [String(min(cutoff, Date.now).timeIntervalSince1970)])
+    }
+    // Serialize the reference scan and removal with all writes that attach files.
+    // Expire history before this transaction so rollback cannot restore dangling references.
+    return try db.write {
+      var retained = Set<String>()
+      for row in try db.run("SELECT payload FROM notes") {
+        let note = try JSONDecoder().decode(CapturedNote.self, from: Data(row[0].utf8))
+        for attachment in note.draft.attachments {
+          if case .local(let file) = attachment.audio { retained.insert(file.filename) }
+        }
+      }
+      let cutoff = min(orphanedBefore, Date.now.addingTimeInterval(-86400))
+      let keys: Set<URLResourceKey> = [
+        .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey,
+      ]
+      let urls = try FileManager.default.contentsOfDirectory(
+        at: media.directory, includingPropertiesForKeys: Array(keys))
+      var deleted = 0
+      for url in urls where !retained.contains(url.lastPathComponent) {
+        guard let format = AudioFile.Format(rawValue: url.pathExtension),
+          let uuid = UUID(
+            uuidString: String(
+              url.deletingPathExtension().lastPathComponent.dropFirst("mineki_".count))),
+          AudioFile(id: uuid, format: format).filename == url.lastPathComponent
+        else { continue }
+        let info = try url.resourceValues(forKeys: keys)
+        guard info.isRegularFile == true, info.isSymbolicLink != true,
+          let modified = info.contentModificationDate, modified < cutoff
+        else { continue }
+        try FileManager.default.removeItem(at: url)
+        deleted += 1
+      }
+      return deleted
+    }
   }
 
   public func saveCatalog(_ catalog: AnkiCatalog) throws { try save(catalog, key: "catalog") }

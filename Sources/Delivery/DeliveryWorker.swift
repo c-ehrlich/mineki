@@ -28,6 +28,16 @@ public actor DeliveryWorker {
     return catalog
   }
 
+  public func flushIfNeeded() async throws {
+    let hasWork = try await store.outstanding().contains { item in
+      switch item.state {
+      case .pending, .inFlight, .sent, .needsVerification: true
+      case .conflict, .failed, .missingAudio, .confirmed: false
+      }
+    }
+    if hasWork { try await flush() }
+  }
+
   public func flush() async throws {
     guard !flushing else { return }
     flushing = true
@@ -41,28 +51,29 @@ public actor DeliveryWorker {
       let note = item.note
       switch item.state {
       case .confirmed, .missingAudio, .conflict, .failed: continue
-      case .sent(let id):
-        // The initial sync also pushes any writes from a previous interrupted pass.
+      case .sent, .needsVerification, .inFlight:
+        // The initial sync pushes writes from interrupted passes. Reconcile any
+        // uncertain send before retrying, even if its old field mapping is invalid.
         let matches = try await client.findNotes(tag: note.deliveryTag)
-        let state: DeliveryState =
-          matches == [id]
-          ? .confirmed(ankiNoteID: id) : .conflict("Could not verify previously sent note \(id)")
-        try await store.setState(state, for: note.id)
-        continue
-      case .inFlight:
-        // The add may have committed even if its HTTP response never arrived.
-        let matches = try await client.findNotes(tag: note.deliveryTag)
-        if matches.count > 1 {
-          try await store.setState(.conflict("Multiple notes have this delivery tag"), for: note.id)
-          continue
+        let expected: Int64?
+        switch item.state {
+        case .sent(let id): expected = id
+        case .needsVerification(let id): expected = id
+        default: expected = nil
         }
-        if let id = matches.first {
+        if matches.count == 1, let id = matches.first, expected == nil || expected == id {
           try await store.setState(.confirmed(ankiNoteID: id), for: note.id)
           continue
         }
-      case .pending: break
+        guard item.state == .inFlight && matches.isEmpty else {
+          try await store.setState(.needsVerification(expectedID: expected), for: note.id)
+          continue
+        }
+      case .pending:
+        guard try await store.claim(note) else { continue }
       }
 
+      var attemptedAdd = false
       do {
         try catalog.validate(
           deck: note.draft.deck, noteType: note.draft.noteType,
@@ -76,17 +87,25 @@ public actor DeliveryWorker {
             continue
           }
           for file in rendered.files { try await client.storeMediaFile(file) }
-          try await store.setState(.inFlight, for: note.id)
+          try Task.checkCancellation()
+          attemptedAdd = true
           let id = try await client.add(rendered)
           try await store.setState(.sent(ankiNoteID: id), for: note.id)
           sent.append((note.id, id))
         }
+      } catch  where attemptedAdd {
+        // Leave the claim in place until the delivery tag has been checked.
+        throw error
       } catch let error as AnkiCatalog.MappingError {
         try await store.setState(.failed(error.localizedDescription), for: note.id)
       } catch AnkiError.invalidNote(let reason) {
         try await store.setState(.failed(reason), for: note.id)
       } catch StorageError.missingMedia(let file) {
         try await store.setState(.failed("Missing local audio: \(file.filename)"), for: note.id)
+      } catch {
+        // No add was attempted, so this note is still safe to edit.
+        try await store.setState(.pending, for: note.id)
+        throw error
       }
     }
     guard !sent.isEmpty else { return }

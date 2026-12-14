@@ -1,11 +1,15 @@
 # Japanese dictionary recovery benchmark
 
+See the [three-engine lookup comparison](Competition.md) for ranking, unchanged
+words, the new blind check, speed and reproducible commands. The original
+coverage gates below still run independently.
+
 The Swift package generated **every listed spelling** from the full span
 on each suite, including the new blind Japanese PUD check. JMdict cannot
 accept every target. The primary score still requires dictionary and POS
 agreement and counts extra spellings on every row.
 
-## Current results
+## Coverage baseline before the ranking round
 
 The Swift grammar was frozen at `528d11f4c48600f3fb1e5764a64bfcbe6f338515`
 before scoring PUD. The generation column counts whole inputs with all labels

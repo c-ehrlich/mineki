@@ -1,0 +1,134 @@
+import Foundation
+import ThaiLookup
+
+struct Word: Decodable {
+  let start: Int
+  let end: Int
+  let key: String
+  let lemma: String
+  let pos: String
+  var span: Range<Int> { start..<end }
+}
+
+struct Sentence: Decodable {
+  let text: String
+  let gold: [Word]
+  let others: [String: [[Int]]]
+}
+
+struct Counts: Encodable {
+  var total = 0, indexed = 0, first = 0, three = 0, five = 0
+  var span = 0, lemma = 0, lemma3 = 0, returned = 0, falseOOV = 0
+  var candidates = 0
+  mutating func record(_ gold: Word, _ hits: [ThaiMatch], covered: Bool) {
+    total += 1
+    if covered { indexed += 1 }
+    if !hits.isEmpty {
+      returned += 1
+      if !covered { falseOOV += 1 }
+    }
+    candidates += hits.count
+    if hits.first?.range == gold.span { span += 1 }
+    if hits.first?.headword == gold.lemma { lemma += 1 }
+    if hits.prefix(3).contains(where: { $0.headword == gold.lemma }) { lemma3 += 1 }
+    if let rank = hits.firstIndex(where: { $0.range == gold.span && $0.headword == gold.key }) {
+      if rank == 0 { first += 1 }
+      if rank < 3 { three += 1 }
+      if rank < 5 { five += 1 }
+    }
+  }
+
+  func report(_ name: String) {
+    let rates = [first, three, five, span, lemma, lemma3].map {
+      String(format: "%6.2f", Double($0) * 100 / Double(total))
+    }
+    print(
+      name.padding(toLength: 22, withPad: " ", startingAt: 0), rates.joined(separator: " "), first,
+      three, five, "OOV hits", falseOOV, "returned", returned, "candidates", candidates)
+  }
+}
+
+func run() throws {
+  let args = CommandLine.arguments
+  guard args.count >= 3,
+    args.dropFirst(3).allSatisfy({ ["--all", "--errors", "--json"].contains($0) })
+  else {
+    print("thai-benchmark TERMS.json SPLIT.jsonl [--all] [--errors] [--json]")
+    exit(2)
+  }
+  let json = args.contains("--json")
+  let decoder = JSONDecoder()
+  let terms = try decoder.decode(
+    [ThaiTerm].self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
+  let keys = Set(terms.map(\.spelling))
+  let start = DispatchTime.now().uptimeNanoseconds
+  let index = ThaiLookup(terms)
+  if !json { print("index ms", Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6) }
+  var counts: [String: Counts] = [:]
+  var times: [UInt64] = []
+  var native: [UInt64] = []
+  let input = try String(contentsOfFile: args[2], encoding: .utf8)
+  for line in input.split(separator: "\n") {
+    let row = try decoder.decode(Sentence.self, from: Data(line.utf8))
+    let text = row.text
+    var hints = row.others.mapValues { ranges in Set(ranges.map { $0[0]..<$0[1] }) }
+    let t = DispatchTime.now().uptimeNanoseconds
+    #if canImport(NaturalLanguage)
+      hints["apple"] = Set(ThaiLookup.appleHints(in: text))
+    #endif
+    let u = DispatchTime.now().uptimeNanoseconds
+    let best = index.analyze(text, hints: Array(hints["apple"] ?? []))
+    native.append(u - t)
+    times.append(DispatchTime.now().uptimeNanoseconds - u)
+    let pure = index.analyze(text)
+    for gold in row.gold {
+      let covered = keys.contains(gold.key)
+      let p = (gold.start + gold.end) / 2
+      let positions = args.contains("--all") ? gold.span : p..<p + 1
+      for point in positions {
+        let hits = best.matches(.tap(point))
+        let raw = hits.filter { $0.kind == .exact }.sorted {
+          $0.range.count != $1.range.count
+            ? $0.range.count > $1.range.count : $0.range.lowerBound < $1.range.lowerBound
+        }
+        counts["dictionary", default: Counts()].record(gold, raw, covered: covered)
+        for (engine, ranges) in hints {
+          let exact = raw.filter { ranges.contains($0.range) }
+          counts[engine, default: Counts()].record(gold, exact, covered: covered)
+          let ranked = exact + raw.filter { !ranges.contains($0.range) }
+          counts[engine + " + fallback", default: Counts()].record(gold, ranked, covered: covered)
+        }
+        let supported = best.supportedMatch(.tap(point))
+        counts["supported", default: Counts()].record(
+          gold, supported.map { [$0] } ?? [], covered: covered)
+        counts["swift", default: Counts()].record(gold, pure.matches(.tap(point)), covered: covered)
+        counts["swift + apple", default: Counts()].record(gold, hits, covered: covered)
+        if !json, args.contains("--errors"), covered,
+          hits.first?.range != gold.span || hits.first?.headword != gold.key
+        {
+          print("miss", gold.key, hits.first?.headword ?? "-", gold.pos)
+        }
+      }
+    }
+  }
+  guard let sample = counts["swift"] else { throw CocoaError(.fileReadCorruptFile) }
+  if json {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    print(String(decoding: try encoder.encode(counts), as: UTF8.self))
+    return
+  }
+  print(
+    "sentences", times.count, "queries", sample.total, "indexed", sample.indexed, "missing",
+    sample.total - sample.indexed)
+  print("                     joint1 joint3 joint5  span1  head1  head3  counts")
+  for name in counts.keys.sorted() { counts[name]?.report(name) }
+  for (name, list) in [("index scan", times), ("OS hints", native)] {
+    let sorted = list.sorted()
+    print(
+      name, "median/p95 microseconds", sorted[list.count / 2] / 1000,
+      sorted[list.count * 95 / 100] / 1000)
+  }
+}
+
+try run()
