@@ -66,6 +66,7 @@ struct CardDraft: Equatable {
   var meaning = ""
   var photo: Data?
   var recording: Data?
+  var wantsWordAudio = true
 
   var term: String { word.trimmingCharacters(in: .whitespacesAndNewlines) }
   var hasContent: Bool {
@@ -102,18 +103,55 @@ final class LocalCard {
   @Attribute(.externalStorage) var photo: Data?
   @Attribute(.externalStorage) var recording: Data?
 
+  var wantsWordAudio = true
+  var wordAudioSources: [String]?
+  enum AudioIssue: String, Codable { case noMatch, unsupported }
+  var wordAudioIssue: AudioIssue?
+  @Attribute(.externalStorage) var wordAudio: Data?
+  var wordAudioFormat: String?
+
   init() {}
+
+  var wordAudioStatus: String {
+    switch wordAudioIssue {
+    case .noMatch: "No match"
+    case .unsupported: "Needs MP3 or M4A"
+    case nil: "Waiting for sync"
+    }
+  }
+
+  var audioRequest: WordAudioRequest? {
+    guard !isDraft, wordAudioFormat == nil, let sources = wordAudioSources,
+      let language = StudyLanguage(rawValue: language)
+    else { return nil }
+    let profile = LanguageProfile(
+      language: language.tag, dictionaryIDs: [], audioSourceIDs: sources)
+    return profile.pronunciationQuery(for: Word(expression: word)).map(WordAudioRequest.automatic)
+  }
+
+  @MainActor
+  func requestWordAudio(from sources: [String], in context: ModelContext) throws {
+    guard !isDraft, wordAudioFormat == nil else { return }
+    wantsWordAudio = !sources.isEmpty
+    wordAudioSources = sources.isEmpty ? nil : sources
+    wordAudioIssue = nil
+    do { try context.save() } catch {
+      context.rollback()
+      throw error
+    }
+  }
 
   var content: CardDraft {
     CardDraft(
       language: StudyLanguage(rawValue: language) ?? .thai, word: word,
-      selected: selected, meaning: meaning, photo: photo, recording: recording)
+      selected: selected, meaning: meaning, photo: photo, recording: recording,
+      wantsWordAudio: wantsWordAudio)
   }
 
   @MainActor
   static func save(
     _ draft: CardDraft, finishing: Bool, replacing previous: LocalCard?,
-    in context: ModelContext
+    sources: [String] = [], in context: ModelContext
   ) throws {
     guard draft.hasContent, !finishing || !draft.term.isEmpty else {
       throw CocoaError(.validationMissingMandatoryProperty)
@@ -128,6 +166,8 @@ final class LocalCard {
     card.meaning = draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines)
     card.photo = draft.photo
     card.recording = draft.recording
+    card.wantsWordAudio = draft.wantsWordAudio
+    card.wordAudioSources = finishing && draft.wantsWordAudio && !sources.isEmpty ? sources : nil
     do { try context.save() } catch {
       context.rollback()
       throw error

@@ -5,6 +5,7 @@ import SwiftUI
 struct NewCardView: View {
   @Environment(\.modelContext) private var context
   @AppStorage("studyLanguage") private var language = StudyLanguage.thai
+  var audioSources = AudioSources()
   @State private var draft = CardDraft()
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
@@ -39,6 +40,11 @@ struct NewCardView: View {
               .disabled(photoBusy)
           }
           wordSection
+          if !draft.term.isEmpty && !audioSources.ids(for: language).isEmpty {
+            Section {
+              Toggle("Get Word Audio at Sync", isOn: $draft.wantsWordAudio)
+            }
+          }
         }
         .contentMargins(.top, 12, for: .scrollContent)
         .listSectionSpacing(16)
@@ -255,7 +261,9 @@ struct NewCardView: View {
 
   private func save(finishing: Bool) {
     do {
-      try LocalCard.save(draft, finishing: finishing, replacing: editing, in: context)
+      try LocalCard.save(
+        draft, finishing: finishing, replacing: editing,
+        sources: audioSources.ids(for: draft.language), in: context)
       reset()
       confirmation = finishing ? "Card saved on this iPhone" : "Draft saved in Library"
       UIAccessibility.post(notification: .announcement, argument: confirmation)

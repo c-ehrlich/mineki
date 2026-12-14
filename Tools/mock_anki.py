@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import json
+from urllib.parse import parse_qs, unquote, urlsplit
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 DEFAULT_CATALOG = {
@@ -21,11 +22,12 @@ class Collection:
         self.notes = {}
         self.media = {}
         self.actions = []
+        self.audio_queries = []
         self.fault = None
 
     def snapshot(self):
         return dict(catalog=self.catalog, notes=self.notes, media=self.media,
-                    actions=self.actions, fault=self.fault)
+                    actions=self.actions, audioQueries=self.audio_queries, fault=self.fault)
 
     def validate(self, note):
         model = note["modelName"]
@@ -92,7 +94,37 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/state":
+        url = urlsplit(self.path)
+        if url.path == "/" and url.query:
+            # Local Audio Server returns desktop loopback URLs even behind a proxy.
+            query = parse_qs(url.query)
+            db = self.server.collection
+            db.audio_queries.append(query)
+            if db.fault == "lookup":
+                db.fault = None
+                self.reply({}, 503)
+                return
+            paths = {
+                "แมว": ["forvo/คนหนึ่ง/แมว.mp3"],
+                "猫 + &": ["jpod/cat.mp3", "nhk16/cat.opus", "nhk16/cat.m4a"],
+                "opus": ["forvo/only.opus"],
+                "bad": ["forvo/%2e%2e/cat.mp3"],
+            }.get(query["term"][0], [])
+            self.reply(dict(type="audioSourceList", audioSources=[
+                dict(name="mock", url=f"http://127.0.0.1:5050/{path}") for path in paths
+            ]))
+        elif unquote(url.path) in ("/forvo/คนหนึ่ง/แมว.mp3", "/nhk16/cat.m4a"):
+            body = b"abc"
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg" if url.path.endswith(".mp3") else "audio/mp4")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif url.path == "/forvo/redirect.mp3":
+            self.send_response(302)
+            self.send_header("Location", "/nhk16/cat.m4a")
+            self.end_headers()
+        elif self.path == "/state":
             self.reply(self.server.collection.snapshot())
         else:
             self.send_error(404)
