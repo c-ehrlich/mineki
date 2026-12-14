@@ -311,7 +311,7 @@ extension DictionaryStore: DictionaryLookup {
         for row in try database.lookupRows(expression: lemma, reading: lemma) {
           guard let parsed = ParsedRow(row: row) else { continue }
           found = true
-          let rowTags = self.tags(in: parsed.rules)
+          let rowTags = Self.tags(in: parsed.rules)
           if rowTags.isEmpty {
             tags.formUnion(possibleTags)
           } else {
@@ -370,7 +370,7 @@ extension DictionaryStore: DictionaryLookup {
               word: Word(
                 expression: group.expression,
                 reading: group.reading.isEmpty ? nil : group.reading),
-              definitionGroups: group.definitions.map { [$0] })
+              definitionGroups: group.definitionGroups)
           ))
       }
     }
@@ -382,36 +382,20 @@ extension DictionaryStore: DictionaryLookup {
     _ text: String, in profile: LanguageProfile,
     dictionaries: [(ImportedDictionary, DictionaryDatabase)]
   ) throws -> [LookupEntry] {
-    var groups: [WordGroup] = []
-    var index: [String: Int] = [:]
+    var rows: [(ImportedDictionary, ParsedRow)] = []
     for (dictionary, database) in dictionaries where dictionary.kind == .terms {
       for row in try database.lookupRows(expression: text, reading: text) {
-        guard let parsed = ParsedRow(row: row) else { continue }
-        // Keep exact matches for the requested spelling; the Latin fallback
-        // already compares case-insensitively.
-        let key = parsed.expression + "\u{1f}" + parsed.reading
-        let definitions = definitions(for: parsed, dictionary: dictionary)
-        guard !definitions.isEmpty else { continue }
-        if let position = index[key] {
-          groups[position].definitions.append(contentsOf: definitions)
-        } else {
-          index[key] = groups.count
-          groups.append(
-            WordGroup(
-              expression: parsed.expression, reading: parsed.reading, score: parsed.score,
-              priority: parsed.definitionTags.contains("priority"),
-              definitions: definitions))
-        }
+        if let parsed = ParsedRow(row: row) { rows.append((dictionary, parsed)) }
       }
     }
-    groups = sortedGroups(
-      groups, text: text, dictionaries: dictionaries, exactExpressionFirst: true)
+    let groups = sortedGroups(
+      groups(from: rows), text: text, dictionaries: dictionaries, exactExpressionFirst: true)
     return groups.map { group in
       LookupEntry(
         profile: profile,
         word: Word(
           expression: group.expression, reading: group.reading.isEmpty ? nil : group.reading),
-        definitionGroups: group.definitions.map { [$0] })
+        definitionGroups: group.definitionGroups)
     }
   }
 
@@ -420,7 +404,7 @@ extension DictionaryStore: DictionaryLookup {
     let reading: String
     let score: Int
     let priority: Bool
-    var definitions: [Definition]
+    var definitionGroups: [[Definition]]
   }
 
   private struct ParsedRow {
@@ -455,14 +439,14 @@ extension DictionaryStore: DictionaryLookup {
       guard !definitions.isEmpty else { continue }
       let key = parsed.expression + "\u{1f}" + parsed.reading
       if let position = index[key] {
-        groups[position].definitions.append(contentsOf: definitions)
+        groups[position].definitionGroups.append(definitions)
       } else {
         index[key] = groups.count
         groups.append(
           WordGroup(
             expression: parsed.expression, reading: parsed.reading, score: parsed.score,
             priority: parsed.definitionTags.contains("priority"),
-            definitions: definitions))
+            definitionGroups: [definitions]))
       }
     }
     return groups
@@ -509,12 +493,19 @@ extension DictionaryStore: DictionaryLookup {
   private func definitions(for row: ParsedRow, dictionary: ImportedDictionary) -> [Definition] {
     guard row.definitionTags.contains("redirect only") == false else { return [] }
     let output = GlossaryRenderer.render(row.glossary)
-    guard !output.text.isEmpty else { return [] }
-    return [Definition(dictionary: dictionary.title, html: output.html, text: output.text)]
+    var text = output.text
+    if dictionary.title.lowercased().hasPrefix("lexitron") {
+      // The bundled archive marks absent examples, classifiers and notes with a dash.
+      let emptyLabels: Set<Substring> = ["MW: -", "Ex: -", "Syn: -", "Ant: -", "Note: -"]
+      text = text.split(whereSeparator: \.isNewline)
+        .filter { !emptyLabels.contains($0) }.joined(separator: "\n")
+    }
+    guard !text.isEmpty else { return [] }
+    return [Definition(dictionary: dictionary.title, html: output.html, text: text)]
   }
 
   /// Yomitan stores inflection and part-of-speech tags in the rules column.
-  private func tags(in rules: String) -> Set<String> {
-    Set(rules.split { $0 == "," || $0.isWhitespace }.map(String.init))
+  private static func tags(in rules: String) -> Set<String> {
+    Set(rules.split { $0.isWhitespace || $0 == "," }.map(String.init))
   }
 }
