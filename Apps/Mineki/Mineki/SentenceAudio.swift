@@ -12,6 +12,13 @@ final class SentenceAudio {
 
   var busy: Bool { requestingAccess || recorder != nil }
 
+  static let settings: [String: Any] = [
+    AVFormatIDKey: kAudioFormatMPEG4AAC,
+    AVSampleRateKey: 44_100,
+    AVNumberOfChannelsKey: 1,
+    AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+  ]
+
   enum Failure: LocalizedError {
     case permission, record, play
 
@@ -35,14 +42,7 @@ final class SentenceAudio {
     do {
       try session.setCategory(.record, mode: .default)
       try session.setActive(true)
-      let audio = try AVAudioRecorder(
-        url: url,
-        settings: [
-          AVFormatIDKey: kAudioFormatMPEG4AAC,
-          AVSampleRateKey: 44_100,
-          AVNumberOfChannelsKey: 1,
-          AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-        ])
+      let audio = try AVAudioRecorder(url: url, settings: Self.settings)
       guard audio.record() else { throw Failure.record }
       recordingWord = word
       recorder = audio
@@ -59,7 +59,9 @@ final class SentenceAudio {
     self.recorder = nil
     deactivate()
     defer { try? FileManager.default.removeItem(at: recorder.url) }
-    let data = try Data(contentsOf: recorder.url)
+    // Keep the untrimmed clip if trimming fails; it is still a usable recording.
+    let trimmed = try? SilenceTrim.trimmed(recorder.url, settings: Self.settings)
+    let data = try trimmed ?? Data(contentsOf: recorder.url)
     guard Self.duration(data) > 0 else { throw Failure.record }
     return data
   }
