@@ -1,6 +1,10 @@
 # Offline Thai word suggestions
 
-Mineki uses the [adaptive ThaiLookup ranker](../Packages/ThaiLookup/TransferBenchmark.md)
+For current results with both Thai dictionaries and the Fiction option,
+see [ThaiReader and compound ranking](thai-fiction.md). This page records
+the earlier LEXiTRON-only baseline at `6679100`.
+
+Mineki introduced the [adaptive ThaiLookup ranker](../Packages/ThaiLookup/TransferBenchmark.md)
 in the sentence picker. Typed and transcribed sentences follow the same path.
 Direct word lookup still searches the enabled dictionaries. The model cannot
 supply a missing entry or choose a definition.
@@ -16,7 +20,7 @@ supply a missing entry or choose a definition.
    [Choosing a word](screenshots/thai-ranking/selected.png) keeps the sentence
    and opens the full dictionary results.
 
-## Replay with the bundled dictionary
+## Replay with LEXiTRON
 
 We used the 32,365 distinct nonempty expressions in the bundled LEXiTRON ZIP
 and the [six earlier samples](../Packages/ThaiLookup/TransferBenchmark.md#earlier-samples)
@@ -53,6 +57,7 @@ with the app's spelling-only inventory.
 
 ```sh
 app=../../Apps/Mineki/Mineki
+git show 6679100:Apps/Mineki/Mineki/ThaiAdaptive.thaimodel > "$D/base.plist"
 python3 -B - "$app/BundledDictionaries/lexitron-th-en.zip" > "$D/lex.json" <<'PY'
 import json, sys
 from Tools.prepare import lexicon
@@ -60,7 +65,7 @@ json.dump([dict(spelling=s, tags=["unknown"], variants=[]) for s in sorted(lexic
 PY
 bench=.build/release/thai-benchmark
 "$bench" "$D/lex.json" "$sample" --json
-"$bench" "$D/lex.json" "$sample" --json --adaptive "$app/ThaiAdaptive.thaimodel"
+"$bench" "$D/lex.json" "$sample" --json --adaptive "$D/base.plist"
 ```
 
 Sum `first` from `swift + apple` in both runs and `swift` in the adaptive run
@@ -73,7 +78,7 @@ ranges occupied and count exact gold (start, end, headword) triples.
 
 ## Model data
 
-The app bundles the archive trained for the adaptive benchmark, including
+The original release bundled the archive trained for the adaptive benchmark, including
 both profiles and the selector. See the [training instructions](../Packages/ThaiLookup/AdaptiveBenchmark.md#reproduce-locally)
 and [data credits](../Apps/Mineki/Mineki/ThaiAdaptive-Credits.txt).
 The source archive SHA-256 is

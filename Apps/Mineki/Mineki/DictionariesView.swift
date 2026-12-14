@@ -113,16 +113,33 @@ struct DictionariesView: View {
             }
           }.disabled(busy)
         }
+        if language == .thai {
+          Section {
+            @Bindable var library = library
+            Picker("Word ranking", selection: $library.thaiRanking) {
+              Text("General").tag(DictionaryLibrary.ThaiRanking.general)
+              Text("Fiction").tag(DictionaryLibrary.ThaiRanking.fiction)
+            }
+            .disabled(busy || editMode.isEditing)
+          } footer: {
+            Text("Try Fiction for novels and dialogue. Both modes keep other matches available.")
+          }
+        }
         if language != .english {
           Section {
             Text(
               language == .japanese
                 ? "Jitendex © Stephen Kraus · CC BY-SA 4.0"
                 : "LEXiTRON © NECTEC · Yomitan conversion by Foxmean")
+            if language == .thai {
+              Text(
+                "[Thai learner word list, release v52, by ThaiReader](https://thaireader.app/words/downloads) · Adapted for Mineki · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)"
+              )
+            }
           } header: {
-            Text("Bundled dictionary")
+            Text(language == .thai ? "Bundled dictionaries" : "Bundled dictionary")
           } footer: {
-            Text("If you remove it, Mineki won’t reinstall it automatically.")
+            Text("Mineki won’t automatically reinstall a dictionary you remove.")
           }
         }
       }

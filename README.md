@@ -261,10 +261,11 @@ it before saving brings back the previous automatic audio preference.
 
 ### Dictionaries
 
-Jitendex (Japanese–English) and LEXiTRON (Thai–English) are bundled with the
-app and imported on first launch, so Thai and Japanese lookups work without a
-download. Removing one frees its index and Mineki remembers the deletion
-across launches. Its original archive remains in the app bundle.
+Mineki includes Jitendex (Japanese–English) and two Thai–English dictionaries,
+LEXiTRON and [ThaiReader](https://thaireader.app/words/downloads). They work
+offline. Mineki imports new bundled dictionaries once, including on upgrade.
+You can reorder or disable them. Removing one frees its index and Mineki
+remembers the deletion. Its original archive remains in the app bundle.
 
 English dictionaries share a local SQLite index of terms and form links.
 Thai and Japanese use a separate SQLite file per dictionary. Their importer
@@ -274,19 +275,26 @@ can rank homographs. Pitch dictionaries are stored for future use.
 The app shows plain text and saves the lines you choose.
 
 Jitendex is © Stephen Kraus, licensed CC BY-SA 4.0. LEXiTRON is published by
-NECTEC; its open-data portal marks the dataset public but does not state a
+NECTEC. Its open-data portal marks the dataset public but does not state a
 license, so review that before distributing a build outside personal use.
-The two bundled archives add about 39 MB to the app download; their imported
-databases add about 610 MB after first launch. Delete the files in
+The [Thai learner word list, release v52, by ThaiReader](Apps/Mineki/Mineki/ThaiReader-Credits.txt)
+is adapted under CC BY-SA 4.0 and includes AI-assisted definitions.
+The three archives total about 39 MiB. The Jitendex and LEXiTRON indexes
+take about 610 MB after first launch. Delete the files in
 `Apps/Mineki/Mineki/BundledDictionaries` before building to ship an app with
 no bundled dictionaries.
 
-The [Thai ranking model](docs/thai-ranking.md) adds about 5.3 MiB to the
-app and loads on the first Thai sentence lookup. The model data has its own
-[credits and CC BY-SA 4.0 license](Apps/Mineki/Mineki/ThaiAdaptive-Credits.txt).
-The MIT-licensed ThaiLookup package ships separately without model data.
-If the model is absent or unreadable, the picker falls back to dictionary
-ranking with Apple's tokenizer.
+Under **Dictionaries → Thai → Word ranking**, leave **General** on for mixed
+text or try [**Fiction**](docs/screenshots/thai-reader/settings.png) for novels
+and dialogue. Both keep [alternative matches](docs/screenshots/thai-reader/sentence.png)
+available. [Selecting a word](docs/screenshots/thai-reader/selected.png) keeps
+the original sentence. See the [evaluation and rebuild steps](docs/thai-fiction.md).
+
+The [two ranking models](Apps/Mineki/Mineki/ThaiAdaptive-Credits.txt) total
+10.6 MiB and are licensed separately under CC BY-SA 4.0. The MIT-licensed
+ThaiLookup package ships without data. Mineki loads the selected profile on
+first use. If Fiction cannot load, Mineki tries General. If General cannot
+load, it uses dictionary ranking with Apple's tokenizer.
 
 To prepare Thai and Japanese dictionaries from the command line, pass the app’s `Application Support/Dictionaries` folder:
 
