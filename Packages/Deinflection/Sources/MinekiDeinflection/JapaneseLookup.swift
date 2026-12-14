@@ -23,6 +23,23 @@ public struct JapaneseMatch: Sendable, Equatable {
 }
 
 extension JapaneseDeinflector {
+  /// Additional analyses of unusually short tokenizer fragments. Use these
+  /// only if no ordinary candidate for this span passed dictionary filtering.
+  public func fragmentCandidates(for span: String) -> [Candidate] {
+    let scalars = span.unicodeScalars
+    if scalars.last == "ら", scalars.count == 3,
+      scalars.allSatisfy({ ("ぁ"..."ゖ").contains($0) })
+    {
+      // An r-row irrealis before a negative or passive.
+      return [Candidate(lemma: span.dropLast() + "る", partOfSpeech: "v5r")]
+    }
+    if scalars.last == "さ", scalars.count == 2, scalars.first?.properties.isIdeographic == true {
+      let word = String(span.dropLast()) + "する"
+      return ["vs-i", "vs-s"].map { Candidate(lemma: word, partOfSpeech: $0) }
+    }
+    return []
+  }
+
   /// Return one match per spelling. A longer matching span always wins.
   public func lookup(
     _ text: String, includingPrefixes: Bool = false,
@@ -36,20 +53,27 @@ extension JapaneseDeinflector {
     var result: [JapaneseMatch] = []
     while !span.isEmpty {
       var matches: [JapaneseEntry] = []
-      for candidate in candidates(for: span) {
-        let word = candidate.lemma
-        guard !found.contains(word), !misses.contains(word) else { continue }
-        if cache[word] == nil {
-          guard let item = try entry(word) else {
-            misses.insert(word)
-            continue
+      // A matching spelling already emitted by a longer prefix still
+      // blocks a speculative reading of this span.
+      var hasMatch = false
+      func collect(_ candidates: [Candidate]) throws {
+        for candidate in candidates {
+          let word = candidate.lemma
+          guard !misses.contains(word) else { continue }
+          if cache[word] == nil {
+            guard let item = try entry(word) else {
+              misses.insert(word)
+              continue
+            }
+            cache[word] = item
           }
-          cache[word] = item
+          guard let item = cache[word], item.accepts(candidate) else { continue }
+          hasMatch = true
+          if found.insert(word).inserted { matches.append(item) }
         }
-        guard let item = cache[word], item.accepts(candidate) else { continue }
-        matches.append(item)
-        found.insert(word)
       }
+      try collect(candidates(for: span))
+      if !hasMatch { try collect(fragmentCandidates(for: span)) }
       result += ranked(matches, for: span).map { JapaneseMatch(span: span, entry: $0) }
       if !includingPrefixes { break }
       span.removeLast()
@@ -78,6 +102,40 @@ extension JapaneseDeinflector {
     "はじめる", "始める", "続ける", "つづける", "終わる", "おわる", "過ぎる", "すぎる",
   ]
   private static let eRow = "えけげせぜてでねへべぺめれ"
+
+  private static let nominalTags: Set<String> = ["vs", "adj-no", "adj-na"]
+
+  private func nounPriority(_ entry: JapaneseEntry) -> Int {
+    let word = entry.spelling
+    let scalars = word.unicodeScalars
+    // A listed katakana noun is stronger evidence than a projected
+    // kana conjugation. The suffix -sa also forms lexical nouns.
+    if scalars.allSatisfy({ ("ァ"..."ヶ").contains($0) || $0 == "ー" }) { return 16 }
+    if word.hasSuffix("さ") { return 12 }
+    if entry.common, word.count == 1, scalars.first?.properties.isIdeographic == true { return 10 }
+    // Kana readings of nouns ending in -n or -shi often admit a
+    // contracted verb or an unrelated suru continuative.
+    if scalars.allSatisfy({ ("ぁ"..."ゖ").contains($0) }),
+      word.hasSuffix("ん") || (word.count >= 3 && word.hasSuffix("し"))
+    {
+      return 15
+    }
+    let nominal = !entry.tags.isDisjoint(with: Self.nominalTags)
+    // An adverb in -tte or -ide may be a complete connective form.
+    if !nominal, entry.tags.contains("adv"), word.hasSuffix("って") || word.hasSuffix("いで") {
+      return 0
+    }
+    let kanji = scalars.count(where: { $0.properties.isIdeographic })
+    // An internal kana break and an e-row ending suggest a nominalized
+    // compound verb, including nouns that can also take suru.
+    if kanji >= 2, let last = word.last, Self.eRow.contains(last) {
+      if let second = word.dropFirst().first, ("ぁ"..."ゖ").contains(second) { return 16 }
+      if !nominal { return entry.common ? 12 : 9 }
+    }
+    if nominal { return 10 }
+    if entry.common && word.hasSuffix("い") { return 8 }
+    return kanji == 0 ? 8 : 3
+  }
 
   // Prefer a direct lexical verb over reversing another potential. Passive
   // and causative endings, however, strongly support another derivation.
@@ -113,24 +171,8 @@ extension JapaneseDeinflector {
         }
         return score + 16
       }
-      // A noun that also takes suru, or modifies another noun, is stronger
-      // evidence than an isolated nominalization of a verb stem.
-      if !tags.isDisjoint(with: ["vs", "adj-no", "adj-na"]) { return score + 10 }
-      if tags.contains("n") {
-        // Kana-only nouns lack the okurigana cue of written stems.
-        let kanji = span.unicodeScalars.count(where: { $0.properties.isIdeographic })
-        // Compound nominalizations often end in an ichidan stem.
-        if kanji >= 2, let last = span.last, Self.eRow.contains(last) {
-          // An internal kana break suggests a nominalized compound verb.
-          if let second = span.dropFirst().first, ("ぁ"..."ゖ").contains(second) {
-            return score + 16
-          }
-          return score + (entry.common ? 12 : 9)
-        }
-        if tags.contains("adv") && (span.hasSuffix("って") || span.hasSuffix("いで")) { return score }
-        if entry.common && span.hasSuffix("い") { return score + 8 }
-        return score + (kanji == 0 ? 8 : 3)
-      }
+      if tags.contains("n") { return score + nounPriority(entry) }
+      if !tags.isDisjoint(with: Self.nominalTags) { return score + 10 }
       if !tags.isDisjoint(with: ["n-suf", "n-pref", "pref", "suf", "pn", "ctr"]) {
         return score + 9
       }
@@ -184,14 +226,44 @@ extension JapaneseDeinflector {
     // Direct continuative and geminate forms compete with nouns.
     if tags.contains("v5t"), span.hasPrefix(stem + "っ") { score += 2 }
     if tags.contains("v5u"), span == stem + "い" { score += 1 }
+    // A direct godan sound change explains the entire span without
+    // reading -tte as a quotation or -nda as a sentence ending.
+    if span.hasPrefix(stem) {
+      let tail = span.dropFirst(stem.count)
+      if (tail == "った" || tail == "って") && !tags.isDisjoint(with: ["v5r", "v5u", "v5t", "v5k-s"])
+        || (tail == "んだ" || tail == "んで") && !tags.isDisjoint(with: ["v5m", "v5b", "v5n"])
+      {
+        score += 6
+      }
+    }
+    // A longer -jiru stem can stand on its own alongside the literary
+    // -zuru analysis, including before the polite auxiliary.
+    if tags.contains("v1"), word.hasSuffix("じる"), stem.count >= 3,
+      span == stem || span.hasPrefix(stem + "て") || span.hasPrefix(stem + "た")
+        || span.hasPrefix(stem + "ま")
+    {
+      score += 6
+    }
     if tags.contains("v5s") {
       // Direct continuative or passive, also possible with a suru compound.
       if span.hasPrefix(stem + "し") {
-        score += span == stem + "し" ? 3 : 6
+        if span == stem + "し" {
+          // A single kanji plus -shi can be a direct godan stem.
+          score +=
+            stem.count == 1 && stem.unicodeScalars.first?.properties.isIdeographic == true ? 8 : 3
+        } else {
+          score += 6
+        }
       }
       if span.hasPrefix(stem + "され") { score += 5 }
     }
     if tags.contains("adj-i") {
+      // A clipped common adjective can coincide with a rare single kanji noun.
+      if span.count == 1, stem == span, entry.common,
+        span.unicodeScalars.first?.properties.isIdeographic == true
+      {
+        score += 4
+      }
       if span.hasSuffix("く") { score += 5 }
       if span.hasPrefix(stem + "けれ") { score += 6 }
       // Deriving -garu from an adjective is weaker than a lexical verb.
