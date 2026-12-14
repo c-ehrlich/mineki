@@ -18,19 +18,49 @@ The benchmark measures lookup. It does not assess senses or learner intent.
 | Current Swift, dictionary only | 5,773 | 524,244 |
 | Current Swift with Apple hints | 5,812 | 528,490 |
 | Best external prediction with fallback | 6,574 (88.30%) | 543,310 (86.617%) |
-| Swift with corpus evidence | **6,656 (89.40%)** | **543,341 (86.622%)** |
+| Swift with corpus evidence | 6,656 (89.40%) | 543,341 (86.622%) |
 | Swift with corpus evidence and Apple hints | 6,645 (89.25%) | 543,310 (86.617%) |
+| Swift with corpus evidence and boundary model | **6,675 (89.66%)** | **543,596 (86.663%)** |
+| Same model with Apple hints | 6,671 (89.60%) | 543,512 (86.649%) |
 
-The VISTEC difference is 31 taps, about 0.005 percentage points. Treat it as a
-practical tie. The strongest external first-choice configurations were
-LATTE-WordSeg-Lite short for TUD and OSKut SCADS for VISTEC. A configuration
-can win at one depth and lose at another.
+The strongest external first-choice configurations were LATTE-WordSeg-Lite short
+for TUD and OSKut SCADS for VISTEC. We used a separate profile per corpus,
+trained with the same settings. Which profile works for a new source is an
+open question. Missing dictionary keys account for 72,781 VISTEC midpoint
+misses regardless of ranking.
 
-| Retrieval depth | TUD top 3 | TUD top 5 | VISTEC top 3 | VISTEC top 5 |
+### Paired first-choice comparisons
+
+The all-offset test taps every UTF-16 unit of every eligible token. It weights
+longer words more heavily. Each row below compares the portable Swift model to
+the strongest external configuration with fallback on the same queries.
+
+| Queries | Swift | External | Additional hits | Gain in percentage points (approx. 95% interval) |
+|---|---:|---:|---:|---:|
+| TUD midpoint, 7,445 | 6,675 | 6,574 | +101 | +1.357 [+0.641, +2.073] |
+| VISTEC midpoint, 627,254 | 543,596 | 543,310 | +286 | +0.046 [+0.014, +0.077] |
+| TUD all offsets, 30,122 | 25,366 | 25,310 | +56 | +0.186 [−0.683, +1.054] |
+| VISTEC all offsets, 2,441,863 | 1,915,196 | 1,914,985 | +211 | +0.009 [−0.026, +0.043] |
+
+[Tools/paired.py](Tools/paired.py) computes an approximate normal interval for
+the ratio of summed hit differences to total queries. It clusters all taps
+in each input row and assumes independent rows. Repeated posts, tuning and
+choosing among comparators can affect uncertainty. Both all-offset intervals
+include zero. With Apple hints the model scored 25,412 and 1,915,682 first
+choices across all offsets.
+
+Top three improved over the strongest external result at that depth. VISTEC
+top five was one hit behind. The ordinary suggestion list can include weak
+fragments. On missing VISTEC midpoint targets, it returned something 61,394
+times versus 61,189 for the external fallback. The conservative API with
+Apple hints accepted 7,693 of these missing targets and returned 230,695
+correct first choices out of 238,791 total acceptances.
+
+| Midpoint retrieval | TUD top 3 | TUD top 5 | VISTEC top 3 | VISTEC top 5 |
 |---|---:|---:|---:|---:|
 | Best external at each depth | 7,093 | 7,106 | 554,405 | 554,471 |
 | Swift with corpus evidence | 7,105 | 7,106 | 554,445 | 554,470 |
-| Add Apple hints | 7,106 | 7,106 | 554,447 | 554,470 |
+| Add boundary model | 7,106 | 7,106 | 554,441 | 554,470 |
 
 Without evidence or hints, top-1 decreased slightly from the initial merge.
 With Apple and no evidence, top-1 rose from 5,803 and 528,304 respectively.
@@ -57,8 +87,10 @@ duplicates between the corresponding training and test inputs after trimming
 outer whitespace. We tuned heuristic weights on PUD development and TUD
 development, then calibrated evidence on TUD development and the reserved 800
 VISTEC training rows. We saw aggregate test scores during iteration, including
-before adding neighboring scalars. That makes this an exploratory
-comparison. No test sentences or labels enter evidence generation.
+before adding neighboring scalars and before revising the relative cost of
+interior breaks. That makes this an exploratory comparison. No test sentences
+or labels enter training. We rejected an experiment promoting shorter components
+because it hurt top-three development accuracy.
 
 Frequency alone over-rewarded splitting a phrase into common components.
 The final model compares whole, split and embedded counts with smoothing.
@@ -67,6 +99,23 @@ times and the term had at least eight observations. We use four observations
 at the term's overall rate for smoothing. Contributions are capped. The two
 local JSON profiles were about 0.54 MB and 2.37 MB. They contain corpus-derived
 data and are excluded from Git.
+
+### Boundary model
+
+[Train.swift](Sources/ThaiBenchmark/Train.swift) fits logistic regression on
+possible Thai cuts with three passes of AdaGrad. Features are short sequences
+of up to six Unicode scalars positioned relative to each cut. Training and
+inference share the feature hash. The binary holds 2²² signed bytes plus an
+eight-byte version header, 4,194,312 bytes total. No corpus or profiles ship.
+
+For each dictionary candidate, the ranker rewards likely breaks at both ends,
+discounts likely breaks inside and uses a small whole-versus-split adjustment
+for compounds. A prefix sum keeps each span score constant time. Explicit
+selections and the evidence required for conservative matches are preserved.
+On the M4 midpoint runs, sentence analysis with the model and precomputed
+Apple hints took 68/231 µs median/p95 for TUD and 283/375 µs for VISTEC.
+These timings exclude loading, tokenization and per-tap sorting. Index
+construction took 170–184 ms after decoding. Device timings remain unmeasured.
 
 ## Earlier evaluation sets
 
@@ -100,12 +149,22 @@ Use these local files outside the repository.
   Limkonchotiwat et al., [VISTEC-TP-TH-2021](https://github.com/mrpeerat/OSKut/tree/be9e16ac2dc94e2a4bdae562347cc8ecb38ae125/VISTEC-TP-TH-2021), CC BY-SA 3.0.
 
 ```sh
-python3 Tools/evidence.py "$D/input/terms.json" conllu "$D/tud-train" "$D/tud.json"
-python3 Tools/evidence.py "$D/input/terms.json" vistec "$D/vis-train" "$D/vistec.json" --skip 800
+python3 Tools/evidence.py "$D/input/terms.json" conllu "$D/tud-train" "$D/tud.json" --sentences "$D/tud.rows"
+python3 Tools/evidence.py "$D/input/terms.json" vistec "$D/vis-train" "$D/vistec.json" --skip 800 --sentences "$D/vistec.rows"
 for dataset in tud vistec; do
+  swift run -c release thai-benchmark --train "$D/$dataset.rows" "$D/$dataset.bin"
   python3 Tools/openthai.py "$D/open" "$dataset" "$D/input/$dataset.jsonl"
   swift run -c release thai-benchmark "$D/input/terms.json" "$D/input/$dataset.jsonl"
   swift run -c release thai-benchmark "$D/input/terms.json" "$D/input/$dataset.jsonl" --evidence "$D/$dataset.json"
+  ref="openthai2.0-latte-wordseg-lite-short + fallback"
+  if [ "$dataset" = vistec ]; then ref="oskut-1.3-scads + fallback"; fi
+  for mode in midpoint all; do
+    set -- "$D/input/terms.json" "$D/input/$dataset.jsonl" --evidence "$D/$dataset.json" --model "$D/$dataset.bin"
+    if [ "$mode" = all ]; then set -- "$@" --all; fi
+    swift run -c release thai-benchmark "$@"
+    swift run -c release thai-benchmark "$@" --by-row > "$D/$dataset-$mode.paired"
+    python3 Tools/paired.py "$D/$dataset-$mode.paired" "$ref"
+  done
 done
 ```
 

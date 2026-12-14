@@ -63,3 +63,62 @@ class CorpusTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         openthai.prepare(folder, "tud", output)
+
+
+class CalibrationTests(unittest.TestCase):
+    def test_segmented_export_preserves_rows(self):
+        import io
+        sentences = [["วันนี้", " ", "🌧️"], ["วัน", "นี้", "ฝน", "ตก"]]
+        stream = io.StringIO()
+        emitted = evidence.write_sentences(iter(sentences), stream)
+        self.assertEqual(evidence.collect(["วันนี้"], emitted),
+                         evidence.collect(["วันนี้"], sentences))
+        self.assertEqual([json.loads(s) for s in stream.getvalue().splitlines()], sentences)
+
+    def test_paired_weighting_and_shape(self):
+        import paired
+        rows = [{"a": [2, 1], "b": [2, 0]}, {"a": [6, 4], "b": [6, 1]}]
+        self.assertEqual(paired.compare(rows, "a", "b"), (4, 50, 50, 50))
+        rows[1]["b"] = [6, 5]
+        delta, rate, low, high = paired.compare(rows, "a", "b")
+        self.assertEqual((delta, rate), (0, 0))
+        self.assertLess(low, 0)
+        self.assertAlmostEqual(low, -high)
+        rows[0]["a"] = [0, 0]
+        for invalid in [[], rows[:1], rows, [rows[0]] * 2]:
+            with self.assertRaises(ValueError):
+                paired.compare(invalid, "a", "b")
+
+    def test_swift_training_and_reloaded_model(self):
+        import subprocess
+        root = Path(__file__).resolve().parent.parent
+        subprocess.run(["swift", "build", "--product", "thai-benchmark"], cwd=root, check=True)
+        folder = subprocess.check_output(["swift", "build", "--show-bin-path"],
+                                         cwd=root, text=True).strip()
+        binary = Path(folder) / "thai-benchmark"
+        examples = [
+            (["เขา", "นั่ง", "ตาก", "ลม", "อยู่"], "ตาก"),
+            (["เธอ", "มี", "ตา", "กลม", "โต"], "กลม"),
+        ]
+        with TemporaryDirectory() as directory:
+            d = Path(directory)
+            terms = sorted({word for words, _ in examples for word in words})
+            (d / "terms").write_text(json.dumps([
+                dict(spelling=word, tags=["unknown"], variants=[]) for word in terms]))
+            with (d / "train").open("w") as out:
+                for words, _ in examples * 10:
+                    print(json.dumps(words), file=out)
+            with (d / "queries").open("w") as out:
+                for words, key in examples:
+                    text = "".join(words)
+                    start = text.index(key)  # These fixtures contain only BMP characters.
+                    token = dict(start=start, end=start + len(key), key=key, lemma=key, pos="")
+                    print(json.dumps(dict(text=text, gold=[token], others={})), file=out)
+            subprocess.run([binary, "--train", "train", "model"], cwd=d, check=True)
+            command = [binary, "terms", "queries", "--model", "model", "--all"]
+            output = subprocess.check_output(command + ["--by-row"], cwd=d, text=True)
+            self.assertEqual([json.loads(row)["swift"] for row in output.splitlines()],
+                             [[3, 3], [3, 3]])
+            counts = json.loads(subprocess.check_output(command + ["--json"], cwd=d))
+            self.assertEqual(counts["swift"]["first"], 6)
+            self.assertEqual(counts["swift"]["candidates"], counts["dictionary"]["candidates"])

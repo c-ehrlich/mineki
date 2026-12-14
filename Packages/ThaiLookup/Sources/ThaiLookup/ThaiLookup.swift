@@ -39,6 +39,8 @@ public struct ThaiLookup: Sendable {
   private var weights: [Int] = []
   private var contextWeights: [Int: [String: Int8]] = [:]
   private var hintBonus = 10
+  private var model: ThaiBoundaryModel?
+  private var compoundAdjustments: [Int: Int] = [:]
 
   public init(_ entries: [ThaiTerm]) {
     self.init(entries, evidence: [:])
@@ -46,7 +48,10 @@ public struct ThaiLookup: Sendable {
 
   /// Optional counts from a segmented corpus. Use the same spelling inventory
   /// as the dictionary. Evidence can change order but cannot add or remove keys.
-  public init(_ entries: [ThaiTerm], evidence: [String: ThaiEvidence]) {
+  public init(
+    _ entries: [ThaiTerm], evidence: [String: ThaiEvidence], model: ThaiBoundaryModel? = nil
+  ) {
+    self.model = model
     for term in entries where !term.spelling.isEmpty {
       if let id = byKey[term.spelling] {
         let old = terms[id]
@@ -72,10 +77,12 @@ public struct ThaiLookup: Sendable {
     // A spelling found in many different compounds is more likely to stand
     // on its own. Derive this only from the enabled lexicon.
     var counts = [Int](repeating: 0, count: terms.count)
-    for term in terms {
+    var compounds = Set<Int>()
+    for (id, term) in terms.enumerated() {
       let key = term.spelling
       for cut in key.indices.dropFirst() {
         if let l = byKey[String(key[..<cut])], let r = byKey[String(key[cut...])] {
+          if model != nil { compounds.insert(id) }
           counts[l] += 1
           counts[r] += 1
         }
@@ -84,6 +91,13 @@ public struct ThaiLookup: Sendable {
     let total = terms.reduce(0.0) { $0 + Double(evidence[$1.spelling]?.whole ?? 0) }
     let corpus = CorpusPrior(total: total)
     hintBonus = corpus.hintBonus
+    // For an indexed compound, compare its whole and split observations
+    // directly as a tie-breaker in addition to the sentence path.
+    for id in compounds {
+      guard let counts = evidence[terms[id].spelling] else { continue }
+      let odds = (Double(counts.whole) + 1) / (Double(counts.split) + 1)
+      compoundAdjustments[id] = Int((2 * log(odds)).rounded())
+    }
     for (id, term) in terms.enumerated() {
       if let weights = evidence[term.spelling]?.contexts {
         contextWeights[id] = weights.mapValues {
@@ -152,6 +166,7 @@ public struct ThaiLookup: Sendable {
       }
     }
 
+    let scores = model?.score(text)
     var candidates: [Candidate] = []
     var supported = Set<Range<Int>>()
     var competitive = Set<Range<Int>>()
@@ -169,10 +184,17 @@ public struct ThaiLookup: Sendable {
         {
           supported.insert(range)
         }
-        candidates.append(Candidate(range, term.spelling, exact ? .exact : .normalized, score))
+        // Rerank existing spans only. The original lattice still supplies the
+        // independent path agreement required by supportedMatch.
+        var rank = score
+        if let scores {
+          rank +=
+            scores.adjustment(range) + compoundAdjustments[edge.id, default: 0]
+        }
+        candidates.append(Candidate(range, term.spelling, exact ? .exact : .normalized, rank))
         if end < n && letters[end].letter == "ๆ" && letters[end - 1].letter != "ๆ" {
           candidates.append(
-            Candidate(range.lowerBound..<letters[end].end, term.spelling, .repetition, score))
+            Candidate(range.lowerBound..<letters[end].end, term.spelling, .repetition, rank))
         }
       }
     }

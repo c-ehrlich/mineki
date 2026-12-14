@@ -87,12 +87,30 @@ can hurt on a different genre. No corpus, trained scores or dictionaries ship
 with the library. Generate the JSON outside the checkout and respect the data
 license if distributing it. See [corpus comparisons](CorpusBenchmark.md).
 
+For additional context, load the binary trained on those same sentences.
+This step is optional. A model trained on another annotation convention can
+change the preferred boundaries.
+
+```swift
+let model = try ThaiBoundaryModel(data: modelData)
+let contextual = ThaiLookup(terms, evidence: evidence, model: model)
+```
+
+[ThaiBoundaryModel.swift](Sources/ThaiLookup/ThaiBoundaryModel.swift) scores
+possible word boundaries from nearby Unicode scalars once per sentence.
+It adjusts the order of spans already enumerated by the dictionary.
+A tap on ก in ตากลม can thus favor ตาก in เขานั่งตากลมอยู่ and กลม in
+เธอมีตากลมโต, while preserving both choices. Explicit selections still win.
+Training runs in the command-line target. Inference uses Swift and Foundation
+offline. Both the JSON and binary are derived from the supplied data.
+
 ## Tests and benchmark
 
 Run from this directory. The default tests use original examples and synthetic
 dictionaries. They check every offset of 42 targets in context, 12 standalone
 compounds, a brute-force overlap oracle on 254 strings, variant graphs,
-Unicode boundaries, unknown words and conflicting hints.
+Unicode boundaries, unknown words and conflicting hints. The Python suite builds
+the Swift benchmark for a synthetic training, reload and lookup round trip.
 
 ```sh
 swift test --enable-code-coverage

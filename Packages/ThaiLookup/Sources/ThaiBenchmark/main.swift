@@ -51,6 +51,15 @@ struct Counts: Encodable {
 
 func run() throws {
   var args = CommandLine.arguments
+  if args.count == 4, args[1] == "--train" {
+    return try train(input: args[2], output: args[3])
+  }
+  var model: ThaiBoundaryModel?
+  if let option = args.firstIndex(of: "--model"), option + 1 < args.count {
+    let url = URL(fileURLWithPath: args[option + 1])
+    model = try ThaiBoundaryModel(data: Data(contentsOf: url))
+    args.removeSubrange(option...option + 1)
+  }
   var evidence: [String: ThaiEvidence] = [:]
   if let option = args.firstIndex(of: "--evidence"), option + 1 < args.count {
     let url = URL(fileURLWithPath: args[option + 1])
@@ -58,26 +67,28 @@ func run() throws {
     args.removeSubrange(option...option + 1)
   }
   guard args.count >= 3,
-    args.dropFirst(3).allSatisfy({ ["--all", "--errors", "--json"].contains($0) })
+    args.dropFirst(3).allSatisfy({ ["--all", "--errors", "--json", "--by-row"].contains($0) })
   else {
     print(
-      "thai-benchmark TERMS.json SPLIT.jsonl [--all] [--errors] [--json] [--evidence EVIDENCE.json]"
+      "thai-benchmark TERMS.json SPLIT.jsonl [--all] [--errors] [--json | --by-row] [--evidence EVIDENCE.json] [--model MODEL]\nthai-benchmark --train SENTENCES.jsonl MODEL"
     )
     exit(2)
   }
-  let json = args.contains("--json")
+  let byRow = args.contains("--by-row")
+  let json = args.contains("--json") || byRow
   let decoder = JSONDecoder()
   let terms = try decoder.decode(
     [ThaiTerm].self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
   let keys = Set(terms.map(\.spelling))
   let start = DispatchTime.now().uptimeNanoseconds
-  let index = ThaiLookup(terms, evidence: evidence)
+  let index = ThaiLookup(terms, evidence: evidence, model: model)
   if !json { print("index ms", Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6) }
   var counts: [String: Counts] = [:]
   var times: [UInt64] = []
   var native: [UInt64] = []
   let input = try String(contentsOfFile: args[2], encoding: .utf8)
   for line in input.split(separator: "\n") {
+    if byRow { counts.removeAll(keepingCapacity: true) }
     let row = try decoder.decode(Sentence.self, from: Data(line.utf8))
     let text = row.text
     var hints = row.others.mapValues { ranges in Set(ranges.map { $0[0]..<$0[1] }) }
@@ -119,7 +130,12 @@ func run() throws {
         }
       }
     }
+    if byRow {
+      let data = try JSONEncoder().encode(counts.mapValues { [$0.total, $0.first] })
+      print(String(decoding: data, as: UTF8.self))
+    }
   }
+  if byRow { return }
   guard let sample = counts["swift"] else { throw CocoaError(.fileReadCorruptFile) }
   if json {
     let encoder = JSONEncoder()

@@ -91,12 +91,20 @@ def context_weights(row, observations):
     return weights
 
 
+def write_sentences(sentences, out):
+    """Export exactly the rows used by the word counts, including spaces."""
+    for words in sentences:
+        print(json.dumps(words, ensure_ascii=False, separators=(",", ":")), file=out)
+        yield words
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("terms", type=Path)
     parser.add_argument("format", choices=["conllu", "vistec"])
     parser.add_argument("train", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--sentences", type=Path, help="also write segmented JSONL for --train")
     parser.add_argument("--skip", type=int, default=0, help="reserve initial training rows for dev")
     args = parser.parse_args()
     keys = [t["spelling"] for t in json.loads(args.terms.read_text())]
@@ -105,5 +113,9 @@ if __name__ == "__main__":
         sentences = parse(data)
         for _ in range(args.skip):
             next(sentences)
-        counts = collect(keys, sentences)
+        if args.sentences:
+            with args.sentences.open("w", encoding="utf-8") as out:
+                counts = collect(keys, write_sentences(sentences, out))
+        else:
+            counts = collect(keys, sentences)
     args.output.write_text(json.dumps(counts, ensure_ascii=False, sort_keys=True))
