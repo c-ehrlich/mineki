@@ -35,3 +35,10 @@ target appeared as an input or target in any previous benchmark, including
 both vocabulary samples. Report changed predicates separately so easy
 identities cannot mask deinflection errors. These are selected texts with
 automatic labels, not a random sample of Japanese or a human gold standard.
+
+Before scoring also reserve a boundary diagnostic. From the joined view
+take the first 1,000 occurrences per group by SHA-256 of the work name,
+zero-based line and start offset. Give every engine the next eight
+characters starting there, stopping only at a line break. Keep truncated
+targets, punctuation and following words. Score prefix lookup against
+the original target. This tests a known start without giving away the end.
