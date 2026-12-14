@@ -1,61 +1,95 @@
-# Stack research (2026-12-14)
+# Stack research (2026-12-14, revised)
 
 ## TL;DR
+
+Mineki is an **add-only mining client** for iOS: look up a word, pick a definition and audio, optionally record yourself, and hand the finished note to Anki. It never speaks the Anki sync protocol and never touches AnkiWeb.
 
 **Recommend: native Swift/SwiftUI**, with:
 
 | Concern | Approach | Prior art |
 |---|---|---|
-| Anki collection, review, scheduling (FSRS), sync, media | Embed Anki's Rust core (`rslib`) as an xcframework behind a 4-function C bridge taking protobuf bytes, the same pattern as AnkiDroid's `Anki-Android-Backend` (`open` / `close` / `runMethodRaw`) | [antigluten/amgi](https://github.com/antigluten/amgi) (SwiftUI + rslib, AGPL, active) |
-| Sync target | Self-hosted `anki --syncserver` (over Tailscale). **AnkiWeb only allows approved clients**: Anki, AnkiMobile, AnkiDroid and AnkiUniversal, all official or semi-official. No new client has been approved, so desktop and AnkiMobile need to point at the same self-hosted server | Amgi removed AnkiWeb sync 2026-12-13 after talking to the Anki team |
-| Yomitan dictionaries (import, deinflection, lookup) | [hoshidicts](https://github.com/Manhhao/hoshidicts), a C++ library packaged with Swift Package Manager that imports Yomitan zips and does Yomitan-style deinflection. Alternative: run [yomitan-core](https://github.com/louismollick/yomitan-core) in JavaScriptCore | Hoshi Reader (App Store, GPL) |
-| Glossary rendering (structured content) | WKWebView + Yomitan's `structured-content-generator.js`, ported to emit HTML strings (as Hoshi does) | Hoshi `Features/Popup/popup.js` |
-| Audio sources | S3 bucket holds the raw files; the app ships or downloads `entries.db` (the local-audio-yomichan SQLite index) and builds signed URLs locally. Optionally add a tiny Worker/Lambda that speaks the Yomitan `audioSourceList` JSON so desktop Yomitan can share the bucket | [local-audio-yomichan](https://github.com/yomidevs/local-audio-yomichan) |
-| Recording | AVAudioRecorder → AAC `.m4a` → `addMediaFile` via the backend | n/a |
+| Sync | **AnkiConnect** over Tailscale + a local SQLite outbox that flushes when the desktop is reachable | desktop Yomitan already uses the same API |
+| Anki collection, review, scheduling, sync | **None.** Desktop Anki owns that | — |
+| Yomitan dictionary import, deinflection, lookup | `hoshidicts` (SPM, C++), or an own importer — the format is just JSON | Hoshi Reader |
+| Glossary rendering (structured content) | WKWebView + Yomitan's `structured-content-generator.js`, ported to emit HTML | Hoshi `Features/Popup/popup.js` |
+| Audio sources | S3 holds the files; ship/download `entries.db` (local-audio-yomichan SQLite index) and build URLs locally | local-audio-yomichan |
+| Recording | AVAudioRecorder → AAC `.m4a` → `storeMediaFile` on flush | — |
+| Capture entry point | Share extension (text from Safari/readers) + in-app lookup | — |
 
-Behavior reference: **AnkiDroid**. It is the authoritative example of a non-desktop client on rslib: which calls go through the backend (scheduler, rendering, sync, media) versus native UI (reviewer chrome, note editor), and how it reuses Anki's web pages (deck options, stats) in a WebView by forwarding `/_anki/*` POSTs to the backend.
+## Why add-only, and what it removes
 
-## Why not Expo/TypeScript?
+Dropping the "Anki client" half removes the three expensive parts of the original plan:
 
-The hope was that TypeScript would let us reuse Yomitan code. It would, but:
+- **No `rslib`** → no xcframework, no protobuf bridge, no AGPL engine in the app.
+- **No sync server** → desktop Anki and AnkiMobile keep syncing through AnkiWeb exactly as today, legitimately, because Mineki isn't a client.
+- **No AnkiWeb approval question** → the approved-client list stops being a blocker for Mineki. (It also means no impersonating AnkiDroid: the sync header's `client_ver` is a self-declared string with no attestation, so it would work until someone looked, but it's the exact thing the terms forbid and the account at risk is the real collection's.)
 
-- **The Yomitan side is solved in both stacks.** yomitan-core already packages Yomitan's modules for React Native/Hermes (op-sqlite storage). It has one maintainer, a 2.x rewrite in progress, and 1 star. For Swift, hoshidicts is in production in Hoshi Reader.
-- **The Anki side only has prior art in Swift.** No RN/Expo project wraps rslib. We'd be first: a custom Expo module vendoring a prebuilt xcframework, protobuf-ts codegen, and a JS bridge hop per call. Doable, but it's new ground and an extra build layer to maintain.
-- **Yomitan JS still runs in a Swift app.** Glossary rendering happens in a WKWebView anyway, so Yomitan's renderer and templates can run there verbatim. If hoshidicts falls short, yomitan-core's translator can run in `JSContext`.
+AnkiConnect is called as plain JSON over HTTP. That creates no licence obligation on Mineki — nothing is linked or vendored.
 
-Expo remains a credible plan B. It would use yomitan-core + op-sqlite for dictionaries, a local Expo module wrapping rslib, and `expo-audio` for recording. It needs a dev build (`npx expo run:ios`); current SDK is 58.
+## Sync design: the outbox
 
-## Biggest decision: fork Amgi, or start fresh?
+One SQLite table, one row per captured card, media as files in the app container.
 
-Amgi is already a SwiftUI Anki client on rslib with review, decks, sync, and widgets. Options:
+`pending → inflight → sent → confirmed`, plus `conflict` and `failed`.
 
-1. **Fork Amgi** and add the mining features (dictionary lookup, recording, audio sources, note editor upgrades). This is the fastest route to a working client. We inherit its architecture and AGPL license, and it's moving fast (pushed today).
-2. **Fresh app, borrowing Amgi's xcframework build and bridge.** More work up front, but the structure is ours.
+Rules that matter:
+
+1. **Idempotency by tag.** AnkiConnect's `addNote` takes no client-supplied id, so a timeout after a successful add would duplicate on retry. Every queued card gets a unique tag, `mineki_<uuid>`. Before retrying, `findNotes("tag:mineki_<uuid>")`; one hit means it landed. This is the rule that makes retries safe.
+2. **Pull before dedupe.** Flush sequence is `sync` (pull AnkiWeb into the desktop collection) → `canAddNotes` → `addNotes` → `sync` (push). Pulling first means cards mined on AnkiMobile since the desktop last synced are visible to the duplicate check.
+3. **Dedupe at flush.** `canAddNotes` with `duplicateScope: "collection"`; a false becomes `conflict` and is surfaced for review, never silently skipped or duplicated.
+4. **Media stays local until flush** — recordings and dictionary audio in the app container, uploaded with `storeMediaFile`. Mining works offline.
+5. **Validate against the live note type at flush.** Field names are resolved then, not at capture; a renamed field is a `failed` row with a readable error, not a silent drop.
+6. **Triggers:** app foreground, manual pull-to-refresh, and a `version` probe with a 3s timeout. No reliance on iOS background tasks.
+7. **Order preserved, exponential backoff, capped retries** → `failed` with the last error.
+8. **Stamp the capture date** in a tag (`mineki_captured_YYYY-MM-DD`), because Anki timestamps notes at flush time; a week-long backlog would otherwise all look added today and collapse new-card order into burst order.
+
+Capacity: at 0–10 cards/day this is trivial. At a 100+/day peak, a several-day backlog is a few hundred rows and a handful of `addNotes` batches of 50 — well inside SQLite and AnkiConnect's comfort zone.
+
+## Conflicts: why one node
+
+AnkiWeb's merge is per-note by modification time. New notes are the benign case — distinct GUIDs merge cleanly, so an add-only node can flood cards without stepping on anything. What actually conflicts:
+
+- the same note edited on two nodes since last sync (one side's fields lose),
+- note-type or deck structure changed on two nodes (can force a full sync, where one collection overwrites the other),
+- review history diverging enough that Anki demands a full sync.
+
+A buffer-only design keeps **exactly one authoritative node** — the laptop. There is no second collection, no second notebook schema to keep in lockstep, and no way to force a full sync. That is the whole argument for buffering rather than hosting.
+
+### The 24/7 box, considered
+
+Running AnkiConnect on an always-on machine only helps if that machine *becomes* the desktop: it owns the collection, and the laptop and phone become ordinary clients syncing through AnkiWeb. That is coherent and removes the latency entirely, and it is no worse than today's laptop+AnkiMobile situation.
+
+It is not free: the collection's authority moves to a box running GUI Anki (Xvfb on Linux, or a Mac mini), the schema has to be edited there, and if the box dies the collection is on it. The bad shape is a *second* adder beside the laptop, which is a second collection and a new conflict surface for no benefit at this volume.
+
+Verdict: **buffer for v1.** Revisit the always-on box only if the laptop being off actually blocks you, which at 0–10 cards/day it shouldn't.
+
+## Why not Expo/TypeScript
+
+The TypeScript plan was paid for with "reuse Yomitan's code". With add-only that trade stops working:
+
+- **The dictionary layer is the easy part in either language.** A Yomitan dictionary is a zip of `term_bank_*.json` plus `index.json`; deinflection is the rule tables plus a short loop. Owning that is a few hundred lines. `yomitan-core` is one maintainer, one star, mid-rewrite — the wrong foundation, and not worth choosing a stack for.
+- **The app's distinctive work is native.** A share extension is what makes mining usable: select text in Safari or a reader, Share → Mineki → lookup → card. In Xcode that is a target and ~50 lines; in Expo it is a config plugin, a native module and the most fragile part of the build. Recording, Keychain and the outbox have the same shape.
+- Yomitan's renderer still runs either way, because glossaries render in a WKWebView.
+
+Expo remains right if Swift is a weak spot, or if Android matters later.
 
 ## Licensing
 
-Anki (rslib) is AGPL-3.0, while Yomitan, hoshidicts `main` and AnkiDroid are GPL-3.0. AnkiMobile can be on the App Store because Ankitects owns the copyright. They aren't bound by the AGPL they grant to others, and outside contributors license their code under BSD-3 (see `CONTRIBUTORS`) so it can be reused in AnkiMobile and AnkiWeb. The AGPL only restricts *us* as licensees. Personal use and sideloading carry no obligations. Sharing builds via TestFlight means publishing the source. The App Store is effectively off the table: GPL/AGPL conflicts with Apple's terms, and the Anki team objects.
-
-## Fallback without the rslib engine
-
-AnkiMobile's `anki://x-callback-url/addnote` can add notes, but it is add-only and media must be a downloadable URL. That doesn't fit recorded audio unless we upload to S3 first. Use it only if we drop the "Anki client" part.
+`hoshidicts` and `yomitan-core` are both **GPL-3.0**. Personal use and sideloading are unencumbered. Shipping through the App Store or TestFlight with a GPL-3 dependency is legally murky (Apple's terms add restrictions GPL-3 forbids), so if distribution is ever wanted, write the importer and deinflector in-house from the documented dictionary format instead — the format is data, not code. AnkiConnect is invoked over HTTP and imposes nothing.
 
 ## Data sizes
 
 - JMdict (Yomitan zip): 15.7 MB zipped, 165 MB raw, ~530k term rows. Estimated 100–300 MB after import with indexes.
-- Local audio collection: ~4.9 GiB as MP3, ~2.5 GiB as Opus. Use MP3, because AnkiMobile can't play Opus.
+- Local audio collection: ~4.9 GiB as MP3, ~2.5 GiB as Opus. Use MP3; AnkiMobile can't play Opus.
 
 ## Sources
 
-- https://github.com/antigluten/amgi
-- https://github.com/ankidroid/Anki-Android-Backend (docs/ARCHITECTURE.md)
-- https://github.com/ankitects/anki (rslib/src/sync/version.rs)
-- https://docs.ankiweb.net/sync-server.html
-- https://ankiweb.net/account/terms
-- https://docs.ankiweb.net/ankimobile/url-schemes
+- https://github.com/FooSoft/anki-connect
+- https://github.com/Manhhao/hoshidicts
+- https://github.com/Manhhao/Hoshi-Reader
 - https://github.com/yomidevs/yomitan
 - https://github.com/louismollick/yomitan-core
-- https://github.com/Manhhao/Hoshi-Reader
-- https://github.com/Manhhao/hoshidicts
 - https://github.com/yomidevs/local-audio-yomichan
-- https://docs.expo.dev/versions/latest/sdk/audio/
+- https://github.com/ankitects/anki (rslib sync header: `client_ver` is self-declared)
+- https://docs.ankiweb.net/sync-server.html
+- https://ankiweb.net/account/terms
