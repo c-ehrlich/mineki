@@ -91,6 +91,14 @@ def context_weights(row, observations):
     return weights
 
 
+def segmented(lines):
+    for line in lines:
+        words = json.loads(line)
+        if not isinstance(words, list) or not all(isinstance(w, str) and w for w in words):
+            raise ValueError("expected an array of nonempty tokens")
+        yield words
+
+
 def write_sentences(sentences, out):
     """Export exactly the rows used by the word counts, including spaces."""
     for words in sentences:
@@ -101,14 +109,14 @@ def write_sentences(sentences, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("terms", type=Path)
-    parser.add_argument("format", choices=["conllu", "vistec"])
+    parser.add_argument("format", choices=["conllu", "vistec", "jsonl"])
     parser.add_argument("train", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--sentences", type=Path, help="also write segmented JSONL for --train")
     parser.add_argument("--skip", type=int, default=0, help="reserve initial training rows for dev")
     args = parser.parse_args()
     keys = [t["spelling"] for t in json.loads(args.terms.read_text())]
-    parse = conllu if args.format == "conllu" else vistec
+    parse = {"conllu": conllu, "vistec": vistec, "jsonl": segmented}[args.format]
     with args.train.open() as data:
         sentences = parse(data)
         for _ in range(args.skip):
