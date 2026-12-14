@@ -78,7 +78,7 @@ final class DictionaryDatabase {
   // MARK: - Writing
 
   static func create(
-    at url: URL, index: YomitanIndex, archive: ZipArchive, language: LanguageTag,
+    at url: URL, id: String, index: YomitanIndex, archive: ZipArchive, language: LanguageTag,
     kind: DictionaryKind, termBanks: [ZipArchive.Entry], metaBanks: [ZipArchive.Entry],
     archiveName: String, progress: (@Sendable (Double) -> Void)?
   ) throws -> ImportedDictionary {
@@ -121,8 +121,9 @@ final class DictionaryDatabase {
 
       for entry in termBanks {
         let data = try archive.data(for: entry)
-        let rows =
-          (try? JSONSerialization.jsonObject(with: data)) as? [Any] ?? []
+        guard let rows = try JSONSerialization.jsonObject(with: data) as? [Any] else {
+          throw DictionaryError.invalidArchive
+        }
         try database.execute("BEGIN IMMEDIATE")
         do {
           var statement: OpaquePointer?
@@ -139,7 +140,8 @@ final class DictionaryDatabase {
           defer { sqlite3_finalize(statement) }
 
           for row in rows {
-            guard let term = YomitanTerm(row: row) else { continue }
+            try Task.checkCancellation()
+            guard let term = YomitanTerm(row: row) else { throw DictionaryError.invalidArchive }
             let values: [String] = [
               term.expression, term.expression.lowercased(), term.reading, term.definitionTags,
               term.rules, String(term.score), term.glossary, String(term.sequence),
@@ -167,8 +169,9 @@ final class DictionaryDatabase {
 
       for entry in metaBanks {
         let data = try archive.data(for: entry)
-        let rows =
-          (try? JSONSerialization.jsonObject(with: data)) as? [Any] ?? []
+        guard let rows = try JSONSerialization.jsonObject(with: data) as? [Any] else {
+          throw DictionaryError.invalidArchive
+        }
         try database.execute("BEGIN IMMEDIATE")
         do {
           var statement: OpaquePointer?
@@ -180,6 +183,7 @@ final class DictionaryDatabase {
           defer { sqlite3_finalize(statement) }
 
           for row in rows {
+            try Task.checkCancellation()
             guard let frequency = YomitanFrequency(row: row) else { continue }
             let values: [String] = [
               frequency.term, frequency.reading, String(frequency.value), frequency.display,
@@ -207,7 +211,7 @@ final class DictionaryDatabase {
       guard count > 0 else { throw DictionaryImportError.noTermBanks }
 
       let dictionary = ImportedDictionary(
-        id: dictionaryID(for: index),
+        id: id,
         title: index.title,
         revision: index.revision,
         language: language,
@@ -230,17 +234,19 @@ final class DictionaryDatabase {
     try database.writeMeta(dictionary)
   }
 
-  static func dictionaryID(for index: YomitanIndex) -> String {
-    // A stable, file-safe ID: changing the revision yields a new dictionary,
-    // while reimporting the same archive replaces it in place.
+  static func dictionaryID(for index: YomitanIndex, language: LanguageTag) -> String {
+    // Revisions replace the same title only within the same study language.
     var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-    for byte in (index.title + "\u{1f}" + index.revision).utf8 {
+    for byte in (language.rawValue + "\u{1f}" + index.title).utf8 {
       hash ^= UInt64(byte)
       hash = hash &* 0x0000_0100_0000_01b3
     }
     let slug =
       index.title.lowercased().unicodeScalars
-      .map { $0.isASCII && ($0.properties.isAlphabetic || $0.properties.numericType != nil) ? Character($0) : "-" }
+      .map {
+        $0.isASCII && ($0.properties.isAlphabetic || $0.properties.numericType != nil)
+          ? Character($0) : "-"
+      }
       .reduce(into: "") { $0.append($1) }
       .split(separator: "-").prefix(4).joined(separator: "-")
     return "yomitan-\(slug.prefix(40))-\(String(hash, radix: 16))"
@@ -270,9 +276,10 @@ final class DictionaryDatabase {
     guard FileManager.default.fileExists(atPath: url.path) else { return nil }
     let database = try DictionaryDatabase(url: url, readOnly: true)
     let values = try database.run("SELECT key, value FROM meta")
-    let table = Dictionary(uniqueKeysWithValues: values.compactMap { row in
-      row.count == 2 ? (row[0], row[1]) : nil
-    })
+    let table = Dictionary(
+      uniqueKeysWithValues: values.compactMap { row in
+        row.count == 2 ? (row[0], row[1]) : nil
+      })
     guard let title = table["title"],
       let language = table["language"].map({ LanguageTag(rawValue: $0) })
     else { return nil }

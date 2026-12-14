@@ -93,7 +93,8 @@ struct DictionaryImport {
     do {
       let store = try DictionaryStore(directory: directory)
       let installed = try await store.installed()
-      let ids = installed
+      let ids =
+        installed
         .filter { $0.language == language && $0.kind != .pitch }
         .map(\.id)
       let profile = LanguageProfile(language: language, dictionaryIDs: ids)
@@ -101,7 +102,9 @@ struct DictionaryImport {
       for entry in entries {
         print("\(entry.word.expression) [\(entry.word.reading ?? "-")]")
         for definition in entry.definitions {
-          print("  \(definition.dictionary): \(definition.text.replacingOccurrences(of: "\n", with: " / "))")
+          print(
+            "  \(definition.dictionary): \(definition.text.replacingOccurrences(of: "\n", with: " / "))"
+          )
         }
       }
       if entries.isEmpty { print("No match.") }

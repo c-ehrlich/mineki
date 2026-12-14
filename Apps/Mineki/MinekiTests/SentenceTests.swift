@@ -68,9 +68,9 @@ struct SentenceTests {
   }
 }
 
-
 @MainActor
 private func sampleLibrary() throws -> DictionaryLibrary {
   let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  return try DictionaryLibrary(store: DictionaryStore(directory: folder))
+  return try DictionaryLibrary(
+    store: DictionaryStore(directory: folder.appending(path: "Dictionaries")))
 }

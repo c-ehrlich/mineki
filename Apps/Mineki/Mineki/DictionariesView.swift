@@ -5,131 +5,195 @@ import UniformTypeIdentifiers
 struct DictionariesView: View {
   @Environment(DictionaryLibrary.self) private var library
   @Environment(\.dismiss) private var dismiss
-  @State private var importing = false
-  @State private var removing: ImportedDictionary?
+  @State var language: StudyLanguage
+  @State private var editMode = EditMode.inactive
+  @State private var picker = false
+  @State private var operation: Task<Void, Never>?
+  @State private var importing: String?
+  @State private var removing: DictionaryLibrary.Item?
   @State private var error: String?
 
+  private var items: [DictionaryLibrary.Item] { library.items(for: language) }
+  private var busy: Bool { operation != nil || library.installing != nil }
+
   var body: some View {
-    List {
-      if library.dictionaries.isEmpty {
-        ContentUnavailableView(
-          "No Dictionaries", systemImage: "character.book.closed",
-          description: Text(
-            "Import a Yomitan dictionary zip to look words up on this iPhone, without a network."))
-      }
-      ForEach([StudyLanguage.thai, .japanese], id: \.self) { language in
-        let items = library.dictionaries(for: language)
-        if !items.isEmpty {
+    NavigationStack {
+      List {
+        Section {
+          Picker("Language", selection: $language) {
+            ForEach(StudyLanguage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          }
+          .pickerStyle(.segmented)
+          .disabled(operation != nil || editMode.isEditing)
+          if let name = library.installing {
+            ProgressView("Installing \(name)…")
+          } else if let importing {
+            HStack {
+              ProgressView()
+              Text(importing).lineLimit(2)
+              Spacer()
+              Button("Cancel") { operation?.cancel() }.buttonStyle(.borderless)
+            }
+          } else {
+            Button("Import Yomitan ZIP", systemImage: "square.and.arrow.down") { picker = true }
+              .disabled(busy || editMode.isEditing || library.revision == 0)
+          }
+        } footer: {
+          Text(
+            "Choose \(language.rawValue) dictionaries from Files. Importing the same title updates it in place."
+          )
+        }
+
+        if let message = library.loadError {
           Section {
-            ForEach(items) { dictionary in
-              row(dictionary)
-                .swipeActions {
-                  Button("Delete", systemImage: "trash", role: .destructive) {
-                    removing = dictionary
+            Text(message)
+            Button("Retry") { perform { await library.load() } }
+          }
+        }
+        if items.isEmpty && library.installing == nil {
+          ContentUnavailableView(
+            "No \(language.rawValue) Dictionaries", systemImage: "books.vertical",
+            description: Text("New cards use the sample dictionary until you import one.")
+          ).listRowBackground(Color.clear)
+        } else if !items.isEmpty {
+          Section {
+            ForEach(items) { item in
+              Group {
+                if item.kind == .pitch {
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title)
+                    Text("Pitch accent · Stored only").font(.caption).foregroundStyle(.secondary)
                   }
+                } else {
+                  Toggle(
+                    isOn: Binding(
+                      get: { item.enabled },
+                      set: { value in
+                        var updated = items
+                        guard let i = updated.firstIndex(where: { $0.id == item.id }) else {
+                          return
+                        }
+                        updated[i].enabled = value
+                        perform { try await library.save(updated, for: language) }
+                      })
+                  ) {
+                    VStack(alignment: .leading, spacing: 4) {
+                      Text(item.title)
+                      if let count = item.count {
+                        Text("\(item.kind.label) · \(count.formatted()) entries")
+                          .font(.caption).foregroundStyle(.secondary)
+                      }
+                    }
+                  }
+                  .disabled(editMode.isEditing)
                 }
+              }
+              .swipeActions(allowsFullSwipe: false) {
+                Button("Remove", systemImage: "trash", role: .destructive) { removing = item }
+              }
+            }
+            .onMove { offsets, destination in
+              var updated = items
+              updated.move(fromOffsets: offsets, toOffset: destination)
+              perform { try await library.save(updated, for: language) }
             }
           } header: {
-            Text(language.rawValue)
+            Text("Lookup order")
           } footer: {
-            Text("Lookups use the enabled dictionaries in the order shown. Swipe to delete one.")
+            VStack(alignment: .leading, spacing: 6) {
+              if library.usesSamples(language) {
+                Text("No definition dictionaries are enabled. New cards use the sample dictionary.")
+              }
+              if editMode.isEditing {
+                Text("Drag a dictionary higher to give it priority.")
+              } else {
+                if items.count > 1 { Text("Tap Edit to change dictionary priority.") }
+                Text("Swipe left to remove a dictionary. Saved cards keep their definitions.")
+              }
+            }
+          }.disabled(busy)
+        }
+        if language != .english {
+          Section {
+            Text(
+              language == .japanese
+                ? "Jitendex © Stephen Kraus · CC BY-SA 4.0"
+                : "LEXiTRON © NECTEC · Yomitan conversion by Foxmean")
+          } header: {
+            Text("Bundled dictionary")
+          } footer: {
+            Text("If you remove it, Mineki won’t reinstall it automatically.")
           }
         }
       }
-      Section {
-        Button("Import Yomitan Dictionary", systemImage: "square.and.arrow.down") {
-          importing = true
+      .navigationTitle("Dictionaries")
+      .toolbar {
+        ToolbarItem(placement: .topBarLeading) {
+          if items.count > 1 { EditButton().disabled(busy) }
         }
-        .disabled(library.isImporting)
-      } footer: {
-        VStack(alignment: .leading, spacing: 6) {
-          Text(
-            "Mineki reads format 3 Yomitan archives. Definitions stay on this iPhone and "
-              + "are copied into the note when you save a card.")
-          Text(
-            "Bundled: Jitendex © Stephen Kraus, CC BY-SA 4.0 · "
-              + "LEXiTRON © NECTEC. Deleting one keeps it deleted.")
-          Text("English dictionaries are managed from English Lookup on New Card.")
+        ToolbarItem(placement: .confirmationAction) {
+          if !editMode.isEditing { Button("Done") { dismiss() }.disabled(operation != nil) }
         }
       }
+      .environment(\.editMode, $editMode)
+      .interactiveDismissDisabled(operation != nil)
+      .fileImporter(
+        isPresented: $picker, allowedContentTypes: [.zip], allowsMultipleSelection: true
+      ) { result in
+        do {
+          let urls = try result.get()
+          perform {
+            var failures: [String] = []
+            for url in urls {
+              if Task.isCancelled { break }
+              importing = url.lastPathComponent
+              do { try await library.importArchive(url, for: language) } catch is CancellationError
+              { break } catch {
+                failures.append("\(url.lastPathComponent) — \(error.localizedDescription)")
+              }
+            }
+            if !failures.isEmpty { error = failures.joined(separator: "\n") }
+          }
+        } catch { self.error = error.localizedDescription }
+      }
+      .alert(
+        "Remove dictionary?",
+        isPresented: Binding(
+          get: { removing != nil }, set: { if !$0 { removing = nil } }
+        ), presenting: removing
+      ) { item in
+        Button("Remove", role: .destructive) {
+          perform { try await library.remove(item, for: language) }
+        }
+        Button("Cancel", role: .cancel) {}
+      } message: { item in
+        Text(
+          "Remove \(item.title) from this iPhone? Saved cards and queued notes will keep their meanings."
+        )
+      }
+      .alert(
+        "Dictionaries",
+        isPresented: Binding(
+          get: { error != nil }, set: { if !$0 { error = nil } }
+        )
+      ) {
+        Button("OK") { error = nil }
+      } message: {
+        Text(error ?? "")
+      }
     }
-    .navigationTitle("Dictionaries")
-    .toolbar {
-      ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-    }
-    .fileImporter(
-      isPresented: $importing, allowedContentTypes: [.zip], allowsMultipleSelection: true
-    ) { result in
-      switch result {
-      case .success(let urls):
-        Task { await library.importArchives(urls) }
-      case .failure(let error):
+  }
+
+  private func perform(_ action: @escaping @MainActor () async throws -> Void) {
+    guard !busy else { return }
+    operation = Task {
+      defer {
+        operation = nil
+        importing = nil
+      }
+      do { try await action() } catch is CancellationError {} catch {
         self.error = error.localizedDescription
       }
     }
-    .overlay {
-      if library.isImporting {
-        ImportProgress(name: library.importingName)
-      }
-    }
-    .alert(
-      "Delete this dictionary?",
-      isPresented: Binding(
-        get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing
-    ) { dictionary in
-      Button("Delete", role: .destructive) {
-        Task { await library.remove(dictionary) }
-      }
-      Button("Cancel", role: .cancel) {}
-    } message: { dictionary in
-      Text("\(dictionary.title) will be removed from this iPhone.")
-    }
-    .alert(
-      "Dictionaries",
-      isPresented: Binding(
-        get: { error != nil || library.error != nil },
-        set: { if !$0 { error = nil; library.error = nil } })
-    ) {
-      Button("OK") { error = nil; library.error = nil }
-    } message: {
-      Text(error ?? library.error ?? "")
-    }
-    .task { await library.load() }
-  }
-
-  private func row(_ dictionary: ImportedDictionary) -> some View {
-    let enabled = Binding(
-      get: { library.isEnabled(dictionary) },
-      set: { library.setEnabled(dictionary, $0) })
-    return Toggle(isOn: enabled) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(dictionary.title).lineLimit(2)
-        Text(caption(dictionary))
-          .font(.caption).foregroundStyle(.secondary)
-      }
-    }
-    .accessibilityHint("Use this dictionary for \(dictionary.language.rawValue) lookups")
-  }
-
-  private func caption(_ dictionary: ImportedDictionary) -> String {
-    let count = dictionary.termCount.formatted(.number)
-    let unit = dictionary.kind == .terms ? "terms" : "entries"
-    return "\(dictionary.kind.label) · \(count) \(unit)"
-  }
-}
-
-private struct ImportProgress: View {
-  let name: String
-
-  var body: some View {
-    VStack(spacing: 12) {
-      ProgressView()
-      Text("Importing \(name)…").font(.headline).multilineTextAlignment(.center)
-      Text("Large Japanese dictionaries can take a minute.")
-        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-    }
-    .padding(24)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-    .padding(32)
   }
 }

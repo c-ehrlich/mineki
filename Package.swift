@@ -22,30 +22,28 @@ let package = Package(
   ],
   targets: [
     .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
-    .target(name: "CZlib", publicHeadersPath: "include"),
     .target(name: "MinekiCore"),
     .target(name: "Deinflection", resources: [.process("Japanese/Resources")]),
     .target(
       name: "Dictionaries",
       dependencies: [
-        "MinekiCore", "CSQLite", "CZlib", "ZIPFoundation",
+        "MinekiCore", "CSQLite", "ZIPFoundation",
         .product(name: "MinekiDeinflection", package: "Deinflection"),
       ]),
     .executableTarget(
       name: "DictionaryImport", dependencies: ["Dictionaries", "MinekiCore", "Deinflection"],
       path: "Tools/DictionaryImport"),
+    .testTarget(
+      name: "DictionariesTests", dependencies: ["Dictionaries", "MinekiCore", "ZIPFoundation"]),
+    .executableTarget(
+      name: "EnglishBenchmark", dependencies: ["Dictionaries", "MinekiCore"],
+      path: "Benchmarks/English/Runner"),
     .target(name: "WordAudio", dependencies: ["MinekiCore"]),
     .target(name: "Recording", dependencies: ["MinekiCore"]),
     .target(name: "Composer", dependencies: ["MinekiCore", "Dictionaries"]),
     .target(name: "Outbox", dependencies: ["MinekiCore", "CSQLite"]),
     .target(name: "AnkiConnect", dependencies: ["MinekiCore"]),
     .target(name: "Delivery", dependencies: ["MinekiCore", "WordAudio", "Outbox", "AnkiConnect"]),
-    .testTarget(
-      name: "DictionariesTests",
-      dependencies: ["Dictionaries", "MinekiCore", "ZIPFoundation"]),
-    .executableTarget(
-      name: "EnglishBenchmark", dependencies: ["Dictionaries", "MinekiCore"],
-      path: "Benchmarks/English/Runner"),
     .testTarget(
       name: "DeinflectionTests", dependencies: ["Deinflection"], resources: [.copy("Paradigms.txt")]
     ),

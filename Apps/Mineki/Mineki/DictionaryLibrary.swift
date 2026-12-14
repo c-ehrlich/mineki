@@ -4,64 +4,34 @@ import MinekiCore
 import Observation
 import ThaiLookup
 
-/// App-facing owner of imported dictionaries. It keeps the enabled set per
-/// language in UserDefaults and falls back to the sample entries until a real
-/// dictionary is enabled.
-@MainActor
-@Observable
+/// The same ordered inventory drives the manager, sentence suggestions and card editor.
+@MainActor @Observable
 final class DictionaryLibrary {
-  private static let defaultsKey = "enabledDictionaryIDs"
-  private static let appliedDefaultsKey = "appliedDefaultDictionaries"
-  private static let seededBundlesKey = "seededBundledDictionaries"
-
-  /// Archives shipped in the app. Each is imported once; deleting the
-  /// resulting dictionary keeps it deleted across launches and updates.
-  nonisolated static let bundledDictionaryNames = ["jitendex", "lexitron-th-en"]
+  struct Item: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let kind: DictionaryKind
+    let count: Int?
+    var enabled: Bool
+  }
 
   private let store: DictionaryStore
+  let english: LocalDictionary
   private let defaults: UserDefaults
-  private var storedEnabled: [String: [String]]?
-  private var thaiIndexes: [String: ThaiLookup] = [:]
+  private var inventory: [StudyLanguage: [Item]] = [:]
+  private var thaiCache: ThaiLookup?
+  private(set) var revision = 0
+  private(set) var loadError: String?
 
-  private(set) var dictionaries: [ImportedDictionary] = []
-  private(set) var enabled: [String: [String]] = [:]
-  private(set) var isImporting = false
-  private(set) var importingName = ""
-  var error: String?
-
-  init(store: DictionaryStore, defaults: UserDefaults = .standard) {
+  init(store: DictionaryStore, defaults: UserDefaults = .standard) throws {
     self.store = store
     self.defaults = defaults
-    if let data = defaults.data(forKey: Self.defaultsKey),
-      let value = try? JSONDecoder().decode([String: [String]].self, from: data)
-    {
-      storedEnabled = value
-    }
+    let folder = store.directory.deletingLastPathComponent()
+    english = try LocalDictionary(url: folder.appending(path: "Dictionaries.sqlite"))
   }
 
-  // MARK: - Loading
-
-  func load() async {
-    guard !isImporting else { return }
-    do {
-      await installBundledDictionariesIfNeeded()
-      dictionaries = try await store.installed()
-      if let storedEnabled {
-        enabled = storedEnabled.filter { key, ids in
-          ids.contains { id in dictionaries.contains { $0.id == id } }
-        }
-      }
-      applyDefaultsIfNeeded()
-    } catch {
-      self.error = error.localizedDescription
-    }
-  }
-
-  private func installBundledDictionariesIfNeeded() async {
-    let archives = Self.bundledArchives()
-    guard !archives.isEmpty else { return }
-    await installBundledDictionaries(archives)
-  }
+  private(set) var installing: String?
+  nonisolated static let bundledDictionaryNames = ["lexitron-th-en", "jitendex"]
 
   nonisolated static func bundledArchives(in bundle: Bundle = .main) -> [(name: String, url: URL)] {
     bundledDictionaryNames.compactMap { name in
@@ -72,247 +42,168 @@ final class DictionaryLibrary {
     }
   }
 
-  /// Import the supplied seed archives unless their names were already
-  /// imported once. Newly seeded meaning dictionaries turn on only when the
-  /// language has no enabled meaning dictionary.
-  @discardableResult
-  func installBundledDictionaries(_ archives: [(name: String, url: URL)]) async
-    -> [ImportedDictionary]
-  {
-    var seeded = Set(defaults.stringArray(forKey: Self.seededBundlesKey) ?? [])
-    let pending = archives.filter { !seeded.contains($0.name) }
-    guard !pending.isEmpty else { return [] }
-
-    isImporting = true
-    defer {
-      isImporting = false
-      importingName = ""
-    }
-    importingName = "Bundled dictionaries"
-    error = nil
-    var imported: [ImportedDictionary] = []
-    for (name, url) in pending {
-      do {
-        let dictionary = try await store.importArchive(at: url)
-        seeded.insert(name)
-        imported.append(dictionary)
-      } catch {
-        self.error = "Bundled dictionary \(name): \(error.localizedDescription)"
-      }
-    }
-    defaults.set(Array(seeded), forKey: Self.seededBundlesKey)
-    await reload()
-    enablePrimaryIfNeeded(from: imported)
-    return imported
-  }
-
-  private func enablePrimaryIfNeeded(from candidates: [ImportedDictionary]) {
-    for language in StudyLanguage.allCases {
-      let hasEnabledTerms = dictionaries.contains {
-        $0.language == language.tag && $0.kind == .terms && isEnabled($0)
-      }
-      let primary = candidates.filter({
-        $0.language == language.tag && $0.kind == .terms
-      }).sorted(by: Self.preferredOrder).first
-      if !hasEnabledTerms, let primary {
-        setEnabled(primary, true)
-      }
-    }
-  }
-
-  /// A fresh install has no state to preserve. Wait until at least one
-  /// dictionary exists before choosing the first enabled set, so importing
-  /// outside the UI (or before the first launch) still turns definitions on.
-  private func applyDefaultsIfNeeded() {
-    guard !defaults.bool(forKey: Self.appliedDefaultsKey), !dictionaries.isEmpty else { return }
-    enableTermsByDefault()
-    defaults.set(true, forKey: Self.appliedDefaultsKey)
-    persist()
-  }
-
-  private func enableTermsByDefault() {
-    enabled = [:]
-    for language in StudyLanguage.allCases {
-      let available = dictionaries.filter { $0.language == language.tag }
-      let terms = available.filter { $0.kind == .terms }.sorted(by: Self.preferredOrder)
-      let frequency = available.filter { $0.kind == .frequency }.sorted(by: Self.preferredOrder)
-      if let primary = terms.first {
-        enabled[language.tag.rawValue] = [primary.id]
-      }
-      enabled[language.tag.rawValue, default: []].append(contentsOf: frequency.map(\.id))
-    }
-  }
-
-  /// Bilingual dictionaries first, so a fresh install selects a useful
-  /// definition before a monolingual one in the same language.
-  private static func preferredOrder(_ lhs: ImportedDictionary, _ rhs: ImportedDictionary)
-    -> Bool
-  {
-    let left = priority(lhs)
-    let right = priority(rhs)
-    return left == right
-      ? lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-      : left < right
-  }
-
-  private static func priority(_ dictionary: ImportedDictionary) -> Int {
-    let title = dictionary.title.lowercased()
-    if title.contains("jitendex") || title.contains("lexitron") || title.contains("th-en")
-      || title.contains("thai-english") || title.contains("(en")
-    {
-      return 0
-    }
-    return 1
-  }
-
-  // MARK: - Changing the set
-
-  func dictionaries(for language: StudyLanguage) -> [ImportedDictionary] {
-    dictionaries.filter { $0.language == language.tag }.sorted(by: Self.preferredOrder)
-  }
-
-  func isEnabled(_ dictionary: ImportedDictionary) -> Bool {
-    enabled[dictionary.language.rawValue]?.contains(dictionary.id) ?? false
-  }
-
-  func setEnabled(_ dictionary: ImportedDictionary, _ value: Bool) {
-    var ids = enabled[dictionary.language.rawValue] ?? []
-    if value {
-      guard !ids.contains(dictionary.id) else { return }
-      ids.append(dictionary.id)
-    } else {
-      ids.removeAll { $0 == dictionary.id }
-    }
-    enabled[dictionary.language.rawValue] = ids
-    if dictionary.language == .thai { thaiIndexes.removeAll() }
-    persist()
-  }
-
-  func enabledIDs(for language: LanguageTag) -> [String] {
-    dictionaries.filter { $0.language == language && isEnabled($0) }
-      .sorted(by: Self.preferredOrder).map(\.id)
-  }
-
-  func importArchives(_ urls: [URL]) async {
-    guard !isImporting else { return }
-    isImporting = true
-    defer {
-      isImporting = false
-      importingName = ""
-    }
-    error = nil
-    var imported: [ImportedDictionary] = []
-    for url in urls {
-      importingName = url.lastPathComponent
-      let scoped = url.startAccessingSecurityScopedResource()
-      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-      do {
-        imported.append(try await store.importArchive(at: url))
-      } catch {
-        self.error = "\(url.lastPathComponent): \(error.localizedDescription)"
-      }
-    }
-    await reload()
-    for dictionary in imported where dictionary.kind == .frequency {
-      setEnabled(dictionary, true)
-    }
-    // Enable the best meaning dictionary only when the language has none, so
-    // a second import does not quietly change an existing selection.
-    enablePrimaryIfNeeded(from: imported)
-    defaults.set(true, forKey: Self.appliedDefaultsKey)
-  }
-
-  func remove(_ dictionary: ImportedDictionary) async {
+  func load(archives: [(name: String, url: URL)] = DictionaryLibrary.bundledArchives()) async {
+    guard installing == nil else { return }
+    defer { installing = nil }
+    loadError = nil
     do {
-      try await store.remove(dictionary.id)
+      let first = defaults.string(forKey: "englishDictionary")
+      let sources: [InstalledDictionary]
+      if let first {
+        sources = try await english.englishDictionaries(first: first)
+      } else {
+        sources = try await english.installed(for: .english)
+      }
+      inventory[.english] = sources.map {
+        Item(id: $0.id, title: $0.title, kind: .terms, count: nil, enabled: $0.enabled)
+      }
+      try await refreshImportedDictionaries()
     } catch {
-      self.error = error.localizedDescription
+      loadError = error.localizedDescription
       return
     }
-    var ids = enabled[dictionary.language.rawValue] ?? []
-    ids.removeAll { $0 == dictionary.id }
-    enabled[dictionary.language.rawValue] = ids
-    if dictionary.language == .thai { thaiIndexes.removeAll() }
-    persist()
-    await reload()
-  }
-
-  private func reload() async {
-    do {
-      dictionaries = try await store.installed()
-      thaiIndexes.removeAll()
-      // Keep any IDs that survived; enable nothing implicitly here so a
-      // removed dictionary does not leave dangling IDs.
-      for language in StudyLanguage.allCases {
-        let available = Set(
-          dictionaries.filter { $0.language == language.tag }.map(\.id))
-        let ids = (enabled[language.tag.rawValue] ?? []).filter(available.contains)
-        enabled[language.tag.rawValue] = ids
+    let key = "seededBundledDictionaries"
+    var seeded = Set(defaults.stringArray(forKey: key) ?? [])
+    for (name, url) in archives where !seeded.contains(name) {
+      installing = name
+      do {
+        _ = try await store.importArchive(at: url)
+        seeded.insert(name)
+        defaults.set(Array(seeded), forKey: key)
+        try await refreshImportedDictionaries()
+      } catch {
+        loadError = "Couldn’t install \(name). \(error.localizedDescription)"
       }
-      persist()
-    } catch {
-      self.error = error.localizedDescription
     }
+
   }
 
-  private func persist() {
-    storedEnabled = enabled
-    if let data = try? JSONEncoder().encode(enabled) {
-      defaults.set(data, forKey: Self.defaultsKey)
+  private func refreshImportedDictionaries() async throws {
+    let installed = try await store.installed()
+    let legacy = defaults.data(forKey: "enabledDictionaryIDs").flatMap {
+      try? JSONDecoder().decode([String: [String]].self, from: $0)
     }
+    for language in [StudyLanguage.thai, .japanese] {
+      let key = language.tag.rawValue
+      let savedOrder = defaults.stringArray(forKey: "dictionaryOrder." + key)
+      let previous = savedOrder == nil ? legacy?[key] : nil
+      let order = savedOrder ?? previous ?? []
+      let disabled = Set(defaults.stringArray(forKey: "disabledDictionaries." + key) ?? [])
+      inventory[language] = installed.filter { $0.language == language.tag }.map {
+        Item(
+          id: $0.id, title: $0.title, kind: $0.kind, count: $0.termCount,
+          enabled: $0.kind != .pitch && (previous?.contains($0.id) ?? !disabled.contains($0.id)))
+      }.sorted {
+        (order.firstIndex(of: $0.id) ?? Int.max) < (order.firstIndex(of: $1.id) ?? Int.max)
+      }
+    }
+    thaiCache = nil
+    revision += 1
   }
 
-  // MARK: - Lookup
+  func items(for language: StudyLanguage) -> [Item] { inventory[language] ?? [] }
 
   func profile(for language: StudyLanguage) -> LanguageProfile {
-    LanguageProfile(language: language.tag, dictionaryIDs: enabledIDs(for: language.tag))
+    LanguageProfile(
+      language: language.tag, dictionaryIDs: items(for: language).filter(\.enabled).map(\.id))
+  }
+
+  func usesSamples(_ language: StudyLanguage) -> Bool {
+    !items(for: language).contains { $0.enabled && $0.kind == .terms }
+  }
+
+  func save(_ items: [Item], for language: StudyLanguage) async throws {
+    let existing = self.items(for: language)
+    guard items.count == existing.count, Set(items.map(\.id)) == Set(existing.map(\.id)) else {
+      throw DictionaryError.catalogChanged
+    }
+    if language == .english {
+      try await english.savePreferences(
+        items.map { InstalledDictionary(id: $0.id, enabled: $0.enabled) }, for: .english)
+    }
+    commit(items, for: language)
+  }
+
+  private func commit(_ items: [Item], for language: StudyLanguage) {
+    if language == .english {
+      defaults.set(items.first(where: \.enabled)?.id ?? "", forKey: "englishDictionary")
+    } else {
+      let key = language.tag.rawValue
+      defaults.set(items.map(\.id), forKey: "dictionaryOrder." + key)
+      defaults.set(items.filter { !$0.enabled }.map(\.id), forKey: "disabledDictionaries." + key)
+    }
+    inventory[language] = items
+    if language == .thai { thaiCache = nil }
+    revision += 1
+  }
+
+  func importArchive(_ url: URL, for language: StudyLanguage) async throws {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    var items = items(for: language)
+    if language == .english {
+      // Migrate the previous first-dictionary or sample-only preference before importing.
+      try await save(items, for: language)
+      _ = try await english.importYomitanArchive(at: url, language: .english)
+      items = try await english.installed(for: .english).map {
+        Item(id: $0.id, title: $0.title, kind: .terms, count: nil, enabled: $0.enabled)
+      }
+    } else {
+      let result = try await store.importArchive(at: url, language: language.tag)
+      let position = items.firstIndex { $0.id == result.id }
+      let enabled = position.map { items[$0].enabled } ?? true
+      let item = Item(
+        id: result.id, title: result.title, kind: result.kind,
+        count: result.termCount, enabled: result.kind != .pitch && enabled)
+      if let position { items[position] = item } else { items.append(item) }
+    }
+    commit(items, for: language)
+  }
+
+  func remove(_ item: Item, for language: StudyLanguage) async throws {
+    let items = items(for: language)
+    guard items.contains(item) else { throw DictionaryError.catalogChanged }
+    if language == .english {
+      try await save(items, for: .english)
+      try await english.removeDictionary(id: item.id, for: .english)
+    } else {
+      try await store.remove(item.id)
+    }
+    commit(items.filter { $0.id != item.id }, for: language)
   }
 
   func lookup(_ text: String, in language: StudyLanguage) async throws -> [LookupEntry] {
     let term = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !term.isEmpty else { return [] }
     let profile = profile(for: language)
-    let hasTermDictionary = profile.dictionaryIDs.contains { id in
-      dictionaries.contains { $0.id == id && $0.kind == .terms }
-    }
-    if !hasTermDictionary {
-      return try await SampleDictionary().lookup(term, in: profile)
-    }
+    if usesSamples(language) { return try await SampleDictionary().lookup(term, in: profile) }
+    if language == .english { return try await english.lookup(term, in: profile) }
     return try await store.lookup(term, in: profile)
   }
 
   func meaning(for word: String, in language: StudyLanguage) async -> String? {
-    do {
-      let entries = try await lookup(word, in: language)
-      guard let definition = entries.first?.definitions.first else { return nil }
-      let text = definition.text.replacingOccurrences(of: "\n", with: " · ")
-      return text.count > 120 ? String(text.prefix(117)) + "…" : text
-    } catch {
-      return nil
-    }
+    guard let entries = try? await lookup(word, in: language),
+      let definition = entries.first?.definitions.first
+    else { return nil }
+    let text = definition.plainText.replacingOccurrences(of: "\n", with: " · ")
+    return text.count > 120 ? String(text.prefix(117)) + "…" : text
   }
 
-  /// The Thai span index combines enabled headwords with the sample fixtures.
   func thaiIndex() async -> ThaiLookup {
-    let key = (enabled[LanguageTag.thai.rawValue] ?? []).joined(separator: ",")
-    if let cached = thaiIndexes[key] { return cached }
-    var words = Set(SampleDictionary.entries(for: .thai).keys)
-    if !key.isEmpty {
-      if let headwords = try? await store.headwords(
-        for: .thai, dictionaryIDs: enabled[LanguageTag.thai.rawValue] ?? [])
-      {
-        words.formUnion(headwords)
-      }
+    if let thaiCache { return thaiCache }
+    let current = revision
+    let words: [String]
+    if usesSamples(.thai) {
+      words = Array(SampleDictionary.entries(for: .thai).keys)
+    } else {
+      words =
+        (try? await store.headwords(for: .thai, dictionaryIDs: profile(for: .thai).dictionaryIDs))
+        ?? []
     }
-    let index = ThaiLookup(words.map { ThaiTerm($0) })
-    thaiIndexes[key] = index
+    let index = await Task.detached(priority: .userInitiated) {
+      ThaiLookup(words.map { ThaiTerm($0) })
+    }.value
+    if revision == current { thaiCache = index }
     return index
-  }
-}
-
-enum DictionaryLibraryError: LocalizedError {
-  case unavailable
-  var errorDescription: String? {
-    "Dictionaries are not available. Restart the app and try again."
   }
 }

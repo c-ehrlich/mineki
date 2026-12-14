@@ -44,7 +44,7 @@ public struct ImportedDictionary: Identifiable, Equatable, Sendable {
 /// Owns imported Yomitan dictionaries on disk and answers lookups from the
 /// ones a profile enables, in priority order.
 public actor DictionaryStore {
-  public let directory: URL
+  public nonisolated let directory: URL
   private var databases: [String: DictionaryDatabase] = [:]
   private var metadata: [ImportedDictionary] = []
   private var scanned = false
@@ -78,13 +78,15 @@ public actor DictionaryStore {
   }
 
   public func remove(_ id: String) throws {
+    guard try installed().contains(where: { $0.id == id }) else {
+      throw DictionaryError.catalogChanged
+    }
     databases[id] = nil
     let url = directory.appending(path: id).appendingPathExtension("sqlite")
     if FileManager.default.fileExists(atPath: url.path) {
       try FileManager.default.removeItem(at: url)
     }
     metadata.removeAll { $0.id == id }
-    scanned = false
   }
 
   private func dictionaryURLs() throws -> [URL] {
@@ -96,76 +98,83 @@ public actor DictionaryStore {
 
   // MARK: - Import
 
-  /// Import off the actor so lookups stay responsive, then replace any cached
-  /// connections that the new database files supersede.
+  /// Serialize imports with inventory changes and cached lookups on the store actor.
   public func importArchive(
     at url: URL, language: LanguageTag? = nil, archiveName: String? = nil,
     progress: (@Sendable (Double) -> Void)? = nil
-  ) async throws -> ImportedDictionary {
-    let directory = directory
-    let name = archiveName ?? url.lastPathComponent
-    let dictionary = try await Task.detached(priority: .userInitiated) {
-      try Self.performImport(
-        archiveURL: url, directory: directory, language: language, archiveName: name,
-        progress: progress)
-    }.value
-    databases[dictionary.id] = nil
-    // Invalidate rather than append: the directory may not have been scanned
-    // yet, so a cached list would hide dictionaries imported earlier.
-    scanned = false
-    metadata.removeAll()
-    return dictionary
-  }
-
-  private nonisolated static func performImport(
-    archiveURL: URL, directory: URL, language: LanguageTag?, archiveName: String,
-    progress: (@Sendable (Double) -> Void)?
   ) throws -> ImportedDictionary {
-    let archive = try ZipArchive(url: archiveURL)
-    guard let indexEntry = archive.entries(named: "index.json").first else {
+    let existing = try installed()
+    let archiveName = archiveName ?? url.lastPathComponent
+    let archive = try ZipArchive(url: url)
+    guard let indexEntry = archive.entries.first(where: { $0.name.lowercased() == "index.json" })
+    else {
       throw DictionaryImportError.missingIndex
     }
     let index = try YomitanIndex(data: try archive.data(for: indexEntry))
     func isBank(_ name: String, _ marker: String) -> Bool {
       let lower = name.lowercased()
-      return lower.contains(marker) && lower.hasSuffix(".json")
+      return lower.hasPrefix(marker) && lower.hasSuffix(".json")
         && !lower.contains("__macosx/") && !lower.hasPrefix("._")
     }
     let termBanks = archive.entries
       .filter { isBank($0.name, "term_bank_") }
-      .sorted { bankNumber($0.name) < bankNumber($1.name) }
+      .sorted { Self.bankNumber($0.name) < Self.bankNumber($1.name) }
     let metaBanks = archive.entries
       .filter { isBank($0.name, "term_meta_bank_") }
-      .sorted { bankNumber($0.name) < bankNumber($1.name) }
+      .sorted { Self.bankNumber($0.name) < Self.bankNumber($1.name) }
     guard !termBanks.isEmpty || !metaBanks.isEmpty else {
       throw DictionaryImportError.noTermBanks
     }
 
+    if let declared = index.sourceLanguage, !declared.isEmpty, let language,
+      LanguageTag(rawValue: declared).primary != language.primary
+    {
+      throw DictionaryError.wrongLanguage
+    }
     let resolvedLanguage =
       language
       ?? Self.inferLanguage(
         archive: archive, index: index, banks: termBanks + metaBanks)
     let kind: DictionaryKind
-    if archiveName.lowercased().contains("pitch") || index.title.lowercased().contains("pitch") {
+    if termBanks.isEmpty, let first = metaBanks.first,
+      let rows = try JSONSerialization.jsonObject(with: archive.data(for: first)) as? [[Any]],
+      let row = rows.first, row.count >= 2, let mode = row[1] as? String, mode == "pitch"
+    {
       kind = .pitch
-    } else if index.frequencyMode != nil || !metaBanks.isEmpty {
+    } else if archiveName.lowercased().contains("pitch")
+      || index.title.lowercased().contains("pitch")
+    {
+      kind = .pitch
+    } else if index.frequencyMode != nil || termBanks.isEmpty {
       kind = .frequency
     } else {
       kind = .terms
     }
 
-    let id = DictionaryDatabase.dictionaryID(for: index)
+    let id =
+      existing.first { $0.title == index.title && $0.language == resolvedLanguage }?.id
+      ?? DictionaryDatabase.dictionaryID(for: index, language: resolvedLanguage)
     let finalURL = directory.appending(path: id).appendingPathExtension("sqlite")
-    let temporaryURL = directory.appending(path: ".\(id).\(UUID().uuidString).tmp")
+    // A process killed during a large import must not leave a partial database
+    // in Application Support. Stage on the same volume for atomic replacement.
+    let staging = try FileManager.default.url(
+      for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: directory, create: true)
+    defer { try? FileManager.default.removeItem(at: staging) }
+    let temporaryURL = staging.appending(path: "import.sqlite")
     let dictionary = try DictionaryDatabase.create(
-      at: temporaryURL, index: index, archive: archive, language: resolvedLanguage, kind: kind,
+      at: temporaryURL, id: id, index: index, archive: archive, language: resolvedLanguage,
+      kind: kind,
       termBanks: termBanks, metaBanks: metaBanks, archiveName: archiveName,
       progress: progress)
+    try Task.checkCancellation()
+    databases[id] = nil
     if FileManager.default.fileExists(atPath: finalURL.path) {
       _ = try FileManager.default.replaceItemAt(finalURL, withItemAt: temporaryURL)
     } else {
       try FileManager.default.moveItem(at: temporaryURL, to: finalURL)
     }
+    metadata.removeAll { $0.id == id }
+    metadata.append(dictionary)
     return dictionary
   }
 
@@ -194,7 +203,8 @@ public actor DictionaryStore {
         let rows = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
       else { continue }
       for row in rows.prefix(2000) {
-        guard let fields = row as? [Any], let expression = fields[0] as? String else { continue }
+        guard let fields = row as? [Any], fields.count >= 2, let expression = fields[0] as? String
+        else { continue }
         sampled += 1
         for scalar in (expression + " " + ((fields[1] as? String) ?? "")).unicodeScalars {
           switch scalar.value {
@@ -246,7 +256,8 @@ extension DictionaryStore: DictionaryLookup {
   public func headwords(for language: LanguageTag, dictionaryIDs: [String]) throws -> [String] {
     let enabled = try enabledDictionaries(for: dictionaryIDs)
     var words = Set<String>()
-    for (dictionary, database) in enabled where dictionary.language == language {
+    for (dictionary, database) in enabled
+    where dictionary.language == language && dictionary.kind == .terms {
       words.formUnion(try database.distinctExpressions())
     }
     return words.sorted { $0.count == $1.count ? $0 < $1 : $0.count < $1.count }
@@ -291,10 +302,12 @@ extension DictionaryStore: DictionaryLookup {
     let deinflectedLemmas = Set(
       deinflector.candidates(for: text).filter { $0.partOfSpeech != nil }.map(\.lemma))
 
+    let ids = dictionaries.filter { $0.0.kind == .terms }.map { $0.0.id }
     let matched = try deinflector.lookup(text) { lemma in
       var tags: Set<String> = []
       var found = false
-      for (_, database) in dictionaries {
+      for id in ids {
+        guard let database = self.databases[id] else { continue }
         for row in try database.lookupRows(expression: lemma, reading: lemma) {
           guard let parsed = ParsedRow(row: row) else { continue }
           found = true
@@ -325,7 +338,7 @@ extension DictionaryStore: DictionaryLookup {
     var seen = Set<String>()
     for match in matched {
       var rows: [(ImportedDictionary, ParsedRow)] = []
-      for (dictionary, database) in dictionaries {
+      for (dictionary, database) in dictionaries where dictionary.kind == .terms {
         for row in try database.lookupRows(
           expression: match.entry.spelling, reading: match.entry.spelling)
         {
@@ -370,7 +383,7 @@ extension DictionaryStore: DictionaryLookup {
     dictionaries: [(ImportedDictionary, DictionaryDatabase)]
   ) throws -> [LookupEntry] {
     var rows: [(ImportedDictionary, ParsedRow)] = []
-    for (dictionary, database) in dictionaries {
+    for (dictionary, database) in dictionaries where dictionary.kind == .terms {
       for row in try database.lookupRows(expression: text, reading: text) {
         if let parsed = ParsedRow(row: row) { rows.append((dictionary, parsed)) }
       }

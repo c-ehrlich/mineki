@@ -14,7 +14,9 @@ struct YomitanIndex: Sendable {
     guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       throw DictionaryImportError.invalidIndex
     }
-    guard let title = object["title"] as? String, !title.isEmpty else {
+    guard let title = object["title"] as? String, !title.isEmpty, title.utf8.count <= 256,
+      !title.utf8.contains(0)
+    else {
       throw DictionaryImportError.invalidIndex
     }
     let format = (object["format"] as? NSNumber)?.intValue ?? 1

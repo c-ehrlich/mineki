@@ -26,7 +26,7 @@ struct MinekiApp: App {
           .modelContainer(container)
           .environment(dictionaries)
           .task { await dictionaries.load() }
-      case let (.failure(error), _):
+      case (.failure(let error), _):
         ContentUnavailableView(
           "Can't Open Library", systemImage: "externaldrive.badge.exclamationmark",
           description: Text(error.localizedDescription))

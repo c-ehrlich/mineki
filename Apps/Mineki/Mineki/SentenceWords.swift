@@ -67,18 +67,12 @@ struct SentenceWord: Equatable, Sendable {
     }
 
     var seen = Set<String>()
-    var meanings: [String: String?] = [:]
     var result: [Self] = []
     for span in spans {
       let key = span.word.lowercased()
       guard seen.insert(key).inserted else { continue }
-      let meaning: String?
-      if let cached = meanings[key] {
-        meaning = cached
-      } else {
-        meaning = await dictionaries.meaning(for: span.word, in: language)
-        meanings[key] = meaning
-      }
+      guard !Task.isCancelled else { return [] }
+      let meaning = await dictionaries.meaning(for: span.word, in: language)
       // Keep a word with no dictionary hit so it can still be chosen, but
       // skip punctuation-like tokens entirely.
       result.append(Self(word: span.word, meaning: meaning))

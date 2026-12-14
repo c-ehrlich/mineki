@@ -2,6 +2,7 @@ import Dictionaries
 import Foundation
 import MinekiCore
 import Testing
+import ZIPFoundation
 
 struct DictionaryStoreTests {
   @Test func importsThaiDictionaryAndLooksUpExactTerms() async throws {
@@ -119,7 +120,7 @@ struct DictionaryStoreTests {
       (
         "term_bank_0.json",
         json([
-          ["走る", "はしる", "★", "v5", 0, ["to run"], 0, ""],
+          ["走る", "はしる", "★", "v5", 0, ["to run"], 0, ""]
         ])
       ),
     ])
@@ -288,13 +289,38 @@ struct DictionaryStoreTests {
     #expect(output.text.contains("unsafe"))
   }
 
+  @Test func malformedReplacementAndWrongLanguageLeaveInstalledEntriesIntact() async throws {
+    let folder = try makeFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = try DictionaryStore(directory: folder)
+    let index = try json(["title": "Example", "format": 3, "sourceLanguage": "th"])
+    let good = try zip([
+      ("index.json", index), ("term_bank_1.json", json([["แมว", "", "", "", 0, ["cat"], 0, ""]])),
+    ])
+    let item = try await store.importArchive(at: good, language: .thai)
+    let profile = LanguageProfile(language: .thai, dictionaryIDs: [item.id])
+    _ = try await store.lookup("แมว", in: profile)
+    let bad = try zip([("index.json", index), ("term_bank_1.json", json([[]]))])
+    await #expect(throws: DictionaryError.self) {
+      try await store.importArchive(at: bad, language: .thai)
+    }
+    await #expect(throws: DictionaryError.self) {
+      try await store.importArchive(at: good, language: .japanese)
+    }
+    #expect(try await store.lookup("แมว", in: profile).first?.definitions.first?.text == "cat")
+    #expect(try await store.installed().map(\.id) == [item.id])
+  }
+
   @Test func marksFrequencyBanks() async throws {
     let folder = try makeFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
     let archive = try zip([
-      ("index.json", json([
-        "title": "Test Frequency", "format": 3, "frequencyMode": "rank-based",
-      ])),
+      (
+        "index.json",
+        json([
+          "title": "Test Frequency", "format": 3, "frequencyMode": "rank-based",
+        ])
+      ),
       ("term_bank_0.json", json([["猫", "ねこ", "", "", 0, ["1"], 0, ""]])),
     ])
     let store = try DictionaryStore(directory: folder.appending(path: "Dictionaries"))
@@ -315,76 +341,16 @@ private func json(_ value: Any) throws -> Data {
   try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
 }
 
-/// A minimal stored-method ZIP, enough to exercise the reader without a
-/// third-party archiver in the test target.
 private func zip(_ files: [(String, Data)]) throws -> URL {
-  var local = Data()
-  var central = Data()
-  var offset: UInt32 = 0
-  for (name, contents) in files {
-    let nameData = Data(name.utf8)
-    let start = offset
-    local.append(uint32: 0x0403_4b50)
-    local.append(uint16: 20)
-    local.append(uint16: 0)
-    local.append(uint16: 0)
-    local.append(uint16: 0)
-    local.append(uint16: 0)
-    local.append(uint32: 0)
-    local.append(uint32: UInt32(contents.count))
-    local.append(uint32: UInt32(contents.count))
-    local.append(uint16: UInt16(nameData.count))
-    local.append(uint16: 0)
-    local.append(nameData)
-    local.append(contents)
-    offset += UInt32(30 + nameData.count + contents.count)
-
-    central.append(uint32: 0x0201_4b50)
-    central.append(uint16: 20)
-    central.append(uint16: 20)
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint32: 0)
-    central.append(uint32: UInt32(contents.count))
-    central.append(uint32: UInt32(contents.count))
-    central.append(uint16: UInt16(nameData.count))
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint32: 0)
-    central.append(uint32: start)
-    central.append(nameData)
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".zip")
+  let archive = try Archive(url: url, accessMode: .create)
+  for (path, contents) in files {
+    try archive.addEntry(
+      with: path, type: .file, uncompressedSize: Int64(contents.count),
+      compressionMethod: .deflate
+    ) { start, size in
+      contents.subdata(in: Int(start)..<(Int(start) + size))
+    }
   }
-
-  var archive = local
-  archive.append(central)
-  archive.append(uint32: 0x0605_4b50)
-  archive.append(uint16: 0)
-  archive.append(uint16: 0)
-  archive.append(uint16: UInt16(files.count))
-  archive.append(uint16: UInt16(files.count))
-  archive.append(uint32: UInt32(central.count))
-  archive.append(uint32: UInt32(local.count))
-  archive.append(uint16: 0)
-
-  let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).zip")
-  try archive.write(to: url)
   return url
-}
-
-private extension Data {
-  mutating func append(uint16 value: UInt16) {
-    append(UInt8(value & 0xff))
-    append(UInt8((value >> 8) & 0xff))
-  }
-
-  mutating func append(uint32 value: UInt32) {
-    append(UInt8(value & 0xff))
-    append(UInt8((value >> 8) & 0xff))
-    append(UInt8((value >> 16) & 0xff))
-    append(UInt8((value >> 24) & 0xff))
-  }
 }

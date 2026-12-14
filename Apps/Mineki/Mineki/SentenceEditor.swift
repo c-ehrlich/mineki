@@ -117,7 +117,7 @@ struct SentenceEditor: View {
       }
       .interactiveDismissDisabled(text != draft.sentence)
       .onAppear { editing = text.isEmpty && draft.recording == nil }
-      .task(id: text) {
+      .task(id: SuggestionRequest(text: text, revision: dictionaries.revision)) {
         suggestions = []
         guard !text.isEmpty else { return }
         let sentence = text
@@ -144,6 +144,11 @@ struct SentenceEditor: View {
         transcribing = false
       }
     }
+  }
+
+  private struct SuggestionRequest: Equatable {
+    let text: String
+    let revision: Int
   }
 
   private func finish(word: String?) {

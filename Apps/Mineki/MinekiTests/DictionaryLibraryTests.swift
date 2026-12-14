@@ -2,11 +2,12 @@ import Dictionaries
 import Foundation
 import MinekiCore
 import Testing
+import ZIPFoundation
 
 @testable import Mineki
 
+@MainActor
 struct DictionaryLibraryTests {
-  @MainActor
   @Test(arguments: [StudyLanguage.thai, .japanese])
   func importedRowsKeepIndependentLineSelections(language: StudyLanguage) async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -28,16 +29,12 @@ struct DictionaryLibraryTests {
           ],
         ]
       ]
-    let archive = try zipFixture([
-      ("index.json", json(["title": title, "sourceLanguage": language.tag.rawValue, "format": 3])),
-      (
-        "term_bank_1.json",
-        json([
-          [word, reading, "", rules, 10, lines, 1, ""],
-          [word, reading, "", rules, 0, ["consume", "use up"], 2, ""],
-        ])
-      ),
-    ])
+    let archive = try dictionaryFixture(
+      in: folder, title: title, language: language.tag.rawValue,
+      rows: [
+        [word, reading, "", rules, 10, lines, 1, ""],
+        [word, reading, "", rules, 0, ["consume", "use up"], 2, ""],
+      ])
     defer { try? FileManager.default.removeItem(at: archive) }
     let dictionary = try await store.importArchive(at: archive)
     let profile = LanguageProfile(language: language.tag, dictionaryIDs: [dictionary.id])
@@ -59,141 +56,104 @@ struct DictionaryLibraryTests {
   }
 
   @Test func bundledArchivesArePackagedWithTheApp() {
-    let archives = DictionaryLibrary.bundledArchives()
-    #expect(archives.count == DictionaryLibrary.bundledDictionaryNames.count)
-    for (_, url) in archives {
-      #expect(FileManager.default.fileExists(atPath: url.path))
+    #expect(
+      DictionaryLibrary.bundledArchives().map(\.name) == DictionaryLibrary.bundledDictionaryNames)
+  }
+
+  @Test func installationAndSettingsSurviveRelaunch() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    func open() throws -> DictionaryLibrary {
+      try DictionaryLibrary(
+        store: DictionaryStore(directory: folder.appending(path: "Dictionaries")),
+        defaults: defaults)
+    }
+    let library = try open()
+    let examples: [(StudyLanguage, String)] = [(.english, "cat"), (.japanese, "猫"), (.thai, "แมว")]
+    let seeds = try examples.dropFirst().map { language, word in
+      (
+        language.rawValue,
+        try dictionaryFixture(
+          in: folder, title: "First", meaning: "Original", language: language.tag.rawValue,
+          word: word)
+      )
+    }
+    await library.load(archives: seeds)
+    #expect(library.loadError == nil)
+    for (language, word) in examples {
+      func archive(_ title: String, revision: String = "1") throws -> URL {
+        try dictionaryFixture(
+          in: folder, title: title, meaning: title + revision, language: language.tag.rawValue,
+          word: word, revision: revision)
+      }
+      if language == .english { try await library.importArchive(archive("First"), for: language) }
+      try await library.importArchive(archive("Second"), for: language)
+      var items = library.items(for: language)
+      #expect(items.map(\.title) == ["First", "Second"])
+      items.reverse()
+      try await library.save(items, for: language)
+      let entries = try await library.lookup(word, in: language)
+      var choices = DefinitionChoices(entries: entries)
+      #expect(choices.groups.count == 2)
+      #expect(choices.checked.map(\.text) == ["Second1", "Extra"])
+      choices.toggle([try #require(choices.checked.last)])
+      items[0].enabled = false
+      try await library.save(items, for: language)
+      try await library.importArchive(archive("Second", revision: "2"), for: language)
+      let remaining = try await library.lookup(word, in: language)
+      #expect(remaining.count == 1)
+      #expect(
+        DefinitionChoices(entries: remaining, previous: choices.selection).checked.map(\.text) == [
+          "Second1"
+        ])
+    }
+    let reopened = try open()
+    await reopened.load(archives: seeds)
+    for (language, word) in examples {
+      let items = reopened.items(for: language)
+      #expect(items.map(\.title) == ["Second", "First"])
+      #expect(items.map(\.enabled) == [false, true])
+      try await reopened.remove(try #require(items.last), for: language)
+      #expect(reopened.usesSamples(language))
+      var enabled = reopened.items(for: language)
+      enabled[0].enabled = true
+      try await reopened.save(enabled, for: language)
+      let entries = try await reopened.lookup(word, in: language)
+      #expect(DefinitionChoices(entries: entries).checked.map(\.text) == ["Second2", "Extra"])
+    }
+    let final = try open()
+    await final.load(archives: seeds)
+    for (language, _) in examples {
+      #expect(final.items(for: language).map(\.title) == ["Second"])
     }
   }
-
-  @MainActor
-  @Test func bundledDictionariesInstallOnceAndStayDeleted() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let suiteName = "MinekiTests-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
-    defer { defaults.removePersistentDomain(forName: suiteName) }
-
-    let japanese = try zipFixture([
-      ("index.json", json(["title": "Bundled Japanese", "format": 3])),
-      ("term_bank_0.json", json([["猫", "ねこ", "", "", 0, ["cat"], 0, ""]])),
-    ])
-    let thai = try zipFixture([
-      ("index.json", json(["title": "Bundled Thai", "format": 3])),
-      ("term_bank_0.json", json([["แมว", "", "", "", 0, ["cat"], 0, ""]])),
-    ])
-    let manual = try zipFixture([
-      ("index.json", json(["title": "Manual", "format": 3])),
-      ("term_bank_0.json", json([["犬", "いぬ", "", "", 0, ["dog"], 0, ""]])),
-    ])
-    let directory = folder.appending(path: "Dictionaries")
-    let writer = try DictionaryStore(directory: directory)
-    _ = try await writer.importArchive(at: manual)
-
-    // Import the seeds through a store that has not scanned the directory yet.
-    let store = try DictionaryStore(directory: directory)
-    let library = DictionaryLibrary(store: store, defaults: defaults)
-
-    let first = await library.installBundledDictionaries([
-      ("jitendex", japanese), ("lexitron-th-en", thai),
-    ])
-    #expect(first.count == 2)
-    #expect(library.dictionaries.count == 3)
-    #expect(library.enabled[LanguageTag.japanese.rawValue]?.isEmpty == false)
-    #expect(library.enabled[LanguageTag.thai.rawValue]?.isEmpty == false)
-
-    let installed = try await store.installed()
-    let jitendex = try #require(installed.first { $0.title == "Bundled Japanese" })
-    await library.remove(jitendex)
-    #expect(library.dictionaries.count == 2)
-
-    let second = await library.installBundledDictionaries([
-      ("jitendex", japanese), ("lexitron-th-en", thai),
-    ])
-    #expect(second.isEmpty)
-    let remaining = try await store.installed()
-    #expect(remaining.count == 2)
-    #expect(!library.isEnabled(jitendex))
-  }
 }
 
-// MARK: - Fixtures
-
-private func json(_ value: Any) throws -> Data {
-  try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+func dictionaryFixture(
+  in dir: URL, title: String, meaning: String, language: String = "en", word: String = "cat",
+  revision: String = "1", extra: Bool = true
+) throws -> URL {
+  try dictionaryFixture(
+    in: dir, title: title, language: language, revision: revision,
+    rows: [[word, "", "", "", 0, extra ? [meaning, "Extra"] : [meaning], -1, ""]])
 }
 
-/// Minimal stored-method ZIP writer; the importer only needs the central
-/// directory and uncompressed entries for these fixtures.
-private func zipFixture(_ files: [(String, Data)]) throws -> URL {
-  var local = Data()
-  var central = Data()
-  var offset: UInt32 = 0
-  for (name, contents) in files {
-    let nameData = Data(name.utf8)
-    let start = offset
-    local.append(uint32: 0x0403_4b50)
-    local.append(uint16: 20)
-    local.append(uint16: 0)
-    local.append(uint16: 0)
-    local.append(uint16: 0)
-    local.append(uint16: 0)
-    local.append(uint32: 0)
-    local.append(uint32: UInt32(contents.count))
-    local.append(uint32: UInt32(contents.count))
-    local.append(uint16: UInt16(nameData.count))
-    local.append(uint16: 0)
-    local.append(nameData)
-    local.append(contents)
-    offset += UInt32(30 + nameData.count + contents.count)
-
-    central.append(uint32: 0x0201_4b50)
-    central.append(uint16: 20)
-    central.append(uint16: 20)
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint32: 0)
-    central.append(uint32: UInt32(contents.count))
-    central.append(uint32: UInt32(contents.count))
-    central.append(uint16: UInt16(nameData.count))
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint16: 0)
-    central.append(uint32: 0)
-    central.append(uint32: start)
-    central.append(nameData)
+private func dictionaryFixture(
+  in dir: URL, title: String, language: String, revision: String = "1", rows: [[Any]]
+) throws -> URL {
+  let url = dir.appending(path: UUID().uuidString + ".zip")
+  let zip = try Archive(url: url, accessMode: .create)
+  func add(_ path: String, _ json: Any) throws {
+    let data = try JSONSerialization.data(withJSONObject: json)
+    try zip.addEntry(with: path, type: .file, uncompressedSize: Int64(data.count)) { start, size in
+      data.subdata(in: Int(start)..<(Int(start) + size))
+    }
   }
-
-  var archive = local
-  archive.append(central)
-  archive.append(uint32: 0x0605_4b50)
-  archive.append(uint16: 0)
-  archive.append(uint16: 0)
-  archive.append(uint16: UInt16(files.count))
-  archive.append(uint16: UInt16(files.count))
-  archive.append(uint32: UInt32(central.count))
-  archive.append(uint32: UInt32(local.count))
-  archive.append(uint16: 0)
-
-  let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).zip")
-  try archive.write(to: url)
+  try add(
+    "index.json", ["format": 3, "title": title, "sourceLanguage": language, "revision": revision])
+  try add("term_bank_1.json", rows)
   return url
-}
-
-extension Data {
-  fileprivate mutating func append(uint16 value: UInt16) {
-    append(UInt8(value & 0xff))
-    append(UInt8((value >> 8) & 0xff))
-  }
-
-  fileprivate mutating func append(uint32 value: UInt32) {
-    append(UInt8(value & 0xff))
-    append(UInt8((value >> 8) & 0xff))
-    append(UInt8((value >> 16) & 0xff))
-    append(UInt8((value >> 24) & 0xff))
-  }
 }
