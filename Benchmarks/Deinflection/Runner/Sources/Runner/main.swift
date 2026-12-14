@@ -30,14 +30,16 @@ if CommandLine.arguments.contains("--rank") {
 }
 
 let terms = Array(AnyIterator { readLine() })
-if CommandLine.arguments.contains("--time") {
+let cached = CommandLine.arguments.contains("--time-cached")
+if cached || CommandLine.arguments.contains("--time") {
+  let engine = cached ? JapaneseDeinflector(cacheCapacity: terms.count) : japanese
   var batches = Array(repeating: [String](), count: 9)
   for (i, term) in terms.enumerated() { batches[i % 9].append(term) }
   for batch in batches + Array(repeating: terms, count: 7) {
     var count = 0
     let start = DispatchTime.now().uptimeNanoseconds
     for term in batch {
-      count += japanese.candidates(for: term).count
+      count += engine.candidates(for: term).count
     }
     print(DispatchTime.now().uptimeNanoseconds - start, count, batch.count)
   }

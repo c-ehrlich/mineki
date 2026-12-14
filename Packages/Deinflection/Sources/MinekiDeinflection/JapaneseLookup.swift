@@ -74,6 +74,8 @@ extension JapaneseDeinflector {
     return "わかがさたなばまら".contains(previous)
   }
 
+  private static let eRow = "えけげせぜてでねへべぺめれ"
+
   // Prefer a direct lexical verb over reversing another potential. Passive
   // and causative endings, however, strongly support another derivation.
   private func priority(_ entry: JapaneseEntry, for span: String) -> Int {
@@ -85,7 +87,10 @@ extension JapaneseDeinflector {
         || !tags.isDisjoint(with: ["vk", "vz", "vs-i", "vs-s"])
       {
         let derived = ["ている", "でいる", "すぎる", "たがる", "やすい", "づらい", "たい", "ない"]
-        if hasVoiceSuffix(span) || (span.count >= 3 && derived.contains(where: span.hasSuffix)) {
+        // A common dictionary verb may be lexical even when it looks
+        // passive or causative (e.g. 生まれる).
+        if hasVoiceSuffix(span) { return score + (entry.common ? 12 : 3) }
+        if span.count >= 3 && derived.contains(where: span.hasSuffix) {
           return score + 3
         }
         return score + 14
@@ -95,8 +100,13 @@ extension JapaneseDeinflector {
       if !tags.isDisjoint(with: ["vs", "adj-no", "adj-na"]) { return score + 10 }
       if tags.contains("n") {
         // Kana-only nouns lack the okurigana cue of written stems.
-        let hasKanji = span.unicodeScalars.contains { $0.properties.isIdeographic }
-        return score + (hasKanji ? 3 : 8)
+        let kanji = span.unicodeScalars.count(where: { $0.properties.isIdeographic })
+        // Compound nominalizations often end in an ichidan stem.
+        if kanji >= 2, let last = span.last, Self.eRow.contains(last) { return score + 10 }
+        return score + (kanji == 0 ? 8 : 3)
+      }
+      if !tags.isDisjoint(with: ["n-suf", "n-pref", "pref", "suf", "pn", "ctr"]) {
+        return score + 9
       }
       return score + 1
     }
@@ -104,16 +114,16 @@ extension JapaneseDeinflector {
     if !tags.isDisjoint(with: ["v5k-s", "v5r-i", "v5aru", "vs-i", "vs-s", "vz", "vk"]) {
       score += 10
     } else if tags.contains("v1") || tags.contains("v1-s") {
-      score += 5
+      score += tags.contains("v1-s") ? 10 : 5
       // A directly conjugated ichidan stem needs fewer assumptions than
       // a potential or a second verb attached after the continuative.
       let stem = word.dropLast()
       if span.hasPrefix(stem), let last = stem.last,
-        "えけげせぜてでねへべぺめれ".contains(last)
+        Self.eRow.contains(last)
       {
         score += 3
       }
-      if hasVoiceSuffix(word) { score -= 6 }
+      if hasVoiceSuffix(word) && !entry.common { score -= 6 }
       if span.hasPrefix(stem + "し") { score -= 5 }
     } else {
       score += 3
@@ -123,10 +133,31 @@ extension JapaneseDeinflector {
     {
       score += 3
     }
-    if tags.contains("adj-i") && span.hasSuffix("く") { score += 5 }
-    if tags.contains("v5s") && span.hasPrefix(word.dropLast() + "し") { score += 3 }
-    if word == span + "る" { score -= 2 }
-    if word == span + "い" || word == span + "る" {
+    let stem = word.dropLast()
+    if tags.contains("v5s") {
+      // Direct continuative or passive, also possible with a suru compound.
+      if span.hasPrefix(stem + "し") { score += 3 }
+      if span.hasPrefix(stem + "され") { score += 5 }
+    }
+    if tags.contains("adj-i") {
+      if span.hasSuffix("く") { score += 5 }
+      if span.hasPrefix(stem + "けれ") { score += 6 }
+      // Deriving -garu from an adjective is weaker than a lexical verb.
+      if span.hasPrefix(stem + "が") { score -= 3 }
+      if stem == span && (span.hasSuffix("し") || span.hasSuffix("か")) { score += 6 }
+    }
+    let clippedVerb = word == span + "る"
+    if clippedVerb {
+      score -= 2
+      // A longer e-row stem is stronger evidence, except where it
+      // coincides with the connective -te/-de.
+      if span.count >= 3, let last = span.last, Self.eRow.contains(last),
+        last != "て", last != "で"
+      {
+        score += 3
+      }
+    }
+    if word == span + "い" || clippedVerb {
       // Avoid inventing a clipped adjective or contracted progressive from
       // a complete past or connective form.
       if ["た", "だ", "て", "で"].contains(where: span.hasSuffix) { score -= 6 }

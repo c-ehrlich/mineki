@@ -6,6 +6,13 @@ struct SuffixIndex<Value: Sendable>: Sendable {
     var values: [Value] = []
   }
   private var nodes = [Node()]
+  // Most visits start with a hiragana. A direct first step avoids a
+  // dictionary probe on every candidate, including unmatched suffixes.
+  private var initial = Array(repeating: 0, count: 0x60)
+  private static func slot(_ scalar: Unicode.Scalar) -> Int? {
+    let index = Int(scalar.value) - 0x3040
+    return (0..<0x60).contains(index) ? index : nil
+  }
 
   mutating func insert(_ suffix: String, _ value: Value) {
     var position = 0
@@ -15,6 +22,7 @@ struct SuffixIndex<Value: Sendable>: Sendable {
       } else {
         let next = nodes.count
         nodes[position].next[character] = next
+        if position == 0, let slot = Self.slot(character) { initial[slot] = next }
         nodes.append(Node())
         position = next
       }
@@ -28,8 +36,14 @@ struct SuffixIndex<Value: Sendable>: Sendable {
     var position = 0
     while index > scalars.startIndex {
       scalars.formIndex(before: &index)
-      guard let next = nodes[position].next[scalars[index]] else { return }
-      position = next
+      let scalar = scalars[index]
+      if position == 0, let slot = Self.slot(scalar) {
+        position = initial[slot]
+        if position == 0 { return }
+      } else {
+        guard let next = nodes[position].next[scalar] else { return }
+        position = next
+      }
       for value in nodes[position].values { body(text[..<index], value) }
     }
   }

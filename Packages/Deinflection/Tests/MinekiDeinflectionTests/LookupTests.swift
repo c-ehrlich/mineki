@@ -77,3 +77,42 @@ private let japanese = JapaneseDeinflector()
     #expect(forms.first?.lemma.utf8.elementsEqual(term.utf8) == true)
   }
 }
+
+@Test func kanaStemsAndExpressiveAdjectives() {
+  for (surface, word, tag) in [
+    ("はなさ", "はなす", "v5s"),
+    ("あつまら", "あつまる", "v5r"),
+    ("サボら", "サボる", "v5r"),
+    ("発見さ", "発見する", "vs-i"),
+    ("見ちゃ", "見る", "v1"),
+    ("転んじゃ", "転ぶ", "v5b"),
+    ("ダサ", "ダサい", "adj-i"),
+    ("すごーい", "すごい", "adj-i"),
+    ("かわいぃ", "かわいい", "adj-i"),
+    ("早う", "早い", "adj-i"),
+  ] {
+    let forms = japanese.candidates(for: surface)
+    #expect(forms.contains(Candidate(lemma: word, partOfSpeech: tag)), "Missing \(word)")
+  }
+  #expect(!japanese.candidates(for: "そら").contains(Candidate(lemma: "そる", partOfSpeech: "v5r")))
+  #expect(!japanese.candidates(for: "遊んちゃ").contains(Candidate(lemma: "遊ぶ", partOfSpeech: "v5b")))
+}
+
+@Test func commonLexicalVerbsAndCompoundNounsKeepTheirReadings() {
+  for (text, first, other) in [
+    (
+      "分かれた", JapaneseEntry(spelling: "分かれる", tags: ["v1"], common: true),
+      JapaneseEntry(spelling: "分かる", tags: ["v5r"], common: true)
+    ),
+    (
+      "売り上げ", JapaneseEntry(spelling: "売り上げ", tags: ["n"], common: true),
+      JapaneseEntry(spelling: "売り上げる", tags: ["v1"], common: true)
+    ),
+    (
+      "くれた", JapaneseEntry(spelling: "くれる", tags: ["v1", "v1-s"], common: true),
+      JapaneseEntry(spelling: "くる", tags: ["vk", "v5r"], common: true)
+    ),
+  ] {
+    #expect(japanese.ranked([other, first], for: text) == [first, other])
+  }
+}
