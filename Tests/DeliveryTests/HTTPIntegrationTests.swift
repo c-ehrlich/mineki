@@ -1,5 +1,5 @@
 #if os(macOS) || os(Linux)
-  import AnkiConnect
+  @testable import AnkiConnect
   import Delivery
   import Foundation
   #if canImport(FoundationNetworking)
@@ -184,6 +184,40 @@
       await #expect(throws: StorageError.notEditable(valid.id)) {
         try await store.requeue(id: valid.id, replacingDraft: valid.draft)
       }
+    }
+  }
+
+  @Test func savedConnectionAndAutomaticRetryDeliverOnce() async throws {
+    try await withServer { server in
+      let store = try SQLiteOutbox(directory: server.directory)
+      let config = try AnkiConnection(endpoint: server.endpoint, key: "test-only")
+      #expect(!String(describing: config).contains("test-only"))
+      let restored = try AnkiConnection(record: config.record())
+      let worker = DeliveryWorker(
+        client: restored.client(media: store.media), store: store, resolver: NoMatch())
+      let coordinator = SyncCoordinator(worker: worker, retryDelays: [.zero])
+      try await coordinator.sync()
+      #expect(try await server.state().actions.isEmpty)
+      try await store.enqueue(thai())
+      try await server.configure(fault: "afterAdd")
+      try await coordinator.sync()
+      #expect(try await store.outstanding().isEmpty)
+      #expect(try await server.state().actions.filter { $0 == "addNote" }.count == 1)
+      #expect(try await store.history().count == 1)
+    }
+  }
+
+  @Test func missingSentNoteRemainsProtectedOnSubsequentPasses() async throws {
+    try await withServer { server in
+      let store = try SQLiteOutbox(directory: server.directory)
+      let worker = server.worker(store)
+      let note = thai()
+      try await store.enqueue(note)
+      try await store.setState(.sent(ankiNoteID: 42), for: note.id)
+      try await worker.flush()
+      try await worker.flush()
+      #expect(try await store.item(id: note.id)?.state == .needsVerification(expectedID: 42))
+      #expect(try await server.state().notes.isEmpty)
     }
   }
 

@@ -14,6 +14,18 @@ public enum AnkiError: Error, Equatable {
   case unexpectedFilename(String)
 }
 
+/// Never forward an API key or note to a redirect destination.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
 public struct HTTPAnkiClient: AnkiClient, CatalogProvider {
   private let endpoint: URL
   private let key: String?
@@ -56,7 +68,7 @@ public struct HTTPAnkiClient: AnkiClient, CatalogProvider {
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONEncoder().encode(Request(action: action, params: params, key: key))
-    let (data, response) = try await session.data(for: request)
+    let (data, response) = try await session.data(for: request, delegate: NoRedirects())
     guard let http = response as? HTTPURLResponse else { throw AnkiError.invalidResponse }
     guard http.statusCode == 200 else { throw AnkiError.http(http.statusCode) }
     do {
