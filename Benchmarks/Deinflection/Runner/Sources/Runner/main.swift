@@ -2,8 +2,33 @@ import Foundation
 import MinekiDeinflection
 
 let japanese = JapaneseDeinflector()
-var result: [String: [[String?]]] = [:]
-while let term = readLine() {
-  result[term] = japanese.candidates(for: term).map { [$0.lemma, $0.partOfSpeech] }
+if CommandLine.arguments.contains("--rank") {
+  let payload = FileHandle.standardInput.readDataToEndOfFile()
+  let rows = try JSONDecoder().decode([String: [JapaneseEntry]].self, from: payload)
+  var result: [String: [String]] = [:]
+  for (term, entries) in rows {
+    result[term] = japanese.ranked(entries, for: term).map(\.spelling)
+  }
+  FileHandle.standardOutput.write(try JSONEncoder().encode(result))
+  exit(0)
 }
-FileHandle.standardOutput.write(try JSONEncoder().encode(result))
+
+let terms = Array(AnyIterator { readLine() })
+if CommandLine.arguments.contains("--time") {
+  var batches = Array(repeating: [String](), count: 9)
+  for (i, term) in terms.enumerated() { batches[i % 9].append(term) }
+  for batch in batches + Array(repeating: terms, count: 7) {
+    var count = 0
+    let start = DispatchTime.now().uptimeNanoseconds
+    for term in batch {
+      count += japanese.candidates(for: term).count
+    }
+    print(DispatchTime.now().uptimeNanoseconds - start, count, batch.count)
+  }
+} else {
+  var result: [String: [[String?]]] = [:]
+  for term in terms {
+    result[term] = japanese.candidates(for: term).map { [$0.lemma, $0.partOfSpeech] }
+  }
+  FileHandle.standardOutput.write(try JSONEncoder().encode(result))
+}
