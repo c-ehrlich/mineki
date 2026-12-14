@@ -169,10 +169,28 @@ final class AnkiSession {
     settings = updated
   }
 
-  /// The capture editor currently supplies plain text. Escape it exactly once.
+  func preview(_ draft: CardDraft, sources: [String]) throws -> AnkiPreview {
+    guard let preset = active(draft.language), let catalog else { throw SetupError.disconnected }
+    let note = try compose(draft, sources: sources, preset: preset, catalog: catalog, media: nil)
+    return AnkiPreview(note: note, fields: catalog.noteTypes[preset.noteType]?.fields ?? [])
+  }
+
   func export(_ draft: CardDraft, sources: [String] = [], capturedAt: Date = .now) throws -> Data? {
     guard let preset = active(draft.language) else { return nil }
     guard let catalog, let endpoint, let store else { throw SetupError.disconnected }
+    let note = try compose(
+      draft, sources: sources, preset: preset, catalog: catalog, media: store.media)
+    return try JSONEncoder().encode(
+      CardExport(
+        destination: endpoint, note: CapturedNote(capturedAt: capturedAt, draft: note)))
+  }
+
+  /// Preview follows the same template and media mapping as delivery. Without
+  /// a media store, the references stay in memory and no files are written.
+  private func compose(
+    _ draft: CardDraft, sources: [String], preset: MiningPreset, catalog: AnkiCatalog,
+    media: SharedMediaStore?
+  ) throws -> NoteDraft {
     let definitions =
       (draft.selected + [draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines)])
       .filter { !$0.isEmpty }.map {
@@ -186,18 +204,19 @@ final class AnkiSession {
         language: draft.language.tag, dictionaryIDs: [],
         audioSourceIDs: draft.wantsWordAudio ? sources : []),
       word: draft.minedWord, definitions: definitions)
+    let pronunciation =
+      try preset.destinations(for: .wordAudio).isEmpty
+      ? nil
+      : draft.pronunciation.map { try media?.save($0, format: .m4a) ?? AudioFile(format: .m4a) }
     let recording =
       try preset.destinations(for: .sentenceAudio).isEmpty
-      ? nil : draft.recording.map { try store.media.save($0, format: .m4a) }
+      ? nil : draft.recording.map { try media?.save($0, format: .m4a) ?? AudioFile(format: .m4a) }
     let photo =
       try preset.destinations(for: .photo).isEmpty
-      ? nil : draft.photo.map { try store.media.saveJPEG($0) }
-    let note = try NoteComposer.draft(
+      ? nil : draft.photo.map { try media?.saveJPEG($0) ?? UUID() }
+    return try NoteComposer.draft(
       for: entry, selecting: definitions, preset: preset, catalog: catalog,
-      sentence: draft.sentence, recording: recording, photo: photo)
-    return try JSONEncoder().encode(
-      CardExport(
-        destination: endpoint, note: CapturedNote(capturedAt: capturedAt, draft: note)))
+      sentence: draft.sentence, recording: recording, photo: photo, pronunciation: pronunciation)
   }
 
   private static var pending: FetchDescriptor<LocalCard> {

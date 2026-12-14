@@ -11,7 +11,8 @@ struct MinekiApp: App {
   init() {
     storage = Result {
       try ModelContainer(
-        for: LocalCard.self, configurations: ModelConfiguration(cloudKitDatabase: .none))
+        for: LocalCard.self, EditorRecovery.self,
+        configurations: ModelConfiguration(cloudKitDatabase: .none))
     }
     library = Result {
       try DictionaryLibrary(store: DictionaryStore(directory: DictionaryStore.defaultDirectory()))

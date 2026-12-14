@@ -8,9 +8,13 @@ struct NewCardView: View {
   @AppStorage("studyLanguage") private var language = StudyLanguage.thai
   var audioSources = AudioSources()
   @State private var draft = CardDraft()
+  @State private var pendingSentence: String?
+  @State private var restored = false
+  @State private var recoveryReady = false
   @Environment(\.scenePhase) private var scenePhase
   @State private var anki = AnkiSession()
   @State private var showAnki = false
+  @State private var preview: AnkiPreview?
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
   @Environment(DictionaryLibrary.self) private var dictionaries
@@ -44,12 +48,26 @@ struct NewCardView: View {
             && dictionaries.usesSamples(draft.language)))
     )
   }
+  private var recoveryDraft: CardDraft {
+    var copy = draft
+    if let pendingSentence { copy.sentence = pendingSentence }
+    return copy
+  }
+
   private var busy: Bool { audio.busy || photoBusy }
 
   var body: some View {
     NavigationStack {
       ScrollViewReader { reader in
         List {
+          if restored {
+            HStack {
+              Label("Draft restored", systemImage: "arrow.counterclockwise")
+              Spacer()
+              Button("Dismiss", systemImage: "xmark") { restored = false }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
+            }.foregroundStyle(.secondary)
+          }
           Section {
             ContextPhoto(data: $draft.photo, busy: $photoBusy, error: $error)
               .disabled(busy)
@@ -95,11 +113,6 @@ struct NewCardView: View {
             .disabled(busy)
           }
           wordSection
-          if !draft.term.isEmpty && !audioSources.ids(for: language).isEmpty {
-            Section {
-              Toggle("Get Word Audio at Sync", isOn: $draft.wantsWordAudio)
-            }
-          }
         }
         .contentMargins(.top, 12, for: .scrollContent)
         .listSectionSpacing(16)
@@ -178,11 +191,17 @@ struct NewCardView: View {
       }
       .task { await anki.restore(in: context) }
       .onChange(of: scenePhase) {
+        if scenePhase != .active { autosave() }
         if scenePhase == .active, anki.ready { anki.requestSync(in: context) }
       }
+      .sheet(item: $preview) { preview in
+        AnkiPreviewView(preview: preview, draft: draft)
+      }
       .sheet(isPresented: $showAnki) { AnkiSettingsView(session: anki) }
-      .sheet(item: $sentenceEditor) { mode in
-        SentenceEditor(draft: draft, mode: mode) { text, selection in
+      .sheet(item: $sentenceEditor, onDismiss: { pendingSentence = nil }) { mode in
+        SentenceEditor(draft: draft, mode: mode, onEdit: { pendingSentence = $0 }) {
+          text, selection in
+          pendingSentence = nil
           confirmation = nil
           draft.applySentence(text, selection: selection)
         }
@@ -197,7 +216,9 @@ struct NewCardView: View {
         }
       }
       .confirmationDialog("Clear this card?", isPresented: $discard, titleVisibility: .visible) {
-        Button(editing == nil ? "Clear Card" : "Discard Changes", role: .destructive) { reset() }
+        Button(editing == nil ? "Clear Card" : "Discard Changes", role: .destructive) {
+          discardDraft()
+        }
       } message: {
         Text(
           editing == nil
@@ -209,7 +230,8 @@ struct NewCardView: View {
       } message: {
         Text(error ?? "")
       }
-      .onAppear { draft.language = language }
+      .onAppear { restoreDraft() }
+      .onChange(of: recoveryDraft) { autosave() }
       .onChange(of: language) { update(word: draft.word) }
       .task(id: lookup) { await loadDefinitions() }
       .sensoryFeedback(.success, trigger: confirmation) { _, newValue in newValue != nil }
@@ -263,6 +285,22 @@ struct NewCardView: View {
         Text("Saves as \(draft.minedWord.expression)")
       }
     }
+    Section {
+      SentenceControl(data: $draft.pronunciation, error: $error, audio: audio, mode: .recordWord)
+        .disabled(photoBusy)
+      if draft.pronunciation == nil && !audioSources.ids(for: language).isEmpty {
+        Toggle("Get Word Audio at Sync", isOn: $draft.wantsWordAudio)
+          .disabled(busy)
+      }
+    } footer: {
+      if draft.pronunciation != nil {
+        if let preset = anki.active(language), preset.destinations(for: .wordAudio).isEmpty {
+          Text("Word audio stays on this iPhone. Add {{ word_audio }} to include it in Anki.")
+        } else if !audioSources.ids(for: language).isEmpty {
+          Text("Your recording replaces automatic pronunciation on this card.")
+        }
+      }
+    }
     DefinitionSections(choices: $draft.choices)
     if !draft.term.isEmpty || !draft.meaning.isEmpty {
       Section {
@@ -289,8 +327,20 @@ struct NewCardView: View {
         Label(confirmation, systemImage: "checkmark.circle.fill")
           .foregroundStyle(.secondary).font(.subheadline)
       } else if draft.hasContent {
-        Button("Finish Later") { save(finishing: false) }
-          .frame(minHeight: 44).disabled(busy)
+        HStack(spacing: 28) {
+          Button("Finish Later") { save(finishing: false) }
+            .frame(minHeight: 44).disabled(busy)
+          if anki.active(language) != nil {
+            Button("Preview", systemImage: "eye") {
+              audio.stopPlaying()
+              do {
+                preview = try anki.preview(draft, sources: audioSources.ids(for: draft.language))
+              } catch { self.error = AnkiSession.message(error) }
+            }
+            .frame(minHeight: 44)
+            .disabled(busy || draft.term.isEmpty || completedLookup != lookup)
+          }
+        }
       }
       if let preset = anki.active(language) {
         Button {
@@ -338,7 +388,41 @@ struct NewCardView: View {
     }
   }
 
+  private func restoreDraft() {
+    guard !recoveryReady else { return }
+    draft.language = language
+    do {
+      if let recovery = try EditorRecovery.current(in: context) {
+        draft = try recovery.draft()
+        language = draft.language
+        editing = recovery.original
+        restored = true
+      }
+      recoveryReady = true
+    } catch {
+      self.error = "Couldn’t restore the unfinished card. \(error.localizedDescription)"
+    }
+  }
+
+  private func autosave() {
+    guard recoveryReady else { return }
+    do {
+      try EditorRecovery.write(recoveryDraft, original: editing, in: context)
+    } catch {
+      self.error = "Couldn’t autosave this draft. \(error.localizedDescription)"
+    }
+  }
+
+  private func discardDraft() {
+    do {
+      try EditorRecovery.current(in: context)?.discard(in: context)
+      reset()
+    } catch { self.error = error.localizedDescription }
+  }
+
   private func reset() {
+    restored = false
+    pendingSentence = nil
     audio.stopPlaying()
     focused = nil
     draft = CardDraft(language: language)
@@ -351,7 +435,7 @@ struct NewCardView: View {
       let export = finishing ? try anki.export(draft, sources: sources) : nil
       try LocalCard.save(
         draft, finishing: finishing, replacing: editing, sources: sources, export: export,
-        in: context)
+        clearing: try EditorRecovery.current(in: context), in: context)
       if export != nil { anki.requestSync(in: context) }
       reset()
       confirmation =

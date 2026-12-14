@@ -76,6 +76,7 @@ struct CardDraft: Equatable {
   var meaning = ""
   var photo: Data?
   var recording: Data?
+  var pronunciation: Data?
   var wantsWordAudio = true
 
   var term: String { word.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -90,7 +91,7 @@ struct CardDraft: Equatable {
   var hasContent: Bool {
     !term.isEmpty || !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       || !meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      || photo != nil || recording != nil
+      || photo != nil || recording != nil || pronunciation != nil
   }
 
   func entries(using dictionary: any DictionaryLookup) async throws -> [LookupEntry] {
@@ -177,14 +178,15 @@ final class LocalCard {
     return CardDraft(
       language: StudyLanguage(rawValue: language) ?? .thai, word: word, sentence: sentence,
       choices: DefinitionChoices(saved: lines ?? legacy), meaning: meaning, photo: photo,
-      recording: recording,
+      recording: recording, pronunciation: isDraft ? wordAudio : nil,
       wantsWordAudio: wantsWordAudio)
   }
 
   @MainActor
   static func save(
     _ draft: CardDraft, finishing: Bool, replacing previous: LocalCard?,
-    sources: [String] = [], export: Data? = nil, in context: ModelContext
+    sources: [String] = [], export: Data? = nil, clearing recovery: EditorRecovery? = nil,
+    in context: ModelContext
   ) throws {
     guard draft.hasContent, !finishing || !draft.term.isEmpty else {
       throw CocoaError(.validationMissingMandatoryProperty)
@@ -192,6 +194,8 @@ final class LocalCard {
     let lines = try draft.choices.selection.map { try JSONEncoder().encode($0) }
     let card = previous ?? LocalCard()
     if previous == nil { context.insert(card) }
+    // Commit the saved card and retirement of the checkpoint atomically.
+    if let recovery { context.delete(recovery) }
     card.updatedAt = Date()
     card.isDraft = !finishing
     card.pendingExport = finishing ? export : nil
@@ -205,8 +209,12 @@ final class LocalCard {
     card.meaning = draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines)
     card.photo = draft.photo
     card.recording = draft.recording
+    card.wordAudio = draft.pronunciation
+    card.wordAudioFormat = draft.pronunciation == nil ? nil : "m4a"
     card.wantsWordAudio = draft.wantsWordAudio
-    card.wordAudioSources = finishing && draft.wantsWordAudio && !sources.isEmpty ? sources : nil
+    card.wordAudioSources =
+      finishing && draft.pronunciation == nil && draft.wantsWordAudio && !sources.isEmpty
+      ? sources : nil
     do { try context.save() } catch {
       context.rollback()
       throw error

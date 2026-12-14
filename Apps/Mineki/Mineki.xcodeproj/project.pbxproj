@@ -124,7 +124,7 @@
 				GENERATE_INFOPLIST_FILE = "YES";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to Anki on your computer to discover decks and deliver queued notes.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a context photo for a vocabulary card.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a spoken sentence for your vocabulary card.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a sentence or word pronunciation for your vocabulary card.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn a sentence recording into editable text on this iPhone so you can choose a word.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
@@ -144,7 +144,7 @@
 				GENERATE_INFOPLIST_FILE = "YES";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to Anki on your computer to discover decks and deliver queued notes.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a context photo for a vocabulary card.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a spoken sentence for your vocabulary card.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a sentence or word pronunciation for your vocabulary card.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn a sentence recording into editable text on this iPhone so you can choose a word.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
 				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";

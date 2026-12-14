@@ -31,6 +31,7 @@ struct SentenceEditor: View {
   }
 
   let draft: CardDraft
+  let onEdit: (String) -> Void
   let apply: (String, SentenceWord?) -> Void
   @State private var text: String
   @State private var target: LookupTarget?
@@ -44,8 +45,12 @@ struct SentenceEditor: View {
   @Environment(DictionaryLibrary.self) private var dictionaries
   @FocusState private var editing: Bool
 
-  init(draft: CardDraft, mode: Mode, apply: @escaping (String, SentenceWord?) -> Void) {
+  init(
+    draft: CardDraft, mode: Mode, onEdit: @escaping (String) -> Void,
+    apply: @escaping (String, SentenceWord?) -> Void
+  ) {
     self.draft = draft
+    self.onEdit = onEdit
     self.apply = apply
     _text = State(initialValue: draft.sentence)
     _enteringText = State(initialValue: draft.sentence.isEmpty)
@@ -149,6 +154,7 @@ struct SentenceEditor: View {
           Button("Done") { finish(word: nil) }.disabled(transcribing)
         }
       }
+      .onChange(of: text) { onEdit(text) }
       .interactiveDismissDisabled(text != draft.sentence)
       .onAppear { editing = text.isEmpty && draft.recording == nil }
       .task(id: SuggestionRequest(text: text, revision: dictionaries.revision, target: target)) {
