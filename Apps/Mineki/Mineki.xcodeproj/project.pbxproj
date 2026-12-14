@@ -8,6 +8,7 @@
 /* Begin PBXBuildFile section */
 		100000000000000000000001 /* Dictionaries in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000001 /* Dictionaries */; };
 		100000000000000000000002 /* MinekiCore in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000002 /* MinekiCore */; };
+		1A0000000000000000000005 /* WordAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000005 /* WordAudio */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -33,7 +34,7 @@
 /* Begin PBXFrameworksBuildPhase section */
 		500000000000000000000001 = {
 			isa = PBXFrameworksBuildPhase;
-			files = (100000000000000000000001, 100000000000000000000002,);
+			files = (100000000000000000000001, 100000000000000000000002, 1A0000000000000000000005,);
 		};
 		500000000000000000000002 = {isa = PBXFrameworksBuildPhase; files = (); };
 /* End PBXFrameworksBuildPhase section */
@@ -60,7 +61,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (300000000000000000000003,);
 			name = Mineki;
-			packageProductDependencies = (200000000000000000000001, 200000000000000000000002,);
+			packageProductDependencies = (200000000000000000000001, 200000000000000000000002, 200000000000000000000005,);
 			productName = Mineki;
 			productReference = 300000000000000000000001;
 			productType = "com.apple.product-type.application";
@@ -226,6 +227,7 @@
 /* Begin XCSwiftPackageProductDependency section */
 		200000000000000000000001 /* Dictionaries */ = {isa = XCSwiftPackageProductDependency; productName = Dictionaries; };
 		200000000000000000000002 /* MinekiCore */ = {isa = XCSwiftPackageProductDependency; productName = MinekiCore; };
+		200000000000000000000005 /* WordAudio */ = {isa = XCSwiftPackageProductDependency; productName = WordAudio; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 100000000000000000000004;

@@ -12,7 +12,7 @@ Mineki is an **add-only mining client** for iOS: look up a word, pick a definiti
 | Anki collection, review, scheduling, sync | **None.** Desktop Anki owns that | — |
 | Yomitan dictionary import, deinflection, lookup | `hoshidicts` (SPM, C++), or an own importer — the format is just JSON | Hoshi Reader |
 | Glossary rendering (structured content) | WKWebView + Yomitan's `structured-content-generator.js`, ported to emit HTML | Hoshi `Features/Popup/popup.js` |
-| Audio sources | S3 holds the files; ship/download `entries.db` (local-audio-yomichan SQLite index) and build URLs locally | local-audio-yomichan |
+| Audio sources | Look up and fetch word clips from desktop Anki at sync over a private connection | [Local Audio Server](https://ankiweb.net/shared/info/1045800357) |
 | Recording | AVAudioRecorder → AAC `.m4a` → `storeMediaFile` on flush | — |
 | Capture entry point | Share extension (text from Safari/readers) + in-app lookup | — |
 
@@ -37,7 +37,7 @@ Rules that matter:
 1. **Idempotency by tag.** AnkiConnect's `addNote` takes no client-supplied id, so a timeout after a successful add would duplicate on retry. Every queued card gets a unique tag, `mineki_<uuid>`. Before retrying, `findNotes("tag:mineki_<uuid>")`; one hit means it landed. This is the rule that makes retries safe.
 2. **Pull before dedupe.** Flush sequence is `sync` (pull AnkiWeb into the desktop collection) → `canAddNotes` → `addNotes` → `sync` (push). Pulling first means cards mined on AnkiMobile since the desktop last synced are visible to the duplicate check.
 3. **Dedupe at flush.** `canAddNotes` with `duplicateScope: "collection"`; a false becomes `conflict` and is surfaced for review, never silently skipped or duplicated.
-4. **Capture works offline.** Dictionaries and the pronunciation index live on the phone. Keep recordings and downloaded clips in shared storage. For missing word audio, queue the word and reading or a specific source and key. At flush, fetch missing clips, persist each file reference, then upload with `storeMediaFile`. Retry temporary failures and surface missing matches for a decision.
+4. **Capture works offline.** Dictionaries live on the phone. Desktop Anki keeps the pronunciation index and source files. Keep recordings and downloaded clips in shared storage. For missing word audio, queue the word and reading or a specific source and key. At flush, fetch missing clips, persist each file reference, then upload with `storeMediaFile`. Retry temporary failures and surface missing matches for a decision.
 5. **Validate against the live note type at flush.** Field names are resolved then, not at capture; a renamed field is a `failed` row with a readable error, not a silent drop.
 6. **Triggers:** app foreground, manual pull-to-refresh, and a `version` probe with a 3s timeout. No reliance on iOS background tasks.
 7. **Order preserved, exponential backoff, capped retries** → `failed` with the last error.

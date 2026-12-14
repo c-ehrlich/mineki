@@ -20,7 +20,7 @@ public protocol PronunciationIndex: Sendable {
 }
 
 public protocol WordAudioResolver: Sendable {
-  /// Return a durable local file, using the cache before the remote source.
+  /// Resolve at delivery time and return a durable local file.
   /// Nil means no match. Throw for network or storage failures.
   func resolve(_ request: WordAudioRequest) async throws -> AudioFile?
 }

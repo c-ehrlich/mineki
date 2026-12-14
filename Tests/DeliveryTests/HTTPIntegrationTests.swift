@@ -28,6 +28,7 @@
 
     struct State: Decodable {
       let actions: [String]
+      let audioQueries: [[String: [String]]]
       let media: [String: String]
       let notes: [String: Note]
       struct Note: Decodable {
@@ -216,6 +217,85 @@
       #expect(snapshot.actions.first == "sync")
       #expect(snapshot.actions.last == "sync")
       #expect(snapshot.actions.filter { $0 == "sync" }.count == 2)
+    }
+  }
+
+  @Test func wordAudioWaitsForFlushAndSurvivesUploadFailure() async throws {
+    try await withServer { server in
+      let store = try SQLiteOutbox(directory: server.directory)
+      let desktop = try LocalAudioServer(endpoint: server.endpoint)
+      let worker = DeliveryWorker(
+        client: server.client(store), store: store,
+        resolver: LocalAudioResolver(server: desktop, media: store.media))
+      let profile = LanguageProfile(language: .thai, dictionaryIDs: [], audioSourceIDs: ["forvo"])
+      let query = try #require(profile.pronunciationQuery(for: Word(expression: "แมว")))
+      let note = thai("แมว", [AudioAttachment(field: "Audio", audio: .pending(.automatic(query)))])
+      try await store.enqueue(note)
+      #expect(try await server.state().audioQueries.isEmpty)
+
+      try await server.configure(fault: "lookup")
+      await #expect(throws: LocalAudioServer.Failure.http(503)) { try await worker.flush() }
+      #expect(try await store.item(id: note.id)?.note.needsWordAudio == true)
+      try await server.configure(fault: "storeMediaFile")
+      await #expect(throws: AnkiError.http(503)) { try await worker.flush() }
+      let item = try #require(try await store.item(id: note.id))
+      guard case .local(let file) = item.note.draft.attachments.first?.audio else {
+        Issue.record("Missing saved pronunciation")
+        return
+      }
+      #expect(file.format == .mp3)
+      #expect(try Data(contentsOf: store.media.url(for: file)) == Data("abc".utf8))
+      let reopened = try SQLiteOutbox(directory: server.directory)
+      // This worker has no audio source. It must reuse the checkpoint.
+      try await server.worker(reopened).flush()
+      let snapshot = try await server.state()
+      #expect(snapshot.audioQueries.count == 2)
+      #expect(snapshot.audioQueries.first == ["term": ["แมว"], "sources": ["forvo"]])
+      #expect(snapshot.notes.values.first?.fields["Audio"] == "[sound:\(file.filename)]")
+      #expect(snapshot.media.count == 1)
+    }
+  }
+
+  @Test func desktopAudioUsesOrderedSourcesAndEscapesReadings() async throws {
+    try await withServer { server in
+      let desktop = try LocalAudioServer(endpoint: server.endpoint)
+      let profile = LanguageProfile(
+        language: .japanese, dictionaryIDs: [], audioSourceIDs: ["nhk16", "jpod"])
+      let query = try #require(
+        profile.pronunciationQuery(for: Word(expression: "猫 + &", reading: "ねこ+ #")))
+      let clip = try await desktop.fetch(.automatic(query))
+      #expect(clip?.format == .m4a)
+      #expect(clip?.data == Data("abc".utf8))
+      #expect(
+        try await server.state().audioQueries.first == [
+          "term": ["猫 + &"], "reading": ["ねこ+ #"], "sources": ["nhk16,jpod"],
+        ])
+    }
+  }
+
+  @Test func desktopAudioDistinguishesMissingAndInvalidResponses() async throws {
+    try await withServer { server in
+      let desktop = try LocalAudioServer(endpoint: server.endpoint)
+      let profile = LanguageProfile(language: .thai, dictionaryIDs: [], audioSourceIDs: ["forvo"])
+      func request(_ term: String) throws -> WordAudioRequest {
+        .automatic(try #require(profile.pronunciationQuery(for: Word(expression: term))))
+      }
+      #expect(try await desktop.fetch(request("missing")) == nil)
+      await #expect(throws: LocalAudioServer.Failure.unsupportedFormat) {
+        try await desktop.fetch(request("opus"))
+      }
+      let store = try SQLiteOutbox(directory: server.directory)
+      let resolver = LocalAudioResolver(server: desktop, media: store.media)
+      #expect(try await resolver.resolve(request("opus")) == nil)
+      await #expect(throws: LocalAudioServer.Failure.invalidResponse) {
+        try await desktop.fetch(request("bad"))
+      }
+      await #expect(throws: LocalAudioServer.Failure.http(302)) {
+        try await desktop.fetch(.selected(source: "forvo", key: "redirect.mp3"))
+      }
+      await #expect(throws: LocalAudioServer.Failure.http(404)) {
+        try await desktop.fetch(.selected(source: "forvo", key: "broken.mp3"))
+      }
     }
   }
 #endif

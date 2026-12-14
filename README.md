@@ -23,10 +23,42 @@ sample dictionaries. You can also enter a meaning for any word.
   next word. Use the tray to review cards or swipe to delete.
 - Use either save action before closing the app. The current form is in memory.
   Saved cards and media live in a local SwiftData library separate from the
-  Anki outbox. This version does not sync them or fetch word pronunciations.
+  Anki outbox. The app can sync word audio. Sending cards to Anki from this
+  library is still to come.
 
 Run the app tests with Product → Test. Use a physical iPhone to check camera
 capture and microphone quality. In Simulator, use Photo Library to try a photo.
+
+### Word audio at sync
+
+1. Install [Local Audio Server for Yomichan](https://ankiweb.net/shared/info/1045800357)
+   in desktop Anki. Follow the [add-on setup](https://github.com/yomidevs/local-audio-yomichan)
+   to install and index your own MP3 or M4A clips. The add-on alone has no
+   recordings. Leave Anki running during sync.
+2. The [server](https://github.com/yomidevs/local-audio-yomichan/blob/master/plugin/consts.py)
+   listens on the laptop’s loopback interface. Give your phone private access
+   via [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve).
+   For example, with an unused HTTPS port and the default add-on port, run
+   `tailscale serve --bg --https=8443 http://127.0.0.1:5050` on the laptop.
+   Limit access to your devices. The add-on has no authentication. Keep this
+   endpoint private and separate from AnkiConnect. For Simulator on the same
+   Mac, you can use `http://127.0.0.1:5050` directly.
+3. Open **Library → Word Audio** and enter the HTTPS origin printed by Serve,
+   including the port. Enter source IDs from your add-on configuration for
+   each language you want. For example, use `forvo` if that collection
+   contains your Thai recordings, or `jpod,nhk16` for Japanese. The add-on
+   has no language filter. Use distinct collections for different languages.
+   A blank list turns off requests for new cards in that language.
+4. **Add Card** saves the word and ordered source IDs offline. Turn off
+   **Get Word Audio at Sync** to skip one card. Drafts wait until finished.
+   Already saved cards keep their original choices. Open a saved card to
+   request audio, switch a pending request to the current sources or cancel it.
+5. Tap **Sync Word Audio** in the library’s Word Audio screen. Mineki sends
+   lookup terms and source IDs to the configured desktop. It takes the first
+   compatible recording in source order. Play it in card details, separately
+   from the sentence. Further syncs skip completed downloads and retry
+   unavailable words. The app lists missing and Opus-only results separately
+   from connection errors.
 
 ## Swift package
 
@@ -38,8 +70,9 @@ isolated local servers using Python 3. Linux also needs SQLite development
 headers (`libsqlite3-dev` on Debian).
 
 The package implements note composition, SQLite storage, shared media,
-AnkiConnect discovery and delivery. The share extension, dictionary engine,
-pronunciation provider and app integration with delivery are still to come.
+AnkiConnect discovery and delivery. WordAudio provides the desktop lookup
+client and a resolver for delivery. The share extension, dictionary engine
+and app integration with delivery are still to come.
 
 ## Modules
 
@@ -53,7 +86,7 @@ worker or contacting the laptop.
 | [Deinflection](Sources/Deinflection) | Generate Japanese dictionary candidates with grammatical tags and inflection steps | Foundation |
 | [Dictionaries](Sources/Dictionaries) | Import Yomitan archives and look up inflected words locally | MinekiCore |
 | [Composer](Sources/Composer) | Map definitions into editable Anki fields | MinekiCore, Dictionaries |
-| [WordAudio](Sources/WordAudio) | List voices from a local index and resolve a choice from cache or S3 | MinekiCore |
+| [WordAudio](Sources/WordAudio) | Resolve pronunciations from the desktop add-on during sync | MinekiCore |
 | [Recording](Sources/Recording) | Record, finish or cancel a microphone clip | MinekiCore |
 | [Outbox](Sources/Outbox) | Persist notes, media, delivery state, settings and cached metadata | MinekiCore, system SQLite |
 | [AnkiConnect](Sources/AnkiConnect) | Talk to desktop Anki and upload completed notes and files | MinekiCore |
@@ -134,6 +167,14 @@ test notes cannot end up in a real collection.
    renamed fields and duplicates stay visible in `outstanding()` for review.
    Use `requeue(id:replacingDraft:)` to repair failed notes or omit missing audio.
    Automatic retry scheduling and the review UI remain future work.
+
+To use the same desktop source with the package outbox, pass
+`LocalAudioResolver(server: try LocalAudioServer(endpoint: audioURL), media: store.media)`
+to the worker. The composer queues the profile’s source IDs, word and optional
+reading when the preset maps a pronunciation field. The resolver also accepts
+a specific source ID and a file key relative to that source. The worker
+checkpoints the file before upload, so an interrupted upload can resume
+without another lookup.
 
 ## Local development server
 
