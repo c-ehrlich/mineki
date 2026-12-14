@@ -91,9 +91,11 @@ struct CardDraft: Equatable {
   }
 }
 
-/// Captures stay in the device library, isolated from Anki and the delivery worker.
+/// A finished card can carry a frozen export until SQLite acknowledges its delivery ID.
 @Model
 final class LocalCard {
+  var pendingExport: Data?
+  var ankiID: UUID?
   var updatedAt = Date()
   var isDraft = true
   var language = StudyLanguage.thai.rawValue
@@ -151,7 +153,7 @@ final class LocalCard {
   @MainActor
   static func save(
     _ draft: CardDraft, finishing: Bool, replacing previous: LocalCard?,
-    sources: [String] = [], in context: ModelContext
+    sources: [String] = [], export: Data? = nil, in context: ModelContext
   ) throws {
     guard draft.hasContent, !finishing || !draft.term.isEmpty else {
       throw CocoaError(.validationMissingMandatoryProperty)
@@ -160,6 +162,7 @@ final class LocalCard {
     if previous == nil { context.insert(card) }
     card.updatedAt = Date()
     card.isDraft = !finishing
+    card.pendingExport = finishing ? export : nil
     card.language = draft.language.rawValue
     card.word = draft.term
     card.selected = draft.selected

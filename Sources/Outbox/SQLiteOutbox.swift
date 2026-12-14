@@ -18,8 +18,11 @@ public struct SharedMediaStore: MediaStore {
   }
 
   public func save(from temporaryURL: URL, format: AudioFile.Format) throws -> AudioFile {
+    try save(Data(contentsOf: temporaryURL, options: .mappedIfSafe), format: format)
+  }
+
+  public func save(_ bytes: Data, format: AudioFile.Format) throws -> AudioFile {
     let file = AudioFile(format: format)
-    let bytes = try Data(contentsOf: temporaryURL, options: .mappedIfSafe)
     guard !bytes.isEmpty else { throw StorageError.missingMedia(file) }
     try bytes.write(to: directory.appending(path: file.filename), options: .atomic)
     return file

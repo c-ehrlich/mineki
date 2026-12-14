@@ -80,6 +80,8 @@ public struct MiningPreset: Codable, Identifiable, Equatable, Sendable {
 public struct MiningSettings: Codable, Equatable, Sendable {
   public var profiles: [LanguageProfile]
   public var presets: [MiningPreset]
+  /// A language with no active preset stays local. Older settings decode with no opt-ins.
+  public var activePresetIDs: [String: UUID]?
 
   public init(profiles: [LanguageProfile] = [], presets: [MiningPreset] = []) {
     self.profiles = profiles

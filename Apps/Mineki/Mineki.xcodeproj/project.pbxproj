@@ -6,6 +6,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1B0000000000000000000004 /* Outbox in Frameworks */ = {isa = PBXBuildFile; productRef = 2B0000000000000000000004 /* Outbox */; };
+		1B0000000000000000000003 /* Delivery in Frameworks */ = {isa = PBXBuildFile; productRef = 2B0000000000000000000003 /* Delivery */; };
+		1B0000000000000000000002 /* Composer in Frameworks */ = {isa = PBXBuildFile; productRef = 2B0000000000000000000002 /* Composer */; };
+		1B0000000000000000000001 /* AnkiConnect in Frameworks */ = {isa = PBXBuildFile; productRef = 2B0000000000000000000001 /* AnkiConnect */; };
 		100000000000000000000001 /* Dictionaries in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000001 /* Dictionaries */; };
 		100000000000000000000002 /* MinekiCore in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000002 /* MinekiCore */; };
 		1A0000000000000000000005 /* WordAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000005 /* WordAudio */; };
@@ -34,7 +38,7 @@
 /* Begin PBXFrameworksBuildPhase section */
 		500000000000000000000001 = {
 			isa = PBXFrameworksBuildPhase;
-			files = (100000000000000000000001, 100000000000000000000002, 1A0000000000000000000005,);
+			files = (100000000000000000000001, 1A0000000000000000000005, 1B0000000000000000000004, 1B0000000000000000000003, 1B0000000000000000000002, 1B0000000000000000000001, 100000000000000000000002,);
 		};
 		500000000000000000000002 = {isa = PBXFrameworksBuildPhase; files = (); };
 /* End PBXFrameworksBuildPhase section */
@@ -61,7 +65,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (300000000000000000000003,);
 			name = Mineki;
-			packageProductDependencies = (200000000000000000000001, 200000000000000000000002, 200000000000000000000005,);
+			packageProductDependencies = (200000000000000000000001, 200000000000000000000005, 2B0000000000000000000004, 2B0000000000000000000003, 2B0000000000000000000002, 2B0000000000000000000001, 200000000000000000000002,);
 			productName = Mineki;
 			productReference = 300000000000000000000001;
 			productType = "com.apple.product-type.application";
@@ -117,6 +121,7 @@
 				CODE_SIGN_STYLE = "Automatic";
 				CURRENT_PROJECT_VERSION = "1";
 				GENERATE_INFOPLIST_FILE = "YES";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to Anki on your computer to discover decks and deliver queued notes.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a context photo for a vocabulary card.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a spoken sentence for your vocabulary card.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
@@ -134,6 +139,7 @@
 				CODE_SIGN_STYLE = "Automatic";
 				CURRENT_PROJECT_VERSION = "1";
 				GENERATE_INFOPLIST_FILE = "YES";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to Anki on your computer to discover decks and deliver queued notes.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a context photo for a vocabulary card.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a spoken sentence for your vocabulary card.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
@@ -225,6 +231,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		2B0000000000000000000004 /* Outbox */ = {isa = XCSwiftPackageProductDependency; productName = Outbox; };
+		2B0000000000000000000003 /* Delivery */ = {isa = XCSwiftPackageProductDependency; productName = Delivery; };
+		2B0000000000000000000002 /* Composer */ = {isa = XCSwiftPackageProductDependency; productName = Composer; };
+		2B0000000000000000000001 /* AnkiConnect */ = {isa = XCSwiftPackageProductDependency; productName = AnkiConnect; };
 		200000000000000000000001 /* Dictionaries */ = {isa = XCSwiftPackageProductDependency; productName = Dictionaries; };
 		200000000000000000000002 /* MinekiCore */ = {isa = XCSwiftPackageProductDependency; productName = MinekiCore; };
 		200000000000000000000005 /* WordAudio */ = {isa = XCSwiftPackageProductDependency; productName = WordAudio; };
