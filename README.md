@@ -181,9 +181,13 @@ Each recording opens for review before it joins the card, already trimmed
 of leading and trailing silence. Play it back and check the waveform, then choose **Use Recording**, **Retake** or the trash
 button. Retaking or discarding a new recording keeps the previous clip.
 An interruption or moving to the background keeps the clip and skips review.
+At larger text sizes **Retake** shows only its icon and **Use Recording**
+moves to its own line.
 
 [Recording](docs/screenshots/recording/recording.png) ·
 [Review](docs/screenshots/recording/review.png) ·
+[Review in Dark Mode](docs/screenshots/recording/review-dark.png) ·
+[Review with large text](docs/screenshots/recording/review-large-text.png) ·
 [Saved clips](docs/screenshots/recording/saved.png)
 
 ### Choose a word from a sentence

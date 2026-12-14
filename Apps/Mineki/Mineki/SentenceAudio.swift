@@ -258,19 +258,30 @@ struct SentenceControl: View {
           }
         }
         if take != nil {
-          HStack(spacing: 10) {
-            Button("Retake", systemImage: "arrow.counterclockwise") {
-              audio.discard()
-              record()
+          // Drop the Retake title, then stack the buttons, as text grows.
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+              retakeButton(titled: true)
+              discardButton
+              Spacer(minLength: 0)
+              useButton
             }
-            .fixedSize()
-            Button(role: .destructive, action: audio.discard) {
-              Label("Discard Recording", systemImage: "trash")
+            HStack(spacing: 10) {
+              retakeButton(titled: false)
+              discardButton
+              Spacer(minLength: 0)
+              useButton
             }
-            .labelStyle(.iconOnly)
-            Spacer(minLength: 0)
-            Button("Use Recording", action: use).buttonStyle(.borderedProminent)
-              .fixedSize()
+            VStack(alignment: .leading, spacing: 10) {
+              HStack(spacing: 10) {
+                retakeButton(titled: false)
+                discardButton
+              }
+              Button(action: use) {
+                Text("Use Recording").frame(maxWidth: .infinity)
+              }
+              .buttonStyle(.borderedProminent)
+            }
           }
           .buttonStyle(.bordered)
           .font(.subheadline.weight(.semibold))
@@ -327,6 +338,37 @@ struct SentenceControl: View {
     }
     .onChange(of: phase) { if phase == .background { stop() } }
     .onDisappear { stop() }
+  }
+
+  /// Lays out its icon and title directly: a `Label` in a fixed-size button
+  /// dropped its title and grew several rows tall.
+  private func retakeButton(titled: Bool) -> some View {
+    Button {
+      audio.discard()
+      record()
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: "arrow.counterclockwise")
+        if titled { Text("Retake") }
+      }
+      .lineLimit(1)
+    }
+    .fixedSize(horizontal: true, vertical: false)
+    .accessibilityLabel("Retake")
+  }
+
+  private var discardButton: some View {
+    Button(role: .destructive, action: audio.discard) {
+      Label("Discard Recording", systemImage: "trash")
+    }
+    .labelStyle(.iconOnly)
+    .fixedSize(horizontal: true, vertical: false)
+  }
+
+  private var useButton: some View {
+    Button("Use Recording", action: use).buttonStyle(.borderedProminent)
+      .lineLimit(1)
+      .fixedSize(horizontal: true, vertical: false)
   }
 
   private func timestamp(_ seconds: TimeInterval) -> String {
