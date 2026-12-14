@@ -29,6 +29,11 @@ its tests do not read any of them.
   The harness extracts inflected spans, groups them by POS and spelling and
   removes development overlap from validation. These derived data retain
   the same license.
+- **Universal Dependencies Japanese PUD.** The [PUD contributors](https://universaldependencies.org/treebanks/ja_pud/index.html)
+  provide [Japanese PUD r2.17](https://github.com/UniversalDependencies/UD_Japanese-PUD/tree/1008051ad13cff4a06d0a1cc2cba25c0764c8d5f)
+  under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+  The independent check uses the same extraction as GSD and excludes overlap
+  with all GSD and fixture spellings. The PUD-derived rows retain that license.
 
 Keep the ignored cache local. It includes downloaded code, dictionary and
 corpus derivatives, per-case reports and baseline output. Preserve the relevant

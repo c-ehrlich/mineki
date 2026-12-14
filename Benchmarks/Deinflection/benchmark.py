@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from prepare import CACHE, ROOT, baseline, corpus, dictionary
+from prepare import CACHE, ROOT, baseline, corpus, dictionary, pud
 
 
 def read_tsv(path):
@@ -44,7 +44,7 @@ def unseen(rows, development):
     return [row for row in rows if seen.isdisjoint(row[2] | {row[1]})]
 
 
-def suites(validate):
+def suites(validate, fresh=False):
     gold = list(read_tsv(ROOT / "gold.tsv"))
     checks = ("ambiguous", "control")
     dev = {
@@ -53,9 +53,12 @@ def suites(validate):
         "corpus": extract([corpus("test")]),
         **{name: [row for row in gold if row[0] == name] for name in checks},
     }
-    if validate:
+    if validate or fresh:
         rows = extract([corpus("dev"), corpus("train")])
-        return {"validation": unseen(rows, (r for suite in dev.values() for r in suite))}
+        known = [r for suite in dev.values() for r in suite]
+        if fresh:
+            return {"pud": unseen(extract([pud()]), known + rows)}
+        return {"validation": unseen(rows, known)}
     return dev
 
 
@@ -75,37 +78,46 @@ def lookup(term, forms, index):
     return matches
 
 
-def score(rows, matches, scan, require_all):
+def score(rows, matches, scan, require_all, generated, index):
     details = []
     for group, term, wanted in rows:
-        found = matches[term]
-        if scan:
-            found = set().union(*(matches[t] for t in prefixes(term)))
+        spans = prefixes(term) if scan else [term]
+        found = set().union(*(matches[t] for t in spans))
+        raw = set().union(*(generated[t] for t in spans))
         hit = wanted <= found if require_all else bool(wanted & found)
+        produced = wanted <= raw if require_all else bool(wanted & raw)
+        rejected = (wanted & raw) - found
         details.append(dict(group=group, term=term, expected=sorted(wanted),
-                            hit=hit, extras=sorted(found - wanted)))
+                            hit=hit, extras=sorted(found - wanted), generated=produced,
+                            missing=sorted(wanted - raw),
+                            absent=sorted(w for w in rejected if w not in index),
+                            wrong_pos=sorted(w for w in rejected if w in index)))
     return dict(hits=sum(d["hit"] for d in details),
+                generated=sum(d["generated"] for d in details),
                 extras=sum(len(d["extras"]) for d in details), rows=details)
 
 
 def compare(data, engines, index, challenger="swift"):
     matches = {name: {term: lookup(term, forms, index) for term, forms in results.items()}
                for name, results in engines.items()}
+    generated = {name: {term: {word for word, _ in forms} for term, forms in results.items()}
+                 for name, results in engines.items()}
     passed = True
     report = {}
-    print(f"suite       mode        n    Jiten hit/extra    {challenger.title()} hit/extra")
+    print(f"suite       mode        n    Jiten hit/extra    {challenger.title()} hit/extra   Generated Jiten/runner")
     for name, rows in data.items():
         if not rows:
             raise ValueError(f"Empty suite: {name}")
         report[name] = {}
         for mode in ("whole", "prefix"):
-            pair = {k: score(rows, v, mode == "prefix", name == "ambiguous")
+            pair = {k: score(rows, v, mode == "prefix", name == "ambiguous", generated[k], index)
                     for k, v in matches.items()}
             a, b = pair["jiten"], pair[challenger]
             ok = b["hits"] >= a["hits"] and b["extras"] <= a["extras"]
             passed &= ok
             print(f"{name:11} {mode:6} {len(rows):6}    {a['hits']:5}/{a['extras']:<7}"
-                  f"      {b['hits']:5}/{b['extras']:<7}  {'PASS' if ok else 'FAIL'}")
+                  f"      {b['hits']:5}/{b['extras']:<7}"
+                  f"      {a['generated']:5}/{b['generated']:<7}   {'PASS' if ok else 'FAIL'}")
             report[name][mode] = pair
     return passed, report
 
@@ -113,12 +125,15 @@ def compare(data, engines, index, challenger="swift"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--validate", action="store_true", help="score only the held-out split")
+    source.add_argument("--validate", action="store_true", help="replay the original GSD validation split")
+    source.add_argument("--pud", action="store_true", help="score disjoint Japanese PUD rows")
     source.add_argument("--suite", type=Path, help="score a custom three-column TSV instead")
     parser.add_argument("--runner", type=Path, help="candidate executable instead of SwiftPM")
     parser.add_argument("--check", action="store_true", help="fail if any guard regresses")
+    parser.add_argument("--require-generated", action="store_true",
+                        help="also require raw whole-span recovery on every row")
     args = parser.parse_args()
-    data = {"custom": list(read_tsv(args.suite))} if args.suite else suites(args.validate)
+    data = {"custom": list(read_tsv(args.suite))} if args.suite else suites(args.validate, args.pud)
     if not all(data.values()):
         parser.error("Each suite must contain at least one row")
     CACHE.mkdir(exist_ok=True)
@@ -137,8 +152,15 @@ def main():
     name = "challenger" if args.runner else "swift"
     passed, report = compare(data, {"jiten": jiten, name: candidates}, index, name)
     split = "custom" if args.suite else ("validation" if args.validate else "development")
+    if args.pud:
+        split = "pud"
     output = CACHE / f"{split}.json"
     output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    if args.require_generated:
+        for suite, modes in report.items():
+            result = modes["whole"][name]
+            if result["generated"] < len(result["rows"]):
+                raise SystemExit(f"{suite}: incomplete whole-span candidate coverage")
     if args.check and not passed:
         raise SystemExit(1)
 

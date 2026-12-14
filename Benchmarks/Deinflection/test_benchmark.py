@@ -16,15 +16,25 @@ class BenchmarkTests(unittest.TestCase):
     def test_whole_and_prefix_count_distinct_extras_even_on_misses(self):
         rows = [("test", "abc", {"b"})]
         matches = {"a": {"a", "b"}, "ab": {"b", "c"}, "abc": {"a", "c"}}
-        whole = score(rows, matches, scan=False, require_all=False)
-        prefix = score(rows, matches, scan=True, require_all=False)
+        whole = score(rows, matches, False, False, matches, {})
+        prefix = score(rows, matches, True, False, matches, {})
         self.assertEqual((whole["hits"], whole["extras"]), (0, 2))
         self.assertEqual((prefix["hits"], prefix["extras"]), (1, 2))
 
     def test_ambiguity_requires_all(self):
         rows = [("ambiguous", "ab", {"a", "b"})]
-        self.assertEqual(score(rows, {"ab": {"b"}}, False, True)["hits"], 0)
-        self.assertEqual(score(rows, {"ab": {"b", "a"}}, False, True)["hits"], 1)
+        self.assertEqual(score(rows, {"ab": {"b"}}, False, True, {"ab": {"b"}}, {})["hits"], 0)
+        self.assertEqual(score(rows, {"ab": {"b", "a"}}, False, True, {"ab": {"b", "a"}}, {})["hits"], 1)
+
+    def test_raw_coverage_never_bypasses_lookup(self):
+        rows = [("test", "surface", {"absent", "wrong", "missing"})]
+        generated = {"surface": {"absent", "wrong"}}
+        result = score(rows, {"surface": set()}, False, False, generated, {"wrong": ["n"]})
+        self.assertEqual((result["generated"], result["hits"]), (1, 0))
+        row = result["rows"][0]
+        self.assertEqual(row["missing"], ["missing"])
+        self.assertEqual(row["absent"], ["absent"])
+        self.assertEqual(row["wrong_pos"], ["wrong"])
 
     def test_no_trade_between_recall_and_extras(self):
         data = {"toy": [("test", "a", {"b"})]}

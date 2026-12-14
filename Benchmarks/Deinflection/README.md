@@ -124,3 +124,12 @@ The last expansion traded 13 additional whole-input corpus alternatives for
 four additional hits while staying below Jiten's ambiguity count. The grammar
 was frozen before scoring validation. A clean-cache rerun reproduced both
 per-row reports byte for byte.
+
+## Coverage follow-up
+
+The original validation split is now a regression suite. For the follow-up,
+keep both original guards and separately measure generation before lookup.
+Require a generated spelling on every known whole input (all expected spellings
+for ambiguity checks). Do not add dictionary entries or relax POS checks.
+Freeze the grammar again before scoring Japanese PUD r2.17, excluding every
+row with a spelling or target present in the fixtures or any GSD split.

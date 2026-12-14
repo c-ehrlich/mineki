@@ -43,6 +43,15 @@ def corpus(split):
     return fetch(url, CACHE / f"{split}.conllu", SPLITS[split])
 
 
+def pud():
+    revision = "1008051ad13cff4a06d0a1cc2cba25c0764c8d5f"
+    return fetch(
+        f"https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-PUD/{revision}/ja_pud-ud-test.conllu",
+        CACHE / "pud.conllu",
+        "bcf4ecf12eefa0365a2e5c2b6540cc682b43fe429ad36cc95a6a3cec0f60d41b",
+    )
+
+
 def dictionary():
     version = "3.6.2%2B20261208010459"
     archive = fetch(
