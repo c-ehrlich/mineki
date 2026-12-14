@@ -4,12 +4,13 @@ import SwiftUI
 
 struct NewCardView: View {
   @Environment(\.modelContext) private var context
+  @Environment(DictionaryLibrary.self) private var dictionaries
   @AppStorage("studyLanguage") private var language = StudyLanguage.thai
   var audioSources = AudioSources()
   @State private var draft = CardDraft()
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
-  @State private var definitions: [String] = []
+  @State private var definitions: [Definition] = []
   @State private var photoBusy = false
   @State private var library = false
   @State private var sentenceEditor = false
@@ -18,7 +19,6 @@ struct NewCardView: View {
   @State private var confirmation: String?
   private enum Field { case word, meaning }
   @FocusState private var focused: Field?
-  var dictionary: any DictionaryLookup = SampleDictionary()
 
   private struct Lookup: Equatable {
     var language: StudyLanguage
@@ -186,24 +186,30 @@ struct NewCardView: View {
           VStack(alignment: .leading) { examples }
         }
       } else {
-        ForEach(definitions, id: \.self) { meaning in
-          let selected = draft.selected.contains(meaning)
+        ForEach(Array(definitions.enumerated()), id: \.offset) { _, meaning in
+          let selected = draft.selected.contains(meaning.text)
           Button {
             if selected {
-              draft.selected.removeAll { $0 == meaning }
+              draft.selected.removeAll { $0 == meaning.text }
             } else {
-              draft.selected.append(meaning)
+              draft.selected.append(meaning.text)
             }
           } label: {
-            HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
               Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 .font(.title3).foregroundStyle(selected ? Color.accentColor : Color.secondary)
-              Text(meaning).foregroundStyle(.primary)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(meaning.text).foregroundStyle(.primary)
+                Text(meaning.dictionary)
+                  .font(.caption).foregroundStyle(.secondary)
+              }
+              Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
+          .accessibilityLabel("\(meaning.dictionary): \(meaning.text)")
           .accessibilityAddTraits(selected ? .isSelected : [])
         }
       }
@@ -213,12 +219,29 @@ struct NewCardView: View {
       }
     } footer: {
       if draft.term.isEmpty {
-        Text("Try a word from the sample dictionary.")
+        Text(
+          enabledDictionaries.isEmpty
+            ? "Import a dictionary in Library → Dictionaries, or try a sample word."
+            : "Try a word, or tap one of the examples."
+        )
       } else if definitions.isEmpty {
-        Text("No sample entry. You can still save this word.")
+        Text(
+          enabledDictionaries.isEmpty
+            ? "No dictionary is enabled for \(language.rawValue). Open Library → Dictionaries."
+            : "No entry in the enabled dictionaries. You can still save this word."
+        )
       } else {
-        Text("Sample dictionary · Select one or more meanings.")
+        Text(
+          "\(enabledDictionaries.count) "
+            + (enabledDictionaries.count == 1 ? "dictionary" : "dictionaries")
+            + " · Select one or more meanings.")
       }
+    }
+  }
+
+  private var enabledDictionaries: [ImportedDictionary] {
+    dictionaries.dictionaries(for: language).filter {
+      $0.kind == .terms && dictionaries.isEnabled($0)
     }
   }
 
@@ -269,13 +292,13 @@ struct NewCardView: View {
   private func loadDefinitions() async {
     let key = lookup
     do {
-      let options = try await draft.definitions(using: dictionary)
+      let options = try await draft.definitionOptions(using: dictionaries)
       guard !Task.isCancelled, key == lookup else { return }
       definitions = options
       if restoringSelection {
         draft.selected = editing?.selected ?? []
       } else if draft.selected.isEmpty, let first = options.first {
-        draft.selected = [first]
+        draft.selected = [first.text]
       }
     } catch {
       if !Task.isCancelled { self.error = error.localizedDescription }

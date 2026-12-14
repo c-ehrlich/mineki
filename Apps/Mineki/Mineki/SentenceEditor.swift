@@ -28,6 +28,7 @@ struct SentenceEditor: View {
   @State private var confirmReplace = false
   @State private var error: String?
   @Environment(\.dismiss) private var dismiss
+  @Environment(DictionaryLibrary.self) private var dictionaries
   @FocusState private var editing: Bool
 
   init(draft: CardDraft, apply: @escaping (String, String?) -> Void) {
@@ -121,7 +122,8 @@ struct SentenceEditor: View {
         guard !text.isEmpty else { return }
         let sentence = text
         do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-        let results = await SentenceWord.suggestions(in: sentence, language: draft.language)
+        let results = await SentenceWord.suggestions(
+          in: sentence, language: draft.language, dictionaries: dictionaries)
         guard !Task.isCancelled, text == sentence else { return }
         suggestions = results
       }

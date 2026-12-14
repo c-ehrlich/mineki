@@ -82,7 +82,15 @@ struct CardDraft: Equatable {
     guard !term.isEmpty else { return [] }
     let profile = LanguageProfile(language: language.tag, dictionaryIDs: ["sample"])
     let entries = try await dictionary.lookup(term, in: profile)
-    return entries.first?.definitions.map(\.html) ?? []
+    return entries.first?.definitions.map(\.text) ?? []
+  }
+
+  /// Full definitions for the list, including the dictionary that supplied
+  /// each meaning.
+  @MainActor
+  func definitionOptions(using library: DictionaryLibrary) async throws -> [Definition] {
+    guard !term.isEmpty else { return [] }
+    return try await library.lookup(term, in: language).first?.definitions ?? []
   }
 
   /// Keep manually entered context and media when the lookup changes.

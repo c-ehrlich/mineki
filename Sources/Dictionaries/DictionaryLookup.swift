@@ -5,10 +5,13 @@ public struct Definition: Equatable, Sendable {
   public let dictionary: String
   /// Portable, sanitized glossary HTML suitable for a note field.
   public let html: String
+  /// The same glossary without markup, for lists the app renders as text.
+  public let text: String
 
-  public init(dictionary: String, html: String) {
+  public init(dictionary: String, html: String, text: String? = nil) {
     self.dictionary = dictionary
     self.html = html
+    self.text = text ?? html
   }
 }
 

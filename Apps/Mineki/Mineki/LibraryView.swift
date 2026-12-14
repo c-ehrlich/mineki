@@ -25,11 +25,16 @@ struct LibraryView: View {
       }
       .navigationTitle("Library")
       .toolbar {
-        ToolbarItem(placement: .topBarLeading) {
+        ToolbarItemGroup(placement: .topBarLeading) {
           NavigationLink {
             WordAudioView(cards: cards)
           } label: {
             Label("Word Audio", systemImage: "speaker.wave.2")
+          }
+          NavigationLink {
+            DictionariesView()
+          } label: {
+            Label("Dictionaries", systemImage: "character.book.closed")
           }
         }
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
