@@ -14,7 +14,7 @@ struct DictionariesView: View {
   @State private var error: String?
 
   private var items: [DictionaryLibrary.Item] { library.items(for: language) }
-  private var busy: Bool { operation != nil }
+  private var busy: Bool { operation != nil || library.installing != nil }
 
   var body: some View {
     NavigationStack {
@@ -25,7 +25,9 @@ struct DictionariesView: View {
           }
           .pickerStyle(.segmented)
           .disabled(busy || editMode.isEditing)
-          if let importing {
+          if let name = library.installing {
+            ProgressView("Installing \(name)…")
+          } else if let importing {
             HStack {
               ProgressView()
               Text(importing).lineLimit(2)
@@ -47,12 +49,13 @@ struct DictionariesView: View {
             Text(message)
             Button("Retry") { perform { await library.load() } }
           }
-        } else if items.isEmpty {
+        }
+        if items.isEmpty && library.installing == nil {
           ContentUnavailableView(
             "No \(language.rawValue) Dictionaries", systemImage: "books.vertical",
             description: Text("New cards use the sample dictionary until you import one.")
           ).listRowBackground(Color.clear)
-        } else {
+        } else if !items.isEmpty {
           Section {
             ForEach(items) { item in
               Toggle(
@@ -100,6 +103,15 @@ struct DictionariesView: View {
               }
             }
           }.disabled(busy)
+        }
+        if language != .english {
+          Section {
+            Text(language == .japanese
+              ? "Jitendex © Stephen Kraus · CC BY-SA 4.0"
+              : "LEXiTRON © NECTEC · Yomitan conversion by Foxmean")
+          } header: { Text("Bundled dictionary") } footer: {
+            Text("If you remove it, Mineki won’t reinstall it automatically.")
+          }
         }
       }
       .navigationTitle("Dictionaries")

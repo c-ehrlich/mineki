@@ -237,14 +237,16 @@ struct NewCardView: View {
         }
         .disabled(busy)
       }
-      if draft.term.isEmpty && dictionaries.usesSamples(language) {
+      if draft.term.isEmpty && dictionaries.usesSamples(language) && dictionaries.installing == nil {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 10) { examples }
           VStack(alignment: .leading) { examples }
         }
       }
     } footer: {
-      if !draft.term.isEmpty && draft.choices.groups.isEmpty && dictionaries.usesSamples(language) {
+      if dictionaries.installing != nil {
+        Text("Installing bundled dictionaries… This happens once.")
+      } else if !draft.term.isEmpty && draft.choices.groups.isEmpty && dictionaries.usesSamples(language) {
         Text("No sample entry. You can still save this word.")
       }
     }

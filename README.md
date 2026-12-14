@@ -181,13 +181,11 @@ or split it incorrectly.
 
 ### Dictionaries
 
-Open **Library → Dictionaries**, tap **Import Yomitan Dictionary**, and choose
-one or more format 3 archives. Each archive becomes a SQLite file under the
-app's Application Support directory. Turn a dictionary on to use it for
-lookups in that language; the list order is the definition order. Frequency
-banks rank homographs without adding definitions, and pitch banks are stored
-for later use. Import stays entirely on the device, and the app keeps showing
-the last saved definitions while offline.
+Jitendex (Japanese–English) and LEXiTRON (Thai–English) are bundled with the
+app and imported on first launch, so Thai and Japanese lookups work without a
+download. Swipe a dictionary away in **Library → Dictionaries** to reclaim its
+storage; Mineki records that choice and does not reinstall it. Other Yomitan
+dictionaries are added manually with **Import Yomitan Dictionary**.
 
 The importer supports the ZIP methods Yomitan archives use, including entries
 with a top-level folder, and infers Thai or Japanese from the headwords when
@@ -195,6 +193,21 @@ with a top-level folder, and infers Thai or Japanese from the headwords when
 for the list and to sanitized HTML for note fields. Japanese lookup
 deinflects the input and matches JMdict part-of-speech tags in the `rules`
 column, including Jitendex's generic `v5` tag.
+
+Each archive becomes a SQLite file under the app's Application Support
+directory. Turn a dictionary on to use it for lookups in that language; the
+list order is the definition order. Frequency banks rank homographs without
+adding definitions, and pitch banks are stored for later use. Import stays
+entirely on the device, and the app keeps showing the last saved definitions
+while offline.
+
+Jitendex is © Stephen Kraus, licensed CC BY-SA 4.0. LEXiTRON is published by
+NECTEC; its open-data portal marks the dataset public but does not state a
+license, so review that before distributing a build outside personal use.
+The two bundled archives add about 39 MB to the app download; their imported
+databases add about 610 MB after first launch. Delete the files in
+`Apps/Mineki/Mineki/BundledDictionaries` before building to ship an app with
+no bundled dictionaries.
 
 For a simulator or a prepared device, the package also has a command-line
 importer. Pass the app's `Application Support/Dictionaries` folder:
@@ -207,7 +220,8 @@ swift run dictionary-import \
 Use `--lookup <folder> ja 食べた` to check a lookup from the terminal.
 
 [Browse dictionaries](docs/screenshots/dictionaries/library-thai.png) ·
-[Import Japanese dictionaries](docs/screenshots/dictionaries/library-japanese.png) ·
+[Bundled dictionaries first launch](docs/screenshots/dictionaries/first-launch-install.png) ·
+[Bundled attribution](docs/screenshots/dictionaries/bundled-attribution.png) ·
 [Thai lookup](docs/screenshots/dictionaries/thai-lookup.png) ·
 [Japanese lookup](docs/screenshots/dictionaries/japanese-lookup.png) ·
 [Choose a word from a sentence](docs/screenshots/dictionaries/sentence-suggestions.png)

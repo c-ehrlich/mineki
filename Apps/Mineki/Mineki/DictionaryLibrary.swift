@@ -30,7 +30,34 @@ final class DictionaryLibrary {
     english = try LocalDictionary(url: folder.appending(path: "Dictionaries.sqlite"))
   }
 
-  func load() async {
+  private(set) var installing: String?
+  nonisolated static let bundledDictionaryNames = ["lexitron-th-en", "jitendex"]
+
+  nonisolated static func bundledArchives(in bundle: Bundle = .main) -> [(name: String, url: URL)] {
+    bundledDictionaryNames.compactMap { name in
+      let url = bundle.url(forResource: name, withExtension: "zip")
+        ?? bundle.url(forResource: name, withExtension: "zip", subdirectory: "BundledDictionaries")
+      return url.map { (name, $0) }
+    }
+  }
+
+  func load(archives: [(name: String, url: URL)] = DictionaryLibrary.bundledArchives()) async {
+    guard installing == nil else { return }
+    defer { installing = nil }
+    loadError = nil
+    let key = "seededBundledDictionaries"
+    var seeded = Set(defaults.stringArray(forKey: key) ?? [])
+    for (name, url) in archives where !seeded.contains(name) {
+      installing = name
+      do {
+        _ = try await store.importArchive(at: url)
+        seeded.insert(name)
+        defaults.set(Array(seeded), forKey: key)
+      } catch {
+        loadError = "Couldn’t install \(name). \(error.localizedDescription)"
+      }
+    }
+
     do {
       let first = defaults.string(forKey: "englishDictionary")
       let sources: [InstalledDictionary]
@@ -55,7 +82,6 @@ final class DictionaryLibrary {
           (order.firstIndex(of: $0.id) ?? Int.max) < (order.firstIndex(of: $1.id) ?? Int.max)
         }
       }
-      loadError = nil
       thaiCache = nil
       revision += 1
     } catch {

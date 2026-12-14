@@ -192,7 +192,7 @@ public actor DictionaryStore {
         let rows = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
       else { continue }
       for row in rows.prefix(2000) {
-        guard let fields = row as? [Any], let expression = fields[0] as? String else { continue }
+        guard let fields = row as? [Any], fields.count >= 2, let expression = fields[0] as? String else { continue }
         sampled += 1
         for scalar in (expression + " " + ((fields[1] as? String) ?? "")).unicodeScalars {
           switch scalar.value {
