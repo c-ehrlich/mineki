@@ -74,7 +74,7 @@ struct LibraryView: View {
                   .clipShape(RoundedRectangle(cornerRadius: 10))
               }
               VStack(alignment: .leading) {
-                Text(card.word.isEmpty ? "Untitled" : card.word).font(.headline)
+                Text(card.displayTitle).font(.headline).lineLimit(2)
                 Text(
                   "\(card.language) · \(card.updatedAt.formatted(.relative(presentation: .named)))"
                 )
@@ -111,9 +111,17 @@ private struct CardDetail: View {
         Image(uiImage: image).resizable().scaledToFit().listRowInsets(EdgeInsets())
           .accessibilityLabel("Context photo")
       }
-      if card.recording != nil {
-        SentenceControl(
-          data: .constant(card.recording), error: $error, audio: audio, mode: .sentence)
+      if card.recording != nil || !card.sentence.isEmpty {
+        Section {
+          if card.recording != nil {
+            SentenceControl(
+              data: .constant(card.recording), error: $error, audio: audio, mode: .sentence)
+          }
+          if !card.sentence.isEmpty {
+            SentenceText(sentence: card.sentence, word: card.word).font(.title3).textSelection(
+              .enabled)
+          }
+        }
       }
       if let clip = card.wordAudio {
         SentenceControl(
@@ -144,7 +152,7 @@ private struct CardDetail: View {
         }
       }
     }
-    .navigationTitle(card.word.isEmpty ? "Untitled" : card.word)
+    .navigationTitle(card.displayTitle)
     .alert(
       "Audio",
       isPresented: Binding(
