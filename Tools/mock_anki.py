@@ -107,6 +107,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             paths = {
                 "แมว": ["forvo/คนหนึ่ง/แมว.mp3"],
+                "食べる": ["nhk16/eat.m4a"],
                 "猫 + &": ["jpod/cat.mp3", "nhk16/cat.opus", "nhk16/cat.m4a"],
                 "opus": ["forvo/only.opus"],
                 "bad": ["forvo/%2e%2e/cat.mp3"],
@@ -114,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(dict(type="audioSourceList", audioSources=[
                 dict(name="mock", url=f"http://127.0.0.1:5050/{path}") for path in paths
             ]))
-        elif unquote(url.path) in ("/forvo/คนหนึ่ง/แมว.mp3", "/nhk16/cat.m4a"):
+        elif unquote(url.path) in ("/forvo/คนหนึ่ง/แมว.mp3", "/nhk16/cat.m4a", "/nhk16/eat.m4a"):
             body = b"abc"
             self.send_response(200)
             self.send_header("Content-Type", "audio/mpeg" if url.path.endswith(".mp3") else "audio/mp4")
