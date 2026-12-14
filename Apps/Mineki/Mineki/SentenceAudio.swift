@@ -19,16 +19,10 @@ final class SentenceAudio {
   private(set) var player: AVAudioPlayer?
   private(set) var starting = false
   private var cuePlayer: AVAudioPlayer?
+  private(set) var processing: Task<Void, Never>?
   private var meter: Task<Void, Never>?
 
   var busy: Bool { starting || recorder != nil || take != nil }
-
-  static let settings: [String: Any] = [
-    AVFormatIDKey: kAudioFormatMPEG4AAC,
-    AVSampleRateKey: 44_100,
-    AVNumberOfChannelsKey: 1,
-    AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-  ]
 
   enum Failure: LocalizedError {
     case permission, record, play
@@ -43,7 +37,7 @@ final class SentenceAudio {
   }
 
   func start(word: Bool = false) async throws {
-    guard !starting, recorder == nil else { return }
+    guard !starting, recorder == nil, processing == nil else { return }
     stopPlaying()
     take = nil
     starting = true
@@ -57,7 +51,7 @@ final class SentenceAudio {
       try session.setCategory(
         .playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
       try session.setActive(true)
-      let audio = try AVAudioRecorder(url: url, settings: Self.settings)
+      let audio = try AVAudioRecorder(url: url, settings: RecordingProcessor.settings)
       audio.isMeteringEnabled = true
       guard audio.prepareToRecord() else { throw Failure.record }
       // Let the tone finish first so it never ends up in the clip.
@@ -90,20 +84,38 @@ final class SentenceAudio {
   }
 
   /// Stops recording and holds the clip as `take` for review.
-  /// `cue` plays the stop tone, which interruptions skip.
-  func finish(cue: Bool = false) throws {
+  /// Interruptions skip the stop tone and keep the recording immediately.
+  func finish(userStopped: Bool) throws {
     guard let recorder else { throw Failure.record }
     recorder.stop()
     meter?.cancel()
     meter = nil
     self.recorder = nil
-    if cue { playStopCue() } else { deactivate() }
-    defer { try? FileManager.default.removeItem(at: recorder.url) }
-    // Keep the untrimmed clip if trimming fails; it is still a usable recording.
-    let trimmed = try? SilenceTrim.trimmed(recorder.url, settings: Self.settings)
-    let data = try trimmed ?? Data(contentsOf: recorder.url)
-    guard Self.duration(data) > 0 else { throw Failure.record }
-    hold(data, word: recordingWord)
+    if userStopped { playStopCue() } else { deactivate() }
+    try review(recorder.url, word: recordingWord, process: userStopped)
+  }
+
+  /// Hold a playable fallback immediately. If the view disappears or the
+  /// session is interrupted during processing, keep() can still save the take.
+  func review(_ url: URL, word: Bool, process: Bool) throws {
+    do {
+      let original = try Data(contentsOf: url)
+      guard Self.duration(original) > 0 else { throw Failure.record }
+      hold(original, word: word)
+    } catch {
+      try? FileManager.default.removeItem(at: url)
+      throw error
+    }
+    guard process else {
+      try? FileManager.default.removeItem(at: url)
+      return
+    }
+    processing = Task { [weak self] in
+      let data = await RecordingProcessor.finish(url)
+      guard !Task.isCancelled, let self else { return }
+      processing = nil
+      if let data, Self.duration(data) > 0 { hold(data, word: word) }
+    }
   }
 
   func hold(_ data: Data, word: Bool) {
@@ -112,12 +124,13 @@ final class SentenceAudio {
 
   /// Hands over the take for saving.
   func keep() -> Data? {
-    defer { take = nil }
-    if take != nil { stopPlaying() }
+    defer { discard() }
     return take?.data
   }
 
   func discard() {
+    processing?.cancel()
+    processing = nil
     if take != nil { stopPlaying() }
     take = nil
   }
@@ -127,7 +140,7 @@ final class SentenceAudio {
   }
 
   func play(_ data: Data, word: Bool = false) throws {
-    guard !starting, recorder == nil else { return }
+    guard !starting, recorder == nil, processing == nil else { return }
     stopPlaying()
     do {
       try session.setCategory(.playback, mode: .spokenAudio)
@@ -307,7 +320,7 @@ struct SentenceControl: View {
       }
     }
     .buttonStyle(.borderless)
-    .disabled(audio.busy && recorder == nil && take == nil)
+    .disabled(audio.processing != nil || (audio.busy && recorder == nil && take == nil))
     .onChange(of: clip, initial: true) { duration = clip.map(SentenceAudio.duration) ?? 0 }
     .task(id: clip) {
       levels = []
@@ -383,7 +396,7 @@ struct SentenceControl: View {
 
   private func finish(userStopped: Bool = false) {
     do {
-      try audio.finish(cue: userStopped)
+      try audio.finish(userStopped: userStopped)
       // An interruption or moving to the background keeps the clip without
       // review, and never presents a sheet or prompts for speech access.
       if !userStopped || phase != .active { data = audio.keep() }
