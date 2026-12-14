@@ -60,7 +60,7 @@ keeps the word you typed. **Finish Later** keeps the original search text.
   text, checked meanings, the photo and completed recordings, including edits
   in the sentence sheet. **Clear Card** discards the recovery copy.
   **Discard Changes** leaves a resumed Library draft as it was.
-- Only cards finished with an active mining preset enter the Anki outbox.
+- Only cards finished in a language that sends to Anki enter the outbox.
   Autosave and **Finish Later** never queue notes. Deleting a library copy
   leaves its Anki delivery unchanged.
 
@@ -82,8 +82,8 @@ capture and microphone quality. In Simulator, use Photo Library to try a photo.
    `tailscale serve --bg http://127.0.0.1:8765` on the laptop. Restrict
    access to your devices and keep AnkiConnect bound to loopback.
 
-   Tap the sync arrows in **New Card** and enter the computer name shown
-   in Tailscale, such as `study-mac`. Tap **Connect to Anki**. Mineki uses
+   Tap the gear in **New Card** to open **Settings**. Under **Sync**, enter
+   the computer name shown in Tailscale, such as `study-mac`. Tap **Connect to Anki**. Mineki uses
    MagicDNS to find the full name and checks AnkiConnect over HTTPS on
    port 8765, then 443. If neither answers, enter a custom HTTPS port.
    You can also paste a complete HTTPS URL to use just that address,
@@ -97,11 +97,21 @@ capture and microphone quality. In Simulator, use Photo Library to try a photo.
 
    For Simulator testing, run `python3 Tools/mock_anki.py` on the Mac,
    then tap **Use Local Mock Server** and **Connect to Anki**.
-2. Open a language under **Mining presets** and choose **New Preset**.
-   Name the preset, choose a deck and note type, then edit the field
-   templates. Tap **+** by a field to append a placeholder on a new line.
-   Photos and audio stay on the phone unless you include their placeholders.
-   Tap **Save & Use**. Switch back to **Save on iPhone only** at any time.
+2. Languages unlock once sync works. Open a language under **Languages** and
+   turn on **Send New Cards to Anki**. Mineki picks the deck named after the
+   language and the Basic note type when they exist. Change the deck and note
+   type, then choose what fills each field, such as **Sentence Audio** for a
+   `Recording` field. Choose **Custom Template** to combine placeholders and
+   text in one field. Photos and audio stay on the phone unless a field
+   uses them. Changes save as you make them. Turn the switch
+   off to keep new cards on the iPhone; turning it back on restores the fields.
+   In **New Card**, the line above **Add Card** shows the deck, or
+   **On iPhone only · Choose Anki Deck** when the language isn't set up.
+
+   [Settings](docs/screenshots/settings/settings.png) ·
+   [Language](docs/screenshots/settings/language.png) ·
+   [Field menu](docs/screenshots/settings/field-menu.png) ·
+   [New Card](docs/screenshots/settings/new-card.png)
 3. Add a card. The selected definitions and typed meaning share a field
    with line breaks. Mineki copies mapped photos and sentence recordings
    into the outbox. Mapped pronunciation uses the ordered sources
@@ -121,7 +131,7 @@ notes before disconnecting.
 
 ### Preview a card
 
-With an active preset and a word, tap **Preview** beside **Finish Later**.
+With Anki turned on for the language and a word, tap **Preview** beside **Finish Later**.
 The preview uses the cached note type and the same templates as delivery.
 It shows fields in Anki order, including empty fields, photos and playable
 local recordings. **Word audio at sync** marks a pending pronunciation.
@@ -130,8 +140,10 @@ applies its card layout and styles when you review.
 
 ### Anki field templates
 
-Each template fills one field of an existing Anki note type. Mineki leaves
-the desktop card design alone. For a **Basic** note with **Front** and **Back**
+Each field of an existing Anki note type gets one source: nothing, a single
+value such as **Word Audio**, or a **Custom Template**. Mineki leaves the
+desktop card design alone. A single value is the same as a template holding
+only that placeholder, so `{{ sentence_audio }}` shows as **Sentence Audio**. For a **Basic** note with **Front** and **Back**
 fields, tap **Add Photo and Audio** on the default layout to get these values.
 
 **Front**
@@ -168,8 +180,8 @@ Each nonempty line becomes a line in Anki. A missing photo or recording
 on its own line leaves no gap. The first Anki field needs a value. Use
 `{{ word }}` there for a reliable default. The editor supports substitutions
 only. HTML, helpers and conditional blocks are outside the template syntax.
-Existing presets keep their original field assignments. Editing a preset
-only affects future captures.
+Queued cards keep the field assignments they were saved with. Editing a
+language's fields only affects future captures.
 
 ### Record audio
 
@@ -246,7 +258,7 @@ Tap **Record Word**, stop and then tap **Use Recording**. This works in every
 language without configuring an audio server. Play the clip or open its
 menu to record again or remove it. The sentence clip stays separate.
 Your recording takes precedence over automatic lookup for this card.
-It goes to Anki only when the preset includes `{{ word_audio }}`. Removing
+It goes to Anki only when the language's fields include `{{ word_audio }}`. Removing
 it before saving brings back the previous automatic audio preference.
 
 ### Word audio at sync

@@ -170,6 +170,11 @@ final class AnkiSession {
     return settings.presets.first { $0.language == language.tag && $0.id == id }
   }
 
+  /// The active preset, or the last one saved, so turning Anki back on keeps the fields.
+  func preset(for language: StudyLanguage) -> MiningPreset? {
+    active(language) ?? settings.presets.last { $0.language == language.tag }
+  }
+
   func setActive(_ preset: MiningPreset?, for language: StudyLanguage) async throws {
     guard let store, let catalog else { throw SetupError.disconnected }
     var updated = settings

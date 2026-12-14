@@ -13,7 +13,7 @@ struct NewCardView: View {
   @State private var recoveryReady = false
   @Environment(\.scenePhase) private var scenePhase
   @State private var anki = AnkiSession()
-  @State private var showAnki = false
+  @State private var settings: SettingsSheet?
   @State private var preview: AnkiPreview?
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
@@ -159,13 +159,13 @@ struct NewCardView: View {
             Button("Clear", systemImage: "xmark") { discard = true }
               .disabled(busy)
           }
-          Button("Anki", systemImage: "arrow.triangle.2.circlepath") {
+          Button("Settings", systemImage: "gearshape") {
             audio.stopPlaying()
             focused = nil
-            showAnki = true
+            settings = .main
           }
           .disabled(busy || !anki.ready)
-          .accessibilityHint("Set up Anki, choose presets and review the outbox")
+          .accessibilityHint("Set up Anki sync and choose where each language's cards go")
           Button("Library", systemImage: "tray") {
             audio.stopPlaying()
             focused = nil
@@ -197,7 +197,9 @@ struct NewCardView: View {
       .sheet(item: $preview) { preview in
         AnkiPreviewView(preview: preview, draft: draft)
       }
-      .sheet(isPresented: $showAnki) { AnkiSettingsView(session: anki) }
+      .sheet(item: $settings) { sheet in
+        SettingsView(session: anki, opening: sheet.language)
+      }
       .sheet(item: $sentenceEditor, onDismiss: { pendingSentence = nil }) { mode in
         SentenceEditor(draft: draft, mode: mode, onEdit: { pendingSentence = $0 }) {
           text, selection in
@@ -344,9 +346,16 @@ struct NewCardView: View {
       }
       if let preset = anki.active(language) {
         Button {
-          showAnki = true
+          settings = .language(language)
         } label: {
-          Label("Anki · \(preset.deck) · \(preset.name)", systemImage: "tray.and.arrow.up")
+          Label("Anki · \(preset.deck) · \(preset.noteType)", systemImage: "tray.and.arrow.up")
+            .font(.footnote).lineLimit(1)
+        }.disabled(busy)
+      } else if anki.endpoint != nil {
+        Button {
+          settings = .language(language)
+        } label: {
+          Label("On iPhone only · Choose Anki Deck", systemImage: "iphone")
             .font(.footnote).lineLimit(1)
         }.disabled(busy)
       }
@@ -446,5 +455,22 @@ struct NewCardView: View {
     } catch {
       self.error = "Couldn't save. \(error.localizedDescription)"
     }
+  }
+}
+
+private enum SettingsSheet: Identifiable {
+  case main
+  case language(StudyLanguage)
+
+  var id: String {
+    switch self {
+    case .main: "settings"
+    case .language(let language): language.rawValue
+    }
+  }
+
+  var language: StudyLanguage? {
+    if case .language(let language) = self { return language }
+    return nil
   }
 }

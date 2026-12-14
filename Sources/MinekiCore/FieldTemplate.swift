@@ -53,6 +53,18 @@ public struct FieldTemplate: Codable, Equatable, Sendable {
     }
   }
 
+  /// The placeholder when the source is exactly one, like `{{ word_audio }}`.
+  /// Settings shows these as a plain field mapping instead of a template.
+  public static func mapping(_ source: String) -> Token? {
+    guard
+      let template = try? FieldTemplate(
+        source.trimmingCharacters(in: .whitespacesAndNewlines), field: ""),
+      template.lines.count == 1, template.lines[0].count == 1,
+      case .token(let token) = template.lines[0][0]
+    else { return nil }
+    return token
+  }
+
   public func contains(_ token: Token) -> Bool {
     lines.contains { $0.contains(.token(token)) }
   }

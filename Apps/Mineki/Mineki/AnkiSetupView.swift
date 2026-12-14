@@ -44,7 +44,7 @@ struct AnkiSetupView: View {
           address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || (keyEndpoint != nil && key.isEmpty))
     } header: {
-      Text("AnkiConnect")
+      Text("Sync")
     } footer: {
       if let error {
         Label(error, systemImage: "exclamationmark.triangle")
