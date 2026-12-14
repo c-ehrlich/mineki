@@ -1,0 +1,17 @@
+Japanese deinflection
+
+Mineki's JapaneseDeinflector.swift is a modified Swift port of the
+hoshidicts main-mit deconjugator (MIT) and Jiten (Apache License 2.0).
+It indexes suffixes, retains one path per spelling and grammatical tag,
+limits expansion, and omits intermediate stems from dictionary candidates.
+https://github.com/Manhhao/hoshidicts/tree/af99b554cd4ab289aa65e16fd2a4eea0d3870d3b/src/deconjugator
+https://github.com/Sirush/Jiten/blob/4e375cb6765694888027deeb6b0facf73fb37581/Jiten.Parser/Deconjugator.cs
+
+Japanese.json is Jiten's deconjugator.json (Apache License 2.0), modified
+by moving the introductory source comment here so the file is strict JSON.
+https://github.com/Sirush/Jiten/blob/4e375cb6765694888027deeb6b0facf73fb37581/Shared/resources/deconjugator.json
+Rules from https://github.com/rampaa/JL/blob/master/JL.Core/Resources/deconjugation_rules.json
+JL credits the original Nazeka rules, marked public domain in the data file.
+https://github.com/wareya/nazeka/blob/8b220fbfc6c20fe1959af8eed7e8d02e023d4b41/dict/deconjugator.json
+
+See the bundled Apache-2.0.txt and hoshidicts-MIT.txt.

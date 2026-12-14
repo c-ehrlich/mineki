@@ -6,6 +6,7 @@ let package = Package(
   platforms: [.iOS(.v17), .macOS(.v14)],
   products: [
     .library(name: "MinekiCore", targets: ["MinekiCore"]),
+    .library(name: "Deinflection", targets: ["Deinflection"]),
     .library(name: "Dictionaries", targets: ["Dictionaries"]),
     .library(name: "WordAudio", targets: ["WordAudio"]),
     .library(name: "Recording", targets: ["Recording"]),
@@ -17,6 +18,7 @@ let package = Package(
   targets: [
     .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
     .target(name: "MinekiCore"),
+    .target(name: "Deinflection", resources: [.process("Japanese/Resources")]),
     .target(name: "Dictionaries", dependencies: ["MinekiCore"]),
     .target(name: "WordAudio", dependencies: ["MinekiCore"]),
     .target(name: "Recording", dependencies: ["MinekiCore"]),
@@ -24,6 +26,8 @@ let package = Package(
     .target(name: "Outbox", dependencies: ["MinekiCore", "CSQLite"]),
     .target(name: "AnkiConnect", dependencies: ["MinekiCore"]),
     .target(name: "Delivery", dependencies: ["MinekiCore", "WordAudio", "Outbox", "AnkiConnect"]),
+    .testTarget(
+      name: "DeinflectionTests", dependencies: ["Deinflection"], resources: [.copy("Paradigms.txt")]),
     .testTarget(name: "OutboxTests", dependencies: ["MinekiCore", "Outbox"]),
     .testTarget(name: "ComposerTests", dependencies: ["MinekiCore", "Composer", "Dictionaries"]),
     .testTarget(
