@@ -2,7 +2,7 @@ import contextlib
 import io
 import unittest
 
-from benchmark import compare, lookup, score, unseen
+from benchmark import compare, lookup, require_generated, score, unseen
 
 
 class BenchmarkTests(unittest.TestCase):
@@ -35,6 +35,16 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(row["missing"], ["missing"])
         self.assertEqual(row["absent"], ["absent"])
         self.assertEqual(row["wrong_pos"], ["wrong"])
+
+    def test_full_generation_guard_includes_alternative_spellings(self):
+        rows = [("test", "a", {"b", "c"})]
+        matches = {"a": {"b"}}
+        result = score(rows, matches, False, False, matches, {"b": ["v1"]})
+        self.assertEqual(result["hits"], 1)
+        with self.assertRaisesRegex(SystemExit, "1 expected"):
+            require_generated({"test": {"whole": {"swift": result}}}, "swift")
+        result = score(rows, matches, False, False, {"a": {"b", "c"}}, {"b": ["v1"]})
+        require_generated({"test": {"whole": {"swift": result}}}, "swift")
 
     def test_no_trade_between_recall_and_extras(self):
         data = {"toy": [("test", "a", {"b"})]}

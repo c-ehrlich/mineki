@@ -1,5 +1,41 @@
 # Japanese dictionary recovery benchmark
 
+The Swift package generated **every listed spelling** from the full span
+on each suite, including the new blind Japanese PUD check. JMdict cannot
+accept every target. The primary score still requires dictionary and POS
+agreement and counts extra spellings on every row.
+
+## Current results
+
+The Swift grammar was frozen at `528d11f4c48600f3fb1e5764a64bfcbe6f338515`
+before scoring PUD. The generation column counts whole inputs with all labels
+present before dictionary lookup. The last four columns give **filtered hits /
+extra spellings**. Swift passed both Jiten guards in every comparison.
+
+| Suite | Rows | Swift generated all | Jiten whole | Swift whole | Jiten prefix | Swift prefix |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Targeted | 331 | 331 | 314 / 124 | 331 / 99 | 330 / 473 | 331 / 454 |
+| Synthetic | 600 | 600 | 600 / 228 | 600 / 178 | 600 / 904 | 600 / 868 |
+| GSD development | 595 | 595 | 520 / 325 | 582 / 313 | 567 / 1273 | 582 / 1212 |
+| Ambiguous, all required | 6 | 6 | 6 / 0 | 6 / 0 | 6 / 10 | 6 / 10 |
+| Uninflected controls | 30 | 30 | 30 / 1 | 30 / 0 | 30 / 53 | 30 / 51 |
+| GSD former validation | 2121 | 2121 | 1878 / 907 | 2048 / 751 | 2007 / 4013 | 2049 / 3931 |
+| PUD blind check | 76 | 76 | 71 / 30 | 74 / 24 | 73 / 182 | 74 / 179 |
+
+**What the filter rejected.** JMdict lacks the expected spelling for 13 GSD
+development rows, 69 former validation rows and two PUD rows. Four more GSD
+rows have incompatible tags. Two adjective spellings are indexed only as
+nouns, and two modern verb forms share a spelling indexed only under an
+archaic conjugation class. A shorter prefix matches one of the noun spellings
+as an identity. No dictionary or tag exceptions were added.
+
+**What was unseen.** The second round used the original GSD validation
+misses for development. Japanese PUD r2.17 provided a fresh check. We
+extracted 733 grouped rows using the GSD procedure and excluded every row
+whose surface or any label was a surface or label in any GSD split or local
+fixture. This left 76 rows, a small test of new vocabulary. All published
+splits are now regression data. Reserve another source for future blind claims.
+
 ## Decision rule, fixed before tuning
 
 Compare on each of targeted, synthetic and corpus development separately. Do not pool
@@ -22,10 +58,10 @@ spellings and extras) separately as regression guards.
   code-point prefix including the full span. Shorter matches can be unrelated.
   Neither measures ranking or contextual disambiguation.
 - Development uses the previous 331 targeted forms, 600 generated forms and
-  UD Japanese GSD r2.17 test split. Hold out the same release's dev and train
-  splits combined, excluding rows sharing a surface or any expected spelling
-  with development, including controls and ambiguous prompts. Do not use
-  validation for rule selection. Future changes need a fresh blind check.
+  UD Japanese GSD r2.17 test split. The first round held out the same
+  release's dev and train splits combined, excluding rows sharing a surface
+  or any expected spelling with development, including controls and ambiguous
+  prompts. The second round held out PUD under the same rule.
 
 ## Reproduce
 
@@ -37,8 +73,9 @@ and SDK 10.0.405.
 swift test --package-path Packages/Deinflection
 cd Benchmarks/Deinflection
 python3 -m unittest
-python3 benchmark.py --check
-python3 benchmark.py --validate --check
+python3 benchmark.py --check --require-generated
+python3 benchmark.py --validate --check --require-generated
+python3 benchmark.py --pud --check --require-generated
 ```
 
 The first run downloads pinned inputs, verifies SHA-256 hashes and runs the
@@ -52,9 +89,16 @@ before distributing any data.
 Use `python3 benchmark.py` for development. Read per-row hits and extra
 spellings in `.cache/development.json` (suite → mode → engine → rows).
 Change one family of linguistic rules, rerun and compare hits and extras.
-Use `--check` to exit nonzero on any regression against Jiten. Keep
-`.cache/validation.json` for final checks only. For new experiments, use
-another independent dataset before claiming unseen performance.
+Use `--check` to exit nonzero on any failed comparison against Jiten.
+`--validate` replays the original GSD split into `.cache/validation.json`.
+`--pud` writes `.cache/pud.json`.
+
+The printed generation counts apply the usual row rule before filtering.
+`--require-generated` additionally fails if **any** listed spelling is absent
+from whole-input candidates, including accepted alternatives. The JSON lists
+ungenerated labels in `missing`, generated labels without a dictionary entry
+in `absent`, and generated spellings rejected by the tag check in `wrong_pos`.
+The generation check is independent of `--check`.
 
 - `--suite path.tsv` replaces the default suites with a UTF-8 file of group,
   surface and comma-separated accepted lemmas, tab-separated with no header.
@@ -82,7 +126,7 @@ or any label occurs in the union of development surfaces and labels left
 2,121. This tests new spellings within the same corpus and annotation scheme.
 Prefixes and grammatical constructions can still overlap.
 
-## Measured results
+## First round, before using GSD validation for development
 
 Each cell gives **hits / extra spellings**. The frozen Swift source is
 `10c70256a349c7a2d126f97e10230b3889d13ac0`. Both guards passed in every row.
@@ -105,7 +149,7 @@ adjective stems, three kanji spellings of a benefactive auxiliary and one
 partial negative. The two bare adjective stems still elude Swift with prefix
 scanning. On development, 13 of 15 whole-input corpus misses were outside
 the dictionary. The others involved a contracted adjective and a conditional
-followed by an adjective. The validation results did not inform further rules.
+followed by an adjective. Those results describe the original frozen grammar.
 
 ## Development log
 
@@ -125,11 +169,23 @@ four additional hits while staying below Jiten's ambiguity count. The grammar
 was frozen before scoring validation. A clean-cache rerun reproduced both
 per-row reports byte for byte.
 
-## Coverage follow-up
 
-The original validation split is now a regression suite. For the follow-up,
-keep both original guards and separately measure generation before lookup.
-Require a generated spelling on every known whole input (all expected spellings
-for ambiguity checks). Do not add dictionary entries or relax POS checks.
-Freeze the grammar again before scoring Japanese PUD r2.17, excluding every
-row with a spelling or target present in the fixtures or any GSD split.
+### Full coverage follow-up
+
+Using the unchanged dictionary and score, first measure how many correct
+spellings are missing before filtering. The original grammar generated an
+accepted spelling on 592/595 GSD development rows and 2066/2121 GSD former
+validation rows. The new check reports lookup failures separately.
+
+| Commit | GSD development generated | Filtered hits / extras | Former validation generated | Filtered hits / extras |
+| --- | ---: | ---: | ---: | ---: |
+| `10c7025` Original | 592 | 580 / 306 | 2066 | 2000 / 730 |
+| `0c1719d` Requests, conditional advice, literary forms, adjective sound changes | 595 | 582 / 310 | 2110 | 2040 / 745 |
+| `528d11f` Clipped stems, nonstandard polite endings and katakana inflections | 595 | 582 / 313 | 2121 | 2048 / 751 |
+
+Broader stem analysis increases ambiguity. An unrestricted question particle
+also introduced two extra control spellings, so the grammar limits that
+analysis to polite questions. The final grammar recovers every Jiten hit on
+these suites in both modes. Extra spellings still include valid alternative
+readings. Full generation on finite test sets does not imply complete coverage
+of Japanese or first-result accuracy.

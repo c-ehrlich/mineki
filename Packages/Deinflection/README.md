@@ -35,8 +35,11 @@ stops at 128 candidates per span, including the original.
 Tags use JMdict conventions. A dictionary is essential for rejecting unattested
 roots. Short stems, homographs and compound boundaries are ambiguous. Coverage
 of historical forms, dialect and spelling variants is partial. Bare adjective
-stems require kanji as a conservative heuristic. Supply normalized Japanese
-text. For another language implement the public `Deinflector` protocol with
+stems require kanji or at least two hiragana. For kana-only spans beginning
+with katakana, the engine also tries a hiragana analysis and projects the
+resulting lemmas back to katakana. Supply normalized full-width text. The
+engine tolerates clipped stems and some nonstandard polite endings, so short
+inputs can produce extra plausible readings. For another language implement the public `Deinflector` protocol with
 its own grammar and tag vocabulary.
 
 ## Provenance and license

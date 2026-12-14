@@ -122,6 +122,13 @@ def compare(data, engines, index, challenger="swift"):
     return passed, report
 
 
+def require_generated(report, engine):
+    for suite, modes in report.items():
+        missing = sum(len(row["missing"]) for row in modes["whole"][engine]["rows"])
+        if missing:
+            raise SystemExit(f"{suite}: {missing} expected spellings missing from whole-span candidates")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
@@ -131,7 +138,7 @@ def main():
     parser.add_argument("--runner", type=Path, help="candidate executable instead of SwiftPM")
     parser.add_argument("--check", action="store_true", help="fail if any guard regresses")
     parser.add_argument("--require-generated", action="store_true",
-                        help="also require raw whole-span recovery on every row")
+                        help="require every listed spelling among raw whole-span candidates")
     args = parser.parse_args()
     data = {"custom": list(read_tsv(args.suite))} if args.suite else suites(args.validate, args.pud)
     if not all(data.values()):
@@ -157,10 +164,7 @@ def main():
     output = CACHE / f"{split}.json"
     output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     if args.require_generated:
-        for suite, modes in report.items():
-            result = modes["whole"][name]
-            if result["generated"] < len(result["rows"]):
-                raise SystemExit(f"{suite}: incomplete whole-span candidate coverage")
+        require_generated(report, name)
     if args.check and not passed:
         raise SystemExit(1)
 
