@@ -68,3 +68,43 @@ private let engine: any Deinflector = JapaneseDeinflector()
   #expect(forms.count <= 128)
   #expect(forms.first?.lemma == input)
 }
+
+@Test func recoverClauseAndRegisterVariants() {
+  let examples = [
+    ("並べば良いです", "並ぶ", "v5b"),
+    ("急いだらいいじゃない", "急ぐ", "v5g"),
+    ("育てるべく", "育てる", "v1"),
+    ("帰れるよう", "帰る", "v5r"),
+    ("進みづらかった", "進む", "v5m"),
+    ("待ち下さい", "待つ", "v5t"),
+    ("呼んで頂けませんか", "呼ぶ", "v5b"),
+    ("預けできます", "預ける", "v1"),
+    ("嬉しそうでした", "嬉しい", "adj-i"),
+    ("ありがとう", "ありがたい", "adj-i"),
+    ("楽しゅう", "楽しい", "adj-i"),
+    ("近からず", "近し", "adj-ku"),
+    ("美しき", "美し", "adj-shiku"),
+    ("動い", "動く", "v5k"),
+    ("長かっ", "長い", "adj-i"),
+    ("うれし", "うれしい", "adj-i"),
+    ("眠れな", "眠れる", "v1"),
+  ]
+  for (surface, lemma, tag) in examples {
+    let expected = Candidate(lemma: lemma, partOfSpeech: tag)
+    #expect(engine.candidates(for: surface).contains(expected), "Missing \(lemma) for \(surface)")
+  }
+}
+
+@Test func preserveKatakanaAcrossInflectionLayers() {
+  let surfaces = ["キメて", "キメタ", "キメチャッタ", "キメテシマッタ"]
+  for surface in surfaces {
+    let forms = engine.candidates(for: surface)
+    #expect(forms.first == Candidate(lemma: surface, partOfSpeech: nil))
+    #expect(forms.contains(Candidate(lemma: "キメル", partOfSpeech: "v1")))
+    #expect(!forms.contains(where: { $0.lemma == "きめる" }))
+    #expect(Set(forms).count == forms.count)
+    #expect(forms.count <= 128)
+  }
+  let mixed = engine.candidates(for: "キメて")
+  #expect(mixed.contains(Candidate(lemma: "キメる", partOfSpeech: "v1")))
+}

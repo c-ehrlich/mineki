@@ -47,6 +47,8 @@ struct Endings {
       "v5aru", "る", negative: "ら", polite: "い", te: "って",
       other: ["い", "れば", "ろう", "られる", "らせる"])
     register("v5aru", "る", ["り"])
+    // Loss of the nasal before a polite negative, as in colloquial -imasen.
+    register("v5m", "む", ["いません", "いませんでした"])
     register(
       "v5r", "ござる", ["ございます", "ございました", "ございません", "ございませんでした"],
       standalone: true)
@@ -102,6 +104,9 @@ struct Endings {
   private mutating func godan(
     _ tag: String, _ u: String, _ a: String, _ i: String, _ e: String, _ o: String, _ te: String
   ) {
+    // Tolerate an a-row stem in place of the i-row before an imperative
+    // polite ending in nonstandard writing.
+    register(tag, u, [a + "ませ"])
     verb(
       tag, u, negative: a, polite: i, te: te,
       other: [e, e + "ば", o + "う", e + "る", a + "れる", a + "せる", a + "される"])
@@ -118,7 +123,7 @@ struct Endings {
       "ないと", "なければならない",
     ]
     let classicalStem = dictionary == "する" ? "せ" : (dictionary == "ずる" ? "ぜ" : negative)
-    let politeForms = ["ます", "ました", "ません", "ませんでした", "ましょう", "ませ", "ますた", "なさい"]
+    let politeForms = ["ます", "ました", "ません", "ませんでした", "ましょう"]
     func add(_ endings: [String], outer: String? = nil) {
       register(tag, dictionary, endings, standalone: standalone, outer: outer)
     }
@@ -129,10 +134,14 @@ struct Endings {
     add(other.filter { $0.hasSuffix("る") }, outer: "v1")
     add([te, past, past + "ら", past + "り", dictionary + "な"])
     add(["ず", "ずに", "ざる", "ぬ"].map { classicalStem + $0 })
+    // A segmented negative may end before the adjective inflection.
+    add([negative + "な"])
     add(negativeForms.map { negative + $0 })
-    add(politeForms.map { polite + $0 })
-    add(["たい", "やすい", "易い", "にくい", "づらい", "辛い", "がましい"].map { polite + $0 },
-        outer: "adj-i")
+    add(politeForms.flatMap { [polite + $0, polite + $0 + "か"] })
+    add([polite + "ませ", polite + "ますた", polite + "なさい"])
+    add(
+      ["たい", "やすい", "易い", "にくい", "づらい", "辛い", "がましい"].map { polite + $0 },
+      outer: "adj-i")
     add([polite + "たがる"], outer: "v5r")
     add([polite + "そう", polite + "そうだ", polite + "そうです"])
     add(["すぎる", "過ぎる", "始める", "はじめる", "続ける", "つづける"].map { polite + $0 }, outer: "v1")

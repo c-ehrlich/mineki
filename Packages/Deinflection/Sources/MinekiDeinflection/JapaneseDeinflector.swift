@@ -5,13 +5,15 @@ public struct JapaneseDeinflector: Deinflector {
   public func candidates(for text: String) -> [Candidate] {
     guard !text.isEmpty else { return [] }
     var search = Search()
-    search.add(text, nil)
-    // A derived lemma can itself be inflected. Traverse in discovery order so
-    // shallow analyses take priority when a long span reaches the work limit.
-    var index = 0
-    while index < search.results.count && search.results.count < Search.limit {
-      search.analyze(search.results[index])
-      index += 1
+    search.expand(text)
+    // Katakana emphasis can cover the root alone or the entire inflection.
+    // Keep the original spelling and project kana-only analyses back to katakana.
+    if let reading = Kana.hiraganaReading(text) {
+      var kana = Search()
+      kana.expand(reading)
+      for candidate in kana.results.dropFirst() {
+        search.add(Kana.katakana(candidate.lemma), candidate.partOfSpeech)
+      }
     }
     return search.results
   }
@@ -21,6 +23,17 @@ private struct Search {
   static let limit = 128
   var results: [Candidate] = []
   var seen: Set<Candidate> = []
+
+  mutating func expand(_ text: String) {
+    add(text, nil)
+    // A derived lemma can itself be inflected. Traverse in discovery order so
+    // shallow analyses take priority when a long span reaches the work limit.
+    var index = 0
+    while index < results.count && results.count < Self.limit {
+      analyze(results[index])
+      index += 1
+    }
+  }
 
   mutating func add(_ lemma: String, _ tag: String?) {
     guard results.count < Self.limit else { return }
@@ -32,10 +45,16 @@ private struct Search {
     let text = candidate.lemma
     if candidate.partOfSpeech == nil {
       if canEndIchidanStem(text.last) { add(text + "る", "v1") }
-      // Only infer bare adjective stems with kanji. Short kana sequences
-      // alone give very little evidence for this analysis.
-      if text.unicodeScalars.contains(where: { $0.properties.isIdeographic }) {
+      let hasKanji = text.unicodeScalars.contains { $0.properties.isIdeographic }
+      if hasKanji || (text.count >= 2 && text.allSatisfy({ ("ぁ"..."ゖ").contains($0) })) {
         add(text + "い", "adj-i")
+      }
+      // As with a clipped -tte form, a span can break after the sound
+      // change in -ite or -ide. Require kanji to disambiguate short kana.
+      if hasKanji && text.hasSuffix("い") {
+        let stem = String(text.dropLast())
+        add(stem + "く", "v5k")
+        add(stem + "ぐ", "v5g")
       }
       analyzePredicate(text)
     }
@@ -66,7 +85,7 @@ private struct Search {
     for tail in [
       "です", "でしょう", "でしょ", "だろう", "らしい", "そうです", "ようです",
       "ように", "ようだ", "ような", "ようで", "べき", "べきだ", "なら", "よ", "ね", "よね", "んです", "のです", "らしいです",
-      "かもしれない", "べく", "べきで", "べきです", "よう", "そうだ", "そうだった", "そうでした",
+      "かもしれない", "ですか", "べく", "べきで", "べきです", "よう", "そうだ", "そうだった", "そうでした",
       "じゃないです", "じゃない", "ではない",
     ]
     where text.hasSuffix(tail) && text.count > tail.count {
