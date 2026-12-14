@@ -1,7 +1,8 @@
 import Foundation
 import MinekiCore
-import Outbox
 import Testing
+
+@testable import Outbox
 
 private func note(at time: Double = 1) -> CapturedNote {
   CapturedNote(
@@ -78,4 +79,95 @@ private func note(at time: Double = 1) -> CapturedNote {
   try FileManager.default.removeItem(at: saved)
   let missing = captured
   await #expect(throws: StorageError.missingMedia(file)) { try await reopened.enqueue(missing) }
+}
+
+@Test func staleQueueSnapshotsCannotUndoEditsOrDiscards() async throws {
+  let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let app = try SQLiteOutbox(directory: root)
+  let worker = try SQLiteOutbox(directory: root)
+  let original = note()
+  try await app.enqueue(original)
+  var edited = original
+  edited.draft.fields["Word"] = "edited"
+  try await app.requeue(id: original.id, replacingDraft: edited.draft)
+  #expect(try await worker.claim(original) == false)
+  #expect(try await worker.claim(edited))
+  #expect(try await app.claim(edited) == false)
+  for state: DeliveryState in [
+    .inFlight, .sent(ankiNoteID: 11), .needsVerification(expectedID: 11),
+    .confirmed(ankiNoteID: 11),
+  ] {
+    try await worker.setState(state, for: original.id)
+    await #expect(throws: StorageError.notEditable(original.id)) {
+      try await app.discard(id: original.id)
+    }
+    await #expect(throws: StorageError.notEditable(original.id)) {
+      try await app.requeue(id: original.id)
+    }
+  }
+  let duplicate = note()
+  try await app.enqueue(duplicate)
+  try await worker.setState(.conflict("Duplicate in Anki"), for: duplicate.id)
+  try await app.discard(id: duplicate.id)
+  #expect(try await worker.claim(duplicate) == false)
+  #expect(try await worker.item(id: duplicate.id) == nil)
+}
+
+@Test func cleanupProtectsSharedHistoryRecentAndUnmanagedFiles() async throws {
+  let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let store = try SQLiteOutbox(directory: root)
+  let source = root.appending(path: "source")
+  try Data([1, 2]).write(to: source)
+  let shared = try store.media.save(from: source, format: .m4a)
+  let recent = try store.media.save(from: source, format: .mp3)
+  let saved = try store.media.url(for: shared)
+  let unrelated = saved.deletingLastPathComponent().appending(path: "mineki_other.m4a")
+  try Data([3]).write(to: unrelated)
+  for url in [saved, unrelated] {
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date.distantPast], ofItemAtPath: url.path)
+  }
+  var first = note()
+  first.draft.attachments = [AudioAttachment(field: "Recording", audio: .local(shared))]
+  let second = CapturedNote(draft: first.draft)
+  try await store.enqueue(first)
+  try await store.enqueue(second)
+  try await store.setState(.confirmed(ankiNoteID: 8), for: first.id)
+  #expect(
+    try await store.prune(confirmedBefore: .now.addingTimeInterval(-60), orphanedBefore: .now) == 0)
+  #expect(try await store.history().map(\.note) == [first])
+  #expect(try await store.prune(confirmedBefore: .now, orphanedBefore: .now) == 0)
+  #expect(try await store.history().isEmpty)
+  try await store.discard(id: second.id)
+  #expect(try await store.prune(orphanedBefore: .now) == 1)
+  #expect(throws: StorageError.missingMedia(shared)) { try store.media.url(for: shared) }
+  #expect(try Data(contentsOf: unrelated) == Data([3]))
+  #expect(try Data(contentsOf: store.media.url(for: recent)) == Data([1, 2]))
+}
+
+@Test func migrationKeepsV1HistoryAndLocksUncertainSends() async throws {
+  let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let sent = note()
+  let uncertain = note()
+  let duplicate = note()
+  do {
+    let store = try SQLiteOutbox(directory: root)
+    for value in [sent, uncertain, duplicate] { try await store.enqueue(value) }
+    try await store.setState(.confirmed(ankiNoteID: 23), for: sent.id)
+    try await store.setState(
+      .conflict("Could not verify previously sent note 42"), for: uncertain.id)
+    try await store.setState(.conflict("Duplicate in Anki"), for: duplicate.id)
+    let db = try SQLite(url: root.appending(path: "Mineki.sqlite"))
+    try db.run("ALTER TABLE notes DROP COLUMN confirmed_at")
+    try db.run("PRAGMA user_version = 1")
+  }
+  let reopened = try SQLiteOutbox(directory: root)
+  try await reopened.prune(confirmedBefore: Date.now.addingTimeInterval(-60), orphanedBefore: .now)
+  #expect(try await reopened.history().map(\.note) == [sent])
+  #expect(try await reopened.item(id: uncertain.id)?.state == .needsVerification(expectedID: 42))
+  try await reopened.requeue(id: duplicate.id)
+  #expect(try await reopened.item(id: duplicate.id)?.state == .pending)
 }

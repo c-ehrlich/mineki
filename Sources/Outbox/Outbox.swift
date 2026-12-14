@@ -14,6 +14,8 @@ public enum DeliveryState: Codable, Equatable, Sendable {
   case confirmed(ankiNoteID: Int64)
   case missingAudio(WordAudioRequest)
   case conflict(String)
+  /// A previous send cannot be verified. Only reconcile by tag, never re-add it.
+  case needsVerification(expectedID: Int64?)
   case failed(String)
 }
 
@@ -35,6 +37,8 @@ public protocol AudioCheckpoint: Sendable {
 public protocol OutboxStore: NoteBuffer, AudioCheckpoint {
   /// Oldest first, including incomplete sends that need reconciliation.
   func outstanding() async throws -> [OutboxItem]
+  /// Atomically reserve the pending snapshot. A changed or discarded note must be skipped.
+  func claim(_ note: CapturedNote) async throws -> Bool
   func setState(_ state: DeliveryState, for id: UUID) async throws
 }
 

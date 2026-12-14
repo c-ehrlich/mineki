@@ -69,22 +69,48 @@ Group directory. Each has its own connection. The store manages a versioned
 database and a `Media` directory. Use a separate directory for mock data so
 test notes cannot end up in a real collection.
 
-1. Configure `HTTPAnkiClient` with the laptop endpoint, optional API key and
-   `store.media`. Call `checkConnection()` and `DeliveryWorker.refreshCatalog()`.
-   The latter replaces the cached decks, note types and ordered fields only
-   after all requests succeed.
+1. Construct an `AnkiConnection` with the laptop endpoint and optional API key.
+   Call `connection.client(media: store.media)`, then `checkConnection()` and
+   `DeliveryWorker.refreshCatalog()`. Only complete catalogs replace the cache.
+   On Apple platforms use `KeychainConnectionStore(profile: .laptop)` to save
+   and load the connection. Use `.development` for the mock. Both use
+   device-local Keychain items available when unlocked.
 2. Save profiles and named mining presets with `saveSettings(_:)`. Compose
    offline using the cached catalog. Each draft keeps its own deck, note type
    and mapped fields. Save recordings with `store.media.save` before enqueueing.
-3. The app owns a single `DeliveryWorker`. Call `flush()` to sync the laptop,
-   refresh metadata, check duplicates, upload files and add notes in capture
-   order. A final successful sync response marks sent notes confirmed.
-   This records the AnkiConnect response, not independent verification on AnkiWeb.
-4. Retry a network failure by calling `flush()` again. The worker checks the
-   delivery tag of an interrupted add before resending. Missing audio,
-   renamed fields and duplicates stay visible in `outstanding()` for review.
-   Use `requeue(id:replacingDraft:)` to repair failed notes or omit missing audio.
-   Automatic retry scheduling and the review UI remain future work.
+3. Keep one `SyncCoordinator(worker:)` for the active connection. Call
+   `startMonitoring()` for network changes on Apple platforms and `sync()` on
+   foreground, enqueue or manual retry. Call `stop()` before switching connections.
+   These hooks still need wiring into the iOS app. The coordinator checks for
+   work before contacting Anki. Use `refreshCatalog()` for setup and manual refresh.
+4. A delivery pass syncs the laptop, refreshes metadata, checks duplicates,
+   uploads files and adds notes in capture order. A successful final sync
+   response marks sent notes confirmed. This records AnkiConnect's response
+   without independently checking AnkiWeb.
+5. Transient connection errors, HTTP 408, 429 and 5xx trigger retries after
+   2, 4, 8, 16 and 32 seconds. New sync requests interrupt a pending delay.
+   A permanent error or exhausted retries stop that pass. The next trigger
+   starts fresh. Retry timers live in memory and the queue survives restarts.
+
+### Queue management
+
+Use `outstanding()` for pending and blocked items and `history(limit:)` for
+recent confirmations. Use `requeue(id:replacingDraft:)` to edit pending notes,
+repair mappings, change duplicate fields or omit missing audio. Omit the draft
+to retry unchanged. Use `discard(id:)` to remove an unsent note.
+
+Delivery reserves the snapshot before preparing audio. An edit or discard
+before reservation makes the worker skip the stale snapshot. In-flight, sent,
+unverified and confirmed notes are locked against edits and discards.
+Interrupted adds are checked by delivery tag. If the tag is ambiguous or a
+known desktop ID disappears, fix it in Anki and sync again. Mineki only
+rechecks the tag for those notes.
+
+Call `prune(orphanedBefore:)` to remove old managed audio files with no
+remaining references. Files modified within the last day are protected.
+Pass `confirmedBefore:` explicitly to expire history by confirmation time.
+No history expires by default. Version 1 databases get a fresh retention
+window for existing confirmations when migrated to version 2.
 
 ## Local development server
 
