@@ -60,3 +60,25 @@ contains Japanese Wikipedia text with linguistic annotations. The benchmark
 extracts spellings and lemmas, groups alternatives and excludes prior examples.
 The corpus and derived rows retain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 Only aggregate results are committed.
+
+## Optional dictionary coverage audit
+
+- [SudachiDict Full, release 20250129](https://github.com/WorksApplications/SudachiDict/releases/tag/v20250129)
+  by Works Applications Co., Ltd. is distributed under Apache 2.0. See
+  [the upstream notices](https://github.com/WorksApplications/SudachiDict/tree/v20250129#licenses)
+  and the LICENSE-2.0.txt and LEGAL files in the downloaded archive,
+  including the UniDic and NEologd attributions. The benchmark uses
+  [SudachiPy 0.6.10](https://pypi.org/project/SudachiPy/0.6.10/) under
+  [Apache 2.0](https://github.com/WorksApplications/sudachi.rs/blob/v0.6.10/LICENSE)
+  for direct dictionary access. The package only takes caller-supplied
+  strings and POS fields. No external runtime or data ships with it.
+- The reverse noun index uses the same CC BY-SA 4.0 JMdict snapshot and
+  attribution as the main index. It maps English glosses to JMdict IDs.
+- The [JMdict examples variant](https://github.com/scriptin/jmdict-simplified#full-common-only-with-examples-and-language-specific-versions)
+  at the same version includes examples from the Tanaka Corpus maintained
+  by [Tatoeba contributors](https://tatoeba.org/en/downloads). See the
+  [Tatoeba terms and attribution requirements](https://tatoeba.org/en/terms_of_use)
+  including [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/).
+  The audit extracts linked spellings locally. No sentences or example
+  rows are distributed. Keep the source IDs and relevant attributions
+  with any permitted reuse.

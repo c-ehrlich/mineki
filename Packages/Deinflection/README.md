@@ -52,6 +52,32 @@ prefixes longest first. The longest accepted match wins for each spelling.
 The closure runs at most once per key per call, including misses. Errors
 propagate. Callers own segmentation and dictionary data.
 
+## Adding dictionary coverage
+
+If your primary index lacks a key, you can supply records from a second
+lexicon with UniDic-style POS metadata. Pass the dictionary form and all
+six fields of each matching record, including conjugation type and form.
+
+```swift
+let records = [
+  JapaneseHeadword(
+    dictionaryForm: "結べる",
+    fields: ["動詞", "一般", "*", "*", "下一段-バ行", "終止形-一般"])
+]
+let secondary = ["結べる": records]
+let moreMatches = JapaneseDeinflector().lookup("結べなかった") { key in
+  dictionary[key] ?? JapaneseEntry(spelling: key, headwords: secondary[key] ?? [])
+}
+```
+
+The adapter accepts exact dictionary forms and combines supported tags.
+It ignores inflected surface records, so the caller still needs to generate
+the lemma. It handles nouns, adjectival nouns, i-adjectives and the main
+modern verb classes. Classical verbs can match literally. The mapping is
+coarser than JMdict for irregular subclasses. Keep the primary entry when
+both dictionaries have the key. Callers supply the sources and any links
+to readings or definitions. No fallback lexicon is enabled by default.
+
 ## Repeated lookups
 
 For repeated spans, create one engine and reuse it across calls.

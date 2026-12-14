@@ -71,6 +71,8 @@ struct Endings {
   }
 
   private mutating func adjectives() {
+    // Literary attributive -ki can correspond to a modern -i headword.
+    register("adj-i", "い", ["き"])
     register("adj-ku", "し", ["き", "く", "けれ", "からず", "かり", "かる"])
     register("adj-shiku", "し", ["しき", "しく", "しけれ", "しからず", "しかり", "しかる"])
     // Polite u-onbin changes -aku to -ō and -shiku to -shū.
