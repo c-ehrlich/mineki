@@ -79,8 +79,7 @@ struct ContextPhoto: View {
         busy = true
         Task {
           defer { busy = false }
-          let small = await image.byPreparingThumbnail(ofSize: CGSize(width: 1800, height: 1800))
-          if let jpeg = (small ?? image).jpegData(compressionQuality: 0.85) {
+          if let jpeg = await Self.thumbnail(image) {
             data = jpeg
           } else {
             error = "Couldn't save the photo. Try again."
@@ -118,6 +117,8 @@ struct ContextPhoto: View {
     }
   }
 
+  private nonisolated static let maxPixelSize = 1200
+
   nonisolated static func thumbnail(_ bytes: Data) async -> Data? {
     guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
       CGImageSourceGetCount(source) > 0,
@@ -126,10 +127,30 @@ struct ContextPhoto: View {
         [
           kCGImageSourceCreateThumbnailFromImageAlways: true,
           kCGImageSourceCreateThumbnailWithTransform: true,
-          kCGImageSourceThumbnailMaxPixelSize: 1800,
+          kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
         ] as CFDictionary)
     else { return nil }
-    return UIImage(cgImage: image).jpegData(compressionQuality: 0.85)
+    return await thumbnail(UIImage(cgImage: image))
+  }
+
+  nonisolated static func thumbnail(_ image: UIImage) async -> Data? {
+    let size = image.size
+    guard size.width > 0, size.height > 0 else { return nil }
+    let scale = min(image.scale, CGFloat(maxPixelSize) / max(size.width, size.height))
+    let bounds = CGRect(
+      x: 0, y: 0, width: max(1, (size.width * scale).rounded()),
+      height: max(1, (size.height * scale).rounded()))
+
+    // Render at pixel scale and give transparent areas a white background for JPEG.
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    return UIGraphicsImageRenderer(bounds: bounds, format: format)
+      .jpegData(withCompressionQuality: 0.85) { context in
+        UIColor.white.setFill()
+        context.fill(bounds)
+        image.draw(in: bounds)
+      }
   }
 }
 

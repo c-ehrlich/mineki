@@ -78,10 +78,40 @@ struct CaptureTests {
     }
     let bytes = await ContextPhoto.thumbnail(original)
     let jpeg = try #require(bytes)
+    #expect(jpeg.starts(with: [0xff, 0xd8, 0xff]))
     let image = try #require(UIImage(data: jpeg))
-    #expect(image.size == CGSize(width: 1800, height: 900))
+    #expect(image.size == CGSize(width: 1200, height: 600))
     let invalid = await ContextPhoto.thumbnail(Data([1]))
     #expect(invalid == nil)
+  }
+
+  @Test func cameraPhotoRespectsOrientationAndPixelScale() async throws {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 2
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 600), format: format)
+    let source = renderer.image { context in
+      context.fill(CGRect(x: 0, y: 0, width: 800, height: 600))
+    }
+    let camera = UIImage(cgImage: try #require(source.cgImage), scale: 2, orientation: .right)
+    let bytes = await ContextPhoto.thumbnail(camera)
+    let jpeg = try #require(bytes)
+    #expect(jpeg.starts(with: [0xff, 0xd8, 0xff]))
+    let image = try #require(UIImage(data: jpeg))
+    #expect(image.size == CGSize(width: 900, height: 1200))
+  }
+
+  @Test func smallLibraryJPEGKeepsItsDimensions() async throws {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let size = CGSize(width: 240, height: 320)
+    let renderer = UIGraphicsImageRenderer(size: size, format: format)
+    let original = renderer.jpegData(withCompressionQuality: 1) { context in
+      context.fill(CGRect(origin: .zero, size: size))
+    }
+    let bytes = await ContextPhoto.thumbnail(original)
+    let jpeg = try #require(bytes)
+    let image = try #require(UIImage(data: jpeg))
+    #expect(image.size == size)
   }
 
   static func silentRecording() throws -> Data {
