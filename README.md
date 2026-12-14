@@ -39,11 +39,14 @@ capture and microphone quality. In Simulator, use Photo Library to try a photo.
 2. Open a language under **Mining presets** and choose **New Preset**.
    Name the preset, choose a deck and note type, then map the word and
    meaning to separate fields. Optionally map word audio and sentence audio.
-   In the mock, try Thai → Vocabulary with Word, Meaning, Audio and Recording.
+   **Context Photo** defaults to **On iPhone**. Choose a dedicated field
+   to send photos to Anki, or select the meaning field to put the photo
+   below the definitions. In the mock, try Thai → Vocabulary with Word,
+   Meaning, Photo, Audio and Recording.
    Tap **Save & Use**. Switch back to **Save on iPhone only** at any time.
 3. Add a card. The selected definitions and typed meaning share a field
-   with line breaks. Photos stay in the library. Mapped sentence audio is
-   copied into the outbox. Mapped pronunciation uses the ordered sources
+   with line breaks. Mineki copies mapped photos and sentence recordings
+   into the outbox. Mapped pronunciation uses the ordered sources
    selected when the card was saved. Changes to the library copy do not
    change a queued note.
 4. Mineki tries to deliver when a card is queued, the app becomes active,
@@ -195,8 +198,8 @@ to exercise the rules offline.
   failures leave outstanding requests retryable. A definite missing match
   should let the user choose another clip or send without it. Other notes can
   proceed.
-- Render sound markers only when preparing the Anki payload. Persisting those
-  markers in the draft would append them again on retry.
+- Render sound markers and image tags only when preparing the Anki payload
+  so retries never append them twice.
 
 ## Setup and delivery
 
@@ -212,7 +215,8 @@ share extension will need the store in a shared App Group container.
    device-local Keychain items available when unlocked.
 2. Save profiles and named mining presets with `saveSettings(_:)`. Compose
    offline using the cached catalog. Each draft keeps its own deck, note type
-   and mapped fields. Save recordings with `store.media.save` before enqueueing.
+   and mapped fields. Before enqueueing, save recordings with `store.media.save`
+   and context photos with `store.media.saveJPEG`.
 3. Keep one `SyncCoordinator(worker:)` for the active connection. Call
    `startMonitoring()` for network changes on Apple platforms and `sync()` on
    foreground, enqueue or manual retry. Call `stop()` before switching connections.
@@ -241,7 +245,7 @@ Interrupted adds are checked by delivery tag. If the tag is ambiguous or a
 known desktop ID disappears, fix it in Anki and sync again. Mineki only
 rechecks the tag for those notes.
 
-Call `prune(orphanedBefore:)` to remove old managed audio files with no
+Call `prune(orphanedBefore:)` to remove old managed audio files and JPEGs with no
 remaining references. Files modified within the last day are protected.
 Pass `confirmedBefore:` explicitly to expire history by confirmation time.
 No history expires by default. Version 1 databases get a fresh retention

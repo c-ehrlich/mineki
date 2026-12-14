@@ -77,6 +77,10 @@ struct AnkiOutboxView: View {
     return VStack(alignment: .leading, spacing: 4) {
       Text(first).font(.headline).lineLimit(2)
       Text("\(draft.deck) · \(draft.noteType)").foregroundStyle(.secondary)
+      if let photo = draft.photo {
+        Label("Image in \(photo.field)", systemImage: "photo")
+          .font(.caption).foregroundStyle(.secondary)
+      }
       Text(item.status).font(.subheadline).foregroundStyle(.secondary)
       if case .missingAudio = item.state {
         Button("Send Without Word Audio") {

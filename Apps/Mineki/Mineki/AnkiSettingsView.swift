@@ -235,12 +235,17 @@ private struct PresetEditor: View {
               } ?? fields.dropFirst().first ?? ""
             preset.recording = nil
             preset.pronunciation = nil
+            preset.photo = nil
           }
         }
         if !fields.isEmpty {
           Section {
             selection("Word", value: $preset.expression, items: fields)
             selection("Meaning", value: $preset.definition, items: fields)
+            Picker("Context Photo", selection: $preset.photo) {
+              Text("On iPhone").tag(String?.none)
+              ForEach(fields, id: \.self) { Text($0).tag(Optional($0)) }
+            }
             Picker("Word Audio", selection: $preset.pronunciation) {
               Text("On iPhone").tag(String?.none)
               ForEach(fields, id: \.self) { Text($0).tag(Optional($0)) }
@@ -253,7 +258,7 @@ private struct PresetEditor: View {
             Text("Anki fields")
           } footer: {
             Text(
-              "Selected definitions and your own meaning go in the same field. Set up pronunciation sources in Library → Word Audio. Photos stay on your iPhone."
+              "Choose a photo field to send images to Anki. Choosing the meaning field places the photo below the definitions. Set up pronunciation sources in Library → Word Audio."
             )
           }
         }

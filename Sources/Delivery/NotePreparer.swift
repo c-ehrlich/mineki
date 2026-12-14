@@ -17,11 +17,11 @@ public struct NotePreparer: Sendable {
     self.checkpoint = checkpoint
   }
 
-  /// Work on a copy. Only save durable file references, never rendered sound markers.
+  /// Work on a copy. Only save durable file references, never rendered media markup.
   public func prepare(_ note: CapturedNote) async throws -> Result {
     var updated = note
     var fields = note.draft.fields
-    var files: [AudioFile] = []
+    var files: [MediaFile] = []
 
     for (index, attachment) in note.draft.attachments.enumerated() {
       let file: AudioFile
@@ -38,7 +38,13 @@ public struct NotePreparer: Sendable {
         try await checkpoint.saveResolvedAudio(updated)
       }
       fields[attachment.field, default: ""] += "[sound:\(file.filename)]"
-      if !files.contains(file) { files.append(file) }
+      if !files.contains(.audio(file)) { files.append(.audio(file)) }
+    }
+
+    if let photo = note.draft.photo {
+      let separator = fields[photo.field, default: ""].isEmpty ? "" : "<br>"
+      fields[photo.field, default: ""] += separator + "<img src=\"\(photo.file.filename)\">"
+      files.append(photo.file)
     }
 
     return .ready(

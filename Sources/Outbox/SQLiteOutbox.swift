@@ -4,7 +4,8 @@ import MinekiCore
 public enum StorageError: Error, Equatable {
   case sqlite(String)
   case unsupportedVersion
-  case missingMedia(AudioFile)
+  case missingMedia(MediaFile)
+  case invalidJPEG
   case missingNote(UUID)
   case notEditable(UUID)
 }
@@ -23,12 +24,22 @@ public struct SharedMediaStore: MediaStore {
 
   public func save(_ bytes: Data, format: AudioFile.Format) throws -> AudioFile {
     let file = AudioFile(format: format)
-    guard !bytes.isEmpty else { throw StorageError.missingMedia(file) }
+    guard !bytes.isEmpty else { throw StorageError.missingMedia(.audio(file)) }
     try bytes.write(to: directory.appending(path: file.filename), options: .atomic)
     return file
   }
 
-  public func url(for file: AudioFile) throws -> URL {
+  public func saveJPEG(_ data: Data) throws -> UUID {
+    guard data.starts(with: [0xff, 0xd8, 0xff]), data.suffix(2) == Data([0xff, 0xd9])
+    else { throw StorageError.invalidJPEG }
+    let id = UUID()
+    try data.write(to: directory.appending(path: MediaFile.photo(id).filename), options: .atomic)
+    return id
+  }
+
+  public func url(for file: AudioFile) throws -> URL { try url(for: .audio(file)) }
+
+  public func url(for file: MediaFile) throws -> URL {
     let url = directory.appending(path: file.filename)
     guard FileManager.default.isReadableFile(atPath: url.path) else {
       throw StorageError.missingMedia(file)
@@ -49,9 +60,7 @@ public actor SQLiteOutbox: OutboxStore, CatalogCache {
   }
 
   private func payload(_ note: CapturedNote) throws -> String {
-    for attachment in note.draft.attachments {
-      if case .local(let file) = attachment.audio { _ = try media.url(for: file) }
-    }
+    for file in note.draft.localMedia { _ = try media.url(for: file) }
     return try encode(note)
   }
 
@@ -155,9 +164,7 @@ public actor SQLiteOutbox: OutboxStore, CatalogCache {
       var retained = Set<String>()
       for row in try db.run("SELECT payload FROM notes") {
         let note = try JSONDecoder().decode(CapturedNote.self, from: Data(row[0].utf8))
-        for attachment in note.draft.attachments {
-          if case .local(let file) = attachment.audio { retained.insert(file.filename) }
-        }
+        retained.formUnion(note.draft.localMedia.map(\.filename))
       }
       let cutoff = min(orphanedBefore, Date.now.addingTimeInterval(-86400))
       let keys: Set<URLResourceKey> = [
@@ -167,12 +174,7 @@ public actor SQLiteOutbox: OutboxStore, CatalogCache {
         at: media.directory, includingPropertiesForKeys: Array(keys))
       var deleted = 0
       for url in urls where !retained.contains(url.lastPathComponent) {
-        guard let format = AudioFile.Format(rawValue: url.pathExtension),
-          let uuid = UUID(
-            uuidString: String(
-              url.deletingPathExtension().lastPathComponent.dropFirst("mineki_".count))),
-          AudioFile(id: uuid, format: format).filename == url.lastPathComponent
-        else { continue }
+        guard MediaFile.isManaged(url) else { continue }
         let info = try url.resourceValues(forKeys: keys)
         guard info.isRegularFile == true, info.isSymbolicLink != true,
           let modified = info.contentModificationDate, modified < cutoff
