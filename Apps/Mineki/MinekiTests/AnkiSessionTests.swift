@@ -51,6 +51,8 @@ struct AnkiSessionTests {
     try await restored.setActive(nil, for: .thai)
     #expect(try restored.export(draft) == nil)
     #expect(restored.settings.presets == [preset])
+    #expect(restored.preset(for: .thai) == preset)
+    #expect(restored.preset(for: .japanese) == nil)
   }
 
   @Test func interruptedHandoffRecoversExactlyOnceAndPreservesMedia() async throws {
