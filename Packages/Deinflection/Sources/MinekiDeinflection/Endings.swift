@@ -5,6 +5,7 @@ struct Endings {
     let dictionary: String
     let tag: String
     let allowsEmptyRoot: Bool
+    let outerTag: String?
   }
 
   static let byLast = Dictionary(grouping: Endings().forms, by: { $0.surface.last })
@@ -31,9 +32,13 @@ struct Endings {
          other: ["くれば", "こよう", "こい", "こられる", "こさせる", "これる"], standalone: true)
     verb("vk", "来る", negative: "来", polite: "来", te: "来て",
          other: ["来れば", "来よう", "来い", "来られる", "来させる", "来れる"], standalone: true)
+    verb("v5aru", "る", negative: "ら", polite: "い", te: "って",
+         other: ["い", "れば", "ろう", "られる", "らせる"])
     register("adj-i", "い", ["く", "くて", "かった", "かったら", "かったり", "ければ",
                               "くない", "くなかった", "くなければ", "くありませんでした",
-                              "そう", "さ", "がる", "すぎる"])
+                              "そう", "さ", "くありません", "くても"])
+    register("adj-i", "い", ["すぎる"], outer: "v1")
+    register("adj-i", "い", ["がる"], outer: "v5r")
   }
 
   private mutating func godan(
@@ -48,19 +53,38 @@ struct Endings {
     other: [String], standalone: Bool = false
   ) {
     let past = String(te.dropLast()) + (te.last == "で" ? "だ" : "た")
-    let negativeForms = ["ない", "なかった", "なくて", "なければ", "なきゃ", "ないで", "ん"]
-    let politeForms = ["ます", "ました", "ません", "ませんでした", "ましょう", "たい", "すぎる"]
-    register(tag, dictionary, other + [te, past, past + "ら", past + "り", dictionary + "な"]
-      + negativeForms.map { negative + $0 } + politeForms.map { polite + $0 },
-      standalone: standalone)
+    let negativeForms = ["ない", "なかった", "なくて", "なければ", "なきゃ", "ないで", "ん", "なく", "なくちゃ", "ず", "ずに", "ねえ", "ざる", "なければならない"]
+    let politeForms = ["ます", "ました", "ません", "ませんでした", "ましょう", "なさい"]
+    func add(_ endings: [String], outer: String? = nil) {
+      register(tag, dictionary, endings, standalone: standalone, outer: outer)
+    }
+
+    add(other.filter { !$0.hasSuffix("る") })
+    add(other.filter { $0.hasSuffix("る") }, outer: "v1")
+    add([te, past, past + "ら", past + "り", dictionary + "な"])
+    add(negativeForms.map { negative + $0 })
+    add(politeForms.map { polite + $0 })
+    add([polite + "たい", polite + "やすい", polite + "にくい"], outer: "adj-i")
+    add([polite + "たがる"], outer: "v5r")
+    add([polite + "すぎる"], outer: "v1")
+
+    // Auxiliary verbs follow the te-form. Contractions preserve voicing.
+    let voiced = te.last == "で"
+    let base = String(te.dropLast())
+    add([te + "ください", te + "ほしい"])
+    add(["いる", "る", "みる", "くれる", "あげる"].map { te + $0 }, outer: "v1")
+    add([te + "くださる", te + "下さる"], outer: "v5aru")
+    add([te + "いただく", te + "おく", base + (voiced ? "どく" : "とく")], outer: "v5k")
+    add([te + "しまう", te + "もらう", base + (voiced ? "じゃう" : "ちゃう"),
+         base + (voiced ? "じまう" : "ちまう")], outer: "v5u")
   }
 
   private mutating func register(
-    _ tag: String, _ dictionary: String, _ surfaces: [String], standalone: Bool = false
+    _ tag: String, _ dictionary: String, _ surfaces: [String], standalone: Bool = false, outer: String? = nil
   ) {
     for surface in surfaces {
       forms.append(Ending(surface: surface, dictionary: dictionary, tag: tag,
-                          allowsEmptyRoot: standalone))
+                          allowsEmptyRoot: standalone, outerTag: outer))
     }
   }
 }
