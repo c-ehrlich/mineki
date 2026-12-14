@@ -186,6 +186,9 @@ final class AnkiSession {
         language: draft.language.tag, dictionaryIDs: [],
         audioSourceIDs: draft.wantsWordAudio ? sources : []),
       word: draft.minedWord, definitions: definitions)
+    let pronunciation =
+      try preset.destinations(for: .wordAudio).isEmpty
+      ? nil : draft.pronunciation.map { try store.media.save($0, format: .m4a) }
     let recording =
       try preset.destinations(for: .sentenceAudio).isEmpty
       ? nil : draft.recording.map { try store.media.save($0, format: .m4a) }
@@ -194,7 +197,7 @@ final class AnkiSession {
       ? nil : draft.photo.map { try store.media.saveJPEG($0) }
     let note = try NoteComposer.draft(
       for: entry, selecting: definitions, preset: preset, catalog: catalog,
-      sentence: draft.sentence, recording: recording, photo: photo)
+      sentence: draft.sentence, recording: recording, photo: photo, pronunciation: pronunciation)
     return try JSONEncoder().encode(
       CardExport(
         destination: endpoint, note: CapturedNote(capturedAt: capturedAt, draft: note)))

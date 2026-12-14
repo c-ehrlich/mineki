@@ -5,6 +5,7 @@ import SwiftUI
 final class SentenceAudio {
   private let session = AVAudioSession.sharedInstance()
   private(set) var recorder: AVAudioRecorder?
+  private(set) var recordingWord = false
   private(set) var playingWord = false
   private(set) var player: AVAudioPlayer?
   private(set) var requestingAccess = false
@@ -16,14 +17,14 @@ final class SentenceAudio {
 
     var errorDescription: String? {
       switch self {
-      case .permission: "Allow microphone access for Mineki in Settings to record a sentence."
-      case .record: "Couldn't record the sentence. Check your microphone and try again."
+      case .permission: "Allow microphone access for Mineki in Settings to record audio."
+      case .record: "Couldn't record audio. Check your microphone and try again."
       case .play: "Couldn't play this recording."
       }
     }
   }
 
-  func start() async throws {
+  func start(word: Bool = false) async throws {
     guard !busy else { return }
     stopPlaying()
     requestingAccess = true
@@ -43,6 +44,7 @@ final class SentenceAudio {
           AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
         ])
       guard audio.record() else { throw Failure.record }
+      recordingWord = word
       recorder = audio
     } catch {
       try? FileManager.default.removeItem(at: url)
@@ -98,11 +100,15 @@ struct SentenceControl: View {
   @Binding var data: Data?
   @Binding var error: String?
   let audio: SentenceAudio
-  enum Mode { case record, sentence, word }
+  enum Mode { case record, recordWord, sentence, word }
   var mode: Mode = .record
   var didRecord: (() -> Void)?
-  private var editable: Bool { mode == .record }
-  private var playing: AVAudioPlayer? { audio.playingWord == (mode == .word) ? audio.player : nil }
+  private var editable: Bool { mode == .record || mode == .recordWord }
+  private var isWord: Bool { mode == .word || mode == .recordWord }
+  private var recorder: AVAudioRecorder? {
+    editable && audio.recordingWord == isWord ? audio.recorder : nil
+  }
+  private var playing: AVAudioPlayer? { audio.playingWord == isWord ? audio.player : nil }
   @State private var duration: TimeInterval = 0
   @Environment(\.scenePhase) private var phase
 
@@ -110,7 +116,7 @@ struct SentenceControl: View {
     // Keep a single view alive when switching from Record to Stop, so a button
     // disappearing during that transition cannot stop a newly started recording.
     VStack {
-      if let recorder = audio.recorder {
+      if let recorder {
         Button(action: { finish(userStopped: true) }) {
           HStack(spacing: 14) {
             Image(systemName: "stop.circle.fill").font(.largeTitle)
@@ -130,7 +136,7 @@ struct SentenceControl: View {
             if playing != nil {
               audio.stopPlaying()
             } else {
-              do { try audio.play(data, word: mode == .word) } catch {
+              do { try audio.play(data, word: isWord) } catch {
                 self.error = error.localizedDescription
               }
             }
@@ -139,9 +145,9 @@ struct SentenceControl: View {
               .font(.largeTitle).frame(width: 44, height: 52)
           }
           .accessibilityLabel(
-            playing == nil ? (mode == .word ? "Play word" : "Play sentence") : "Stop playback")
+            playing == nil ? (isWord ? "Play word" : "Play sentence") : "Stop playback")
           VStack(alignment: .leading) {
-            Text(mode == .word ? "Word" : "Sentence").font(.headline)
+            Text(isWord ? "Word" : "Sentence").font(.headline)
             if let player = playing {
               TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                 ProgressView(value: player.currentTime, total: max(player.duration, 0.01))
@@ -163,7 +169,7 @@ struct SentenceControl: View {
             } label: {
               Image(systemName: "ellipsis.circle").font(.title2).frame(width: 44, height: 44)
             }
-            .accessibilityLabel("Recording options")
+            .accessibilityLabel(isWord ? "Word recording options" : "Sentence recording options")
           }
         }
       } else if editable {
@@ -172,8 +178,11 @@ struct SentenceControl: View {
             Image(systemName: "record.circle").font(.largeTitle).foregroundStyle(.red)
               .frame(width: 44)
             VStack(alignment: .leading, spacing: 3) {
-              Text("Record Sentence").font(.headline).foregroundStyle(.primary)
-              Text("Stop to choose a word").font(.subheadline).foregroundStyle(
+              Text(isWord ? "Record Word" : "Record Sentence").font(.headline).foregroundStyle(
+                .primary)
+              Text(isWord ? "Record your own pronunciation" : "Stop to choose a word").font(
+                .subheadline
+              ).foregroundStyle(
                 .secondary)
             }
             Spacer()
@@ -185,10 +194,10 @@ struct SentenceControl: View {
       }
     }
     .buttonStyle(.borderless)
-    .disabled(audio.requestingAccess)
+    .disabled(audio.busy && recorder == nil)
     .onChange(of: data, initial: true) { duration = data.map(SentenceAudio.duration) ?? 0 }
-    .task(id: audio.recorder != nil) {
-      guard let recorder = audio.recorder else { return }
+    .task(id: recorder != nil) {
+      guard let recorder else { return }
       while recorder.isRecording {
         do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
       }
@@ -219,7 +228,7 @@ struct SentenceControl: View {
 
   private func record() {
     Task {
-      do { try await audio.start() } catch { self.error = error.localizedDescription }
+      do { try await audio.start(word: isWord) } catch { self.error = error.localizedDescription }
     }
   }
 
@@ -236,6 +245,6 @@ struct SentenceControl: View {
 
   private func stop() {
     if playing != nil { audio.stopPlaying() }
-    if audio.recorder != nil { finish() }
+    if recorder != nil { finish() }
   }
 }

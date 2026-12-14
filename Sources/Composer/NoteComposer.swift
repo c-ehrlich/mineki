@@ -53,7 +53,7 @@ extension NoteComposer {
   public static func draft(
     for entry: LookupEntry, selecting selection: [Definition]? = nil,
     preset: MiningPreset, catalog: AnkiCatalog, sentence: String = "",
-    recording: AudioFile? = nil, photo: UUID? = nil
+    recording: AudioFile? = nil, photo: UUID? = nil, pronunciation: AudioFile? = nil
   ) throws -> NoteDraft {
     guard entry.profile.language == preset.language else {
       throw AnkiCatalog.MappingError.wrongLanguage
@@ -65,11 +65,14 @@ extension NoteComposer {
     }
     var draft = NoteDraft(
       language: preset.language, deck: preset.deck, noteType: preset.noteType, fields: [:])
-    if let field = destination(.wordAudio),
-      let query = entry.profile.pronunciationQuery(for: entry.word)
-    {
-      draft.attachments.append(
-        AudioAttachment(field: field, audio: .pending(.automatic(query)), slot: .wordAudio))
+    if let field = destination(.wordAudio) {
+      if let pronunciation {
+        draft.attachments.append(
+          AudioAttachment(field: field, audio: .local(pronunciation), slot: .wordAudio))
+      } else if let query = entry.profile.pronunciationQuery(for: entry.word) {
+        draft.attachments.append(
+          AudioAttachment(field: field, audio: .pending(.automatic(query)), slot: .wordAudio))
+      }
     }
     if let recording {
       guard let field = destination(.sentenceAudio) else {

@@ -20,7 +20,7 @@ struct EditorRecoveryTests {
       language: .japanese, word: "食べた", sentence: "朝に食べた。",
       choices: DefinitionChoices(saved: []), meaning: "ate",
       photo: Data(repeating: 6, count: 240000),
-      recording: Data([1, 2]), wantsWordAudio: false)
+      recording: Data([1, 2]), pronunciation: Data([3, 4]), wantsWordAudio: false)
     do {
       let db = try open()
       try EditorRecovery.write(draft, original: nil, in: db.mainContext)

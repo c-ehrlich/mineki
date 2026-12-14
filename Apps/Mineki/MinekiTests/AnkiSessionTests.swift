@@ -185,4 +185,45 @@ struct AnkiSessionTests {
     try await session.copyPronunciations(in: context)
     #expect(card.wordAudio == nil)
   }
+
+  @Test func manualPronunciationSurvivesDraftAndOverridesDesktopAudio() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = try await offlineSession(root: root)
+    try await session.setActive(preset, for: .thai)
+    let store = try #require(session.store)
+    let container = try ModelContainer(
+      for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let context = container.mainContext
+    var draft = CardDraft(word: "แมว", recording: Data([1, 2]), pronunciation: Data([3, 4]))
+    try LocalCard.save(draft, finishing: false, replacing: nil, in: context)
+    let card = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
+    draft = card.content
+    #expect(draft.pronunciation == Data([3, 4]))
+    #expect(draft.recording == Data([1, 2]))
+    for sources in [[], ["forvo"]] {
+      let bytes = try #require(try session.export(draft, sources: sources))
+      let note = try JSONDecoder().decode(CardExport.self, from: bytes).note
+      #expect(!note.needsWordAudio)
+      #expect(note.draft.attachments.map(\.slot) == [.wordAudio, .sentenceAudio])
+      let media = note.draft.localMedia
+      try #require(media.count == 2)
+      #expect(try Data(contentsOf: store.media.url(for: media[0])) == draft.pronunciation)
+      #expect(try Data(contentsOf: store.media.url(for: media[1])) == draft.recording)
+    }
+    try LocalCard.save(draft, finishing: true, replacing: card, sources: ["forvo"], in: context)
+    #expect(card.wordAudio == draft.pronunciation)
+    #expect(card.wordAudioFormat == "m4a")
+    #expect(card.audioRequest == nil)
+    var unmapped = preset
+    unmapped.templates["Voice"] = nil
+    try await session.setActive(unmapped, for: .thai)
+    let bytes = try #require(try session.export(draft, sources: ["forvo"]))
+    let note = try JSONDecoder().decode(CardExport.self, from: bytes).note
+    #expect(note.draft.attachments.map(\.slot) == [.sentenceAudio])
+    try await session.setActive(preset, for: .thai)
+    draft.pronunciation = nil
+    let automatic = try #require(try session.export(draft, sources: ["forvo"]))
+    #expect(try JSONDecoder().decode(CardExport.self, from: automatic).note.needsWordAudio)
+  }
 }

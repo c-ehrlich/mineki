@@ -112,11 +112,6 @@ struct NewCardView: View {
             .disabled(busy)
           }
           wordSection
-          if !draft.term.isEmpty && !audioSources.ids(for: language).isEmpty {
-            Section {
-              Toggle("Get Word Audio at Sync", isOn: $draft.wantsWordAudio)
-            }
-          }
         }
         .contentMargins(.top, 12, for: .scrollContent)
         .listSectionSpacing(16)
@@ -284,6 +279,22 @@ struct NewCardView: View {
         Text("No matching entry. You can still save this word.")
       } else if draft.minedWord.expression != draft.term {
         Text("Saves as \(draft.minedWord.expression)")
+      }
+    }
+    Section {
+      SentenceControl(data: $draft.pronunciation, error: $error, audio: audio, mode: .recordWord)
+        .disabled(photoBusy)
+      if draft.pronunciation == nil && !audioSources.ids(for: language).isEmpty {
+        Toggle("Get Word Audio at Sync", isOn: $draft.wantsWordAudio)
+          .disabled(busy)
+      }
+    } footer: {
+      if draft.pronunciation != nil {
+        if let preset = anki.active(language), preset.destinations(for: .wordAudio).isEmpty {
+          Text("Word audio stays on this iPhone. Add {{ word_audio }} to include it in Anki.")
+        } else if !audioSources.ids(for: language).isEmpty {
+          Text("Your recording replaces automatic pronunciation on this card.")
+        }
       }
     }
     DefinitionSections(choices: $draft.choices)

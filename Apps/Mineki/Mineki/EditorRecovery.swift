@@ -14,6 +14,7 @@ final class EditorRecovery {
   var wantsWordAudio = true
   @Attribute(.externalStorage) var photo: Data?
   @Attribute(.externalStorage) var recording: Data?
+  @Attribute(.externalStorage) var pronunciation: Data?
 
   init() {}
 
@@ -27,7 +28,7 @@ final class EditorRecovery {
     return CardDraft(
       language: StudyLanguage(rawValue: language) ?? .thai, word: word, sentence: sentence,
       choices: DefinitionChoices(saved: lines), meaning: meaning, photo: photo,
-      recording: recording,
+      recording: recording, pronunciation: pronunciation,
       wantsWordAudio: wantsWordAudio)
   }
 
@@ -51,6 +52,7 @@ final class EditorRecovery {
     // Don't rewrite large external blobs when typing or checking definitions.
     if row.photo != draft.photo { row.photo = draft.photo }
     if row.recording != draft.recording { row.recording = draft.recording }
+    if row.pronunciation != draft.pronunciation { row.pronunciation = draft.pronunciation }
     try commit(context)
   }
 
