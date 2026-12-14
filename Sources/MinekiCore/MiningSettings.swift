@@ -58,11 +58,12 @@ public struct MiningPreset: Codable, Identifiable, Equatable, Sendable {
   public var reading: String?
   public var pronunciation: String?
   public var recording: String?
+  public var photo: String?
 
   public init(
     id: UUID = UUID(), name: String, language: LanguageTag, deck: String,
     noteType: String, expression: String, definition: String, reading: String? = nil,
-    pronunciation: String? = nil, recording: String? = nil
+    pronunciation: String? = nil, recording: String? = nil, photo: String? = nil
   ) {
     self.id = id
     self.name = name
@@ -74,12 +75,15 @@ public struct MiningPreset: Codable, Identifiable, Equatable, Sendable {
     self.reading = reading
     self.pronunciation = pronunciation
     self.recording = recording
+    self.photo = photo
   }
 }
 
 public struct MiningSettings: Codable, Equatable, Sendable {
   public var profiles: [LanguageProfile]
   public var presets: [MiningPreset]
+  /// A language with no active preset stays local. Older settings decode with no opt-ins.
+  public var activePresetIDs: [String: UUID]?
 
   public init(profiles: [LanguageProfile] = [], presets: [MiningPreset] = []) {
     self.profiles = profiles

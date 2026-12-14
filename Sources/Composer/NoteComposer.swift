@@ -27,11 +27,11 @@ public struct NoteComposer: Sendable {
   ) -> NoteDraft {
     let definitions = selection ?? Array(entry.definitions.prefix(1))
     var fields = [
-      expressionField: escape(entry.word.expression),
+      expressionField: Self.escape(entry.word.expression),
       definitionField: definitions.map(\.html).joined(separator: "<br>"),
     ]
     if let readingField, let reading = entry.word.reading {
-      fields[readingField] = escape(reading)
+      fields[readingField] = Self.escape(reading)
     }
     var draft = NoteDraft(
       language: entry.profile.language, deck: deck, noteType: noteType, fields: fields)
@@ -43,7 +43,7 @@ public struct NoteComposer: Sendable {
     return draft
   }
 
-  private func escape(_ text: String) -> String {
+  public static func escape(_ text: String) -> String {
     text.replacingOccurrences(of: "&", with: "&amp;")
       .replacingOccurrences(of: "<", with: "&lt;")
       .replacingOccurrences(of: ">", with: "&gt;")
@@ -61,6 +61,7 @@ extension NoteComposer {
     }
     let fields = [
       preset.expression, preset.definition, preset.reading, preset.pronunciation, preset.recording,
+      preset.photo,
     ]
     try catalog.validate(
       deck: preset.deck, noteType: preset.noteType, fields: fields.compactMap { $0 })

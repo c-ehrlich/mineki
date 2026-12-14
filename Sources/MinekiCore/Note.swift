@@ -45,6 +45,18 @@ public struct AudioAttachment: Codable, Equatable, Sendable {
   }
 }
 
+/// The editor produces one downsampled JPEG per capture.
+public struct PhotoAttachment: Codable, Equatable, Sendable {
+  public let field: String
+  public let id: UUID
+  public var file: MediaFile { .photo(id) }
+
+  public init(field: String, id: UUID) {
+    self.field = field
+    self.id = id
+  }
+}
+
 /// Editable HTML fields and media, independent of any installed dictionary.
 public struct NoteDraft: Codable, Equatable, Sendable {
   public let language: LanguageTag
@@ -53,6 +65,16 @@ public struct NoteDraft: Codable, Equatable, Sendable {
   public var fields: [String: String]
   public var tags: [String]
   public var attachments: [AudioAttachment]
+  public var photo: PhotoAttachment?
+
+  public var localMedia: [MediaFile] {
+    var files: [MediaFile] = attachments.compactMap {
+      if case .local(let file) = $0.audio { return .audio(file) }
+      return nil
+    }
+    if let photo { files.append(photo.file) }
+    return files
+  }
 
   public init(
     language: LanguageTag, deck: String, noteType: String, fields: [String: String],

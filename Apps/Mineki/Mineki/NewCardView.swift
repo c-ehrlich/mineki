@@ -8,6 +8,9 @@ struct NewCardView: View {
   @AppStorage("studyLanguage") private var language = StudyLanguage.thai
   var audioSources = AudioSources()
   @State private var draft = CardDraft()
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var anki = AnkiSession()
+  @State private var showAnki = false
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
   @State private var englishStore: LocalDictionary?
@@ -46,6 +49,13 @@ struct NewCardView: View {
           Section {
             ContextPhoto(data: $draft.photo, busy: $photoBusy, error: $error)
               .disabled(busy)
+            if draft.photo != nil, let preset = anki.active(language) {
+              Label(
+                preset.photo.map { "Send photo to Anki · " + $0 } ?? "Photo stays on iPhone",
+                systemImage: preset.photo == nil ? "iphone" : "photo"
+              )
+              .font(.footnote).foregroundStyle(.secondary)
+            }
           }
           Section {
             SentenceControl(data: $draft.recording, error: $error, audio: audio)
@@ -120,6 +130,13 @@ struct NewCardView: View {
             Button("Clear", systemImage: "xmark") { discard = true }
               .disabled(busy)
           }
+          Button("Anki", systemImage: "arrow.triangle.2.circlepath") {
+            audio.stopPlaying()
+            focused = nil
+            showAnki = true
+          }
+          .disabled(busy || !anki.ready)
+          .accessibilityHint("Set up Anki, choose presets and review the outbox")
           Button("Library", systemImage: "tray") {
             audio.stopPlaying()
             focused = nil
@@ -142,6 +159,11 @@ struct NewCardView: View {
             }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
         }
       }
+      .task { await anki.restore(in: context) }
+      .onChange(of: scenePhase) {
+        if scenePhase == .active, anki.ready { anki.requestSync(in: context) }
+      }
+      .sheet(isPresented: $showAnki) { AnkiSettingsView(session: anki) }
       .sheet(isPresented: $sentenceEditor) {
         SentenceEditor(draft: draft) { text, word in
           confirmation = nil
@@ -278,13 +300,21 @@ struct NewCardView: View {
         Button("Finish Later") { save(finishing: false) }
           .frame(minHeight: 44).disabled(busy)
       }
+      if let preset = anki.active(language) {
+        Button {
+          showAnki = true
+        } label: {
+          Label("Anki · \(preset.deck) · \(preset.name)", systemImage: "tray.and.arrow.up")
+            .font(.footnote).lineLimit(1)
+        }.disabled(busy)
+      }
       Button {
         save(finishing: true)
       } label: {
         Text("Add Card").font(.headline).frame(maxWidth: .infinity, minHeight: 24)
       }
       .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-      .disabled(draft.term.isEmpty || busy)
+      .disabled(draft.term.isEmpty || busy || !anki.ready)
     }
     .padding(.horizontal, 20).padding(.vertical, 8)
     .background(Color(uiColor: .systemGroupedBackground))
@@ -346,11 +376,17 @@ struct NewCardView: View {
 
   private func save(finishing: Bool) {
     do {
+      let sources = audioSources.ids(for: draft.language)
+      let export = finishing ? try anki.export(draft, sources: sources) : nil
       try LocalCard.save(
-        draft, finishing: finishing, replacing: editing,
-        sources: audioSources.ids(for: draft.language), in: context)
+        draft, finishing: finishing, replacing: editing, sources: sources, export: export,
+        in: context)
+      if export != nil { anki.requestSync(in: context) }
       reset()
-      confirmation = finishing ? "Card saved on this iPhone" : "Draft saved in Library"
+      confirmation =
+        !finishing
+        ? "Draft saved in Library"
+        : (export == nil ? "Card saved on this iPhone" : "Saved for Anki")
       UIAccessibility.post(notification: .announcement, argument: confirmation)
     } catch {
       self.error = "Couldn't save. \(error.localizedDescription)"

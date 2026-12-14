@@ -78,7 +78,9 @@ private func note(at time: Double = 1) -> CapturedNote {
   #expect(try Data(contentsOf: saved) == bytes)
   try FileManager.default.removeItem(at: saved)
   let missing = captured
-  await #expect(throws: StorageError.missingMedia(file)) { try await reopened.enqueue(missing) }
+  await #expect(throws: StorageError.missingMedia(.audio(file))) {
+    try await reopened.enqueue(missing)
+  }
 }
 
 @Test func staleQueueSnapshotsCannotUndoEditsOrDiscards() async throws {
@@ -142,7 +144,7 @@ private func note(at time: Double = 1) -> CapturedNote {
   #expect(try await store.history().isEmpty)
   try await store.discard(id: second.id)
   #expect(try await store.prune(orphanedBefore: .now) == 1)
-  #expect(throws: StorageError.missingMedia(shared)) { try store.media.url(for: shared) }
+  #expect(throws: StorageError.missingMedia(.audio(shared))) { try store.media.url(for: shared) }
   #expect(try Data(contentsOf: unrelated) == Data([3]))
   #expect(try Data(contentsOf: store.media.url(for: recent)) == Data([1, 2]))
 }
@@ -170,4 +172,25 @@ private func note(at time: Double = 1) -> CapturedNote {
   #expect(try await reopened.item(id: uncertain.id)?.state == .needsVerification(expectedID: 42))
   try await reopened.requeue(id: duplicate.id)
   #expect(try await reopened.item(id: duplicate.id)?.state == .pending)
+}
+
+@Test func photoCleanupKeepsReferencedJPEGsAcrossReopen() async throws {
+  let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let app = try SQLiteOutbox(directory: root)
+  #expect(throws: StorageError.invalidJPEG) { try app.media.saveJPEG(Data([1, 2, 3])) }
+  let photo = PhotoAttachment(
+    field: "Photo", id: try app.media.saveJPEG(Data([0xff, 0xd8, 0xff, 0xd9])))
+  var captured = note()
+  captured.draft.photo = photo
+  try await app.enqueue(captured)
+  let file = try app.media.url(for: photo.file)
+  try FileManager.default.setAttributes(
+    [.modificationDate: Date.distantPast], ofItemAtPath: file.path)
+  let reopened = try SQLiteOutbox(directory: root)
+  #expect(try await reopened.prune(orphanedBefore: .now) == 0)
+  #expect(try reopened.media.url(for: photo.file) == file)
+  try await reopened.discard(id: captured.id)
+  #expect(try await reopened.prune(orphanedBefore: .now) == 1)
+  #expect(throws: StorageError.missingMedia(photo.file)) { try app.media.url(for: photo.file) }
 }

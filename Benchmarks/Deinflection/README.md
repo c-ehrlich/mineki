@@ -1,8 +1,9 @@
 # Japanese dictionary recovery benchmark
 
-See the [three-engine lookup comparison](Competition.md) for ranking, unchanged
-words, the new blind check, speed and reproducible commands. The original
-coverage gates below still run independently.
+See the [latest lookup refinements](Refinements.md) for the Wikipedia
+evaluation, paired comparisons and cache timings. The [initial three-engine
+comparison](Competition.md) defines the ranking and unchanged-word metrics.
+The original coverage gates below still run independently.
 
 The Swift package generated **every listed spelling** from the full span
 on each suite, including the new blind Japanese PUD check. JMdict cannot

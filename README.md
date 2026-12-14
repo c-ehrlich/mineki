@@ -30,12 +30,44 @@ word and definition. Edits in English Lookup only affect the lookup. Use Add Sen
 - **Add Card** requires a word. It saves locally and clears the form for the
   next word. Use the tray to review cards or swipe to delete.
 - Use either save action before closing the app. The current form is in memory.
-  Saved cards and media live in a local SwiftData library separate from the
-  Anki outbox. The app can sync word audio. Sending cards to Anki from this
-  library is still to come.
+  Only new cards finished with an active mining preset also enter the Anki
+  outbox. Deleting a library copy leaves its Anki delivery unchanged.
 
 Run the app tests with Product → Test. Use a physical iPhone to check camera
 capture and microphone quality. In Simulator, use Photo Library to try a photo.
+
+### Connect to Anki
+
+1. Open Anki on your laptop with AnkiConnect enabled. Tap the sync arrows
+   in **New Card** and enter the private HTTPS URL for AnkiConnect plus
+   its API key if configured. The connection is saved in Keychain after
+   Mineki verifies the API and downloads the deck and note type catalog.
+   For Simulator testing, run `python3 Tools/mock_anki.py` on the Mac,
+   then tap **Use Local Mock Server** and **Connect to Anki**.
+2. Open a language under **Mining presets** and choose **New Preset**.
+   Name the preset, choose a deck and note type, then map the word and
+   meaning to separate fields. Optionally map word audio and sentence audio.
+   **Context Photo** defaults to **On iPhone**. Choose a dedicated field
+   to send photos to Anki, or select the meaning field to put the photo
+   below the definitions. In the mock, try Thai → Vocabulary with Word,
+   Meaning, Photo, Audio and Recording.
+   Tap **Save & Use**. Switch back to **Save on iPhone only** at any time.
+3. Add a card. The selected definitions and typed meaning share a field
+   with line breaks. Mineki copies mapped photos and sentence recordings
+   into the outbox. Mapped pronunciation uses the ordered sources
+   selected when the card was saved. Changes to the library copy do not
+   change a queued note.
+4. Mineki tries to deliver when a card is queued, the app becomes active,
+   or connectivity returns. Open **Anki → Outbox** to check pending notes,
+   retry blocked notes, send without a missing pronunciation, or swipe to
+   remove an unsent note. **Sync Now** retries manually. Use **Refresh Decks
+   and Note Types** after changing the desktop collection.
+
+The local SwiftData save includes a snapshot of the mapped note and its
+delivery UUID. Mineki clears that snapshot after SQLite acknowledges the
+same UUID. A restart between these writes resumes the transfer. Each server
+URL gets a separate database and media directory. Finish or remove pending
+notes before disconnecting.
 
 ### Choose a word from a sentence
 
@@ -101,8 +133,8 @@ and zlib headers (`libsqlite3-dev` and `zlib1g-dev` on Debian).
 
 The package implements note composition, SQLite storage, shared media,
 AnkiConnect discovery and delivery. WordAudio provides the desktop lookup
-client and a resolver for delivery. The share extension and app integration
-with delivery are still to come.
+client and a resolver for delivery. The Dictionaries module imports Yomitan v3 text
+entries and form links for local lookup. The share extension is still to come.
 
 ## Modules
 
@@ -190,29 +222,29 @@ to exercise the rules offline.
   failures leave outstanding requests retryable. A definite missing match
   should let the user choose another clip or send without it. Other notes can
   proceed.
-- Render sound markers only when preparing the Anki payload. Persisting those
-  markers in the draft would append them again on retry.
+- Render sound markers and image tags only when preparing the Anki payload
+  so retries never append them twice.
 
 ## Setup and delivery
 
-Open `SQLiteOutbox(directory:)` in the app and extension using the same App
-Group directory. Each has its own connection. The store manages a versioned
-database and a `Media` directory. Use a separate directory for mock data so
-test notes cannot end up in a real collection.
+The app opens `SQLiteOutbox(directory:)` under Application Support.
+The store manages a versioned database and a `Media` directory. A future
+share extension will need the store in a shared App Group container.
 
 1. Construct an `AnkiConnection` with the laptop endpoint and optional API key.
    Call `connection.client(media: store.media)`, then `checkConnection()` and
    `DeliveryWorker.refreshCatalog()`. Only complete catalogs replace the cache.
    On Apple platforms use `KeychainConnectionStore(profile: .laptop)` to save
-   and load the connection. Use `.development` for the mock. Both use
+   and load the connection. Simulator builds use `.development`. Both use
    device-local Keychain items available when unlocked.
 2. Save profiles and named mining presets with `saveSettings(_:)`. Compose
    offline using the cached catalog. Each draft keeps its own deck, note type
-   and mapped fields. Save recordings with `store.media.save` before enqueueing.
+   and mapped fields. Before enqueueing, save recordings with `store.media.save`
+   and context photos with `store.media.saveJPEG`.
 3. Keep one `SyncCoordinator(worker:)` for the active connection. Call
    `startMonitoring()` for network changes on Apple platforms and `sync()` on
    foreground, enqueue or manual retry. Call `stop()` before switching connections.
-   These hooks still need wiring into the iOS app. The coordinator checks for
+   The coordinator checks for
    work before contacting Anki. Use `refreshCatalog()` for setup and manual refresh.
 4. A delivery pass syncs the laptop, refreshes metadata, checks duplicates,
    uploads files and adds notes in capture order. A successful final sync
@@ -237,7 +269,7 @@ Interrupted adds are checked by delivery tag. If the tag is ambiguous or a
 known desktop ID disappears, fix it in Anki and sync again. Mineki only
 rechecks the tag for those notes.
 
-Call `prune(orphanedBefore:)` to remove old managed audio files with no
+Call `prune(orphanedBefore:)` to remove old managed audio files and JPEGs with no
 remaining references. Files modified within the last day are protected.
 Pass `confirmedBefore:` explicitly to expire history by confirmation time.
 No history expires by default. Version 1 databases get a fresh retention
