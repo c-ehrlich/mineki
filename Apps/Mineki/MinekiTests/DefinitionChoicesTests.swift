@@ -14,6 +14,47 @@ struct DefinitionChoicesTests {
       definitions: lines.map { Definition(dictionary: source, html: $0) })
   }
 
+  @Test func minedWordFollowsTheFirstCheckedEntryAndResetsOnEdit() throws {
+    let profile = LanguageProfile(language: .japanese, dictionaryIDs: ["test"])
+    func entry(_ expression: String, _ reading: String, _ meaning: String) -> LookupEntry {
+      LookupEntry(
+        profile: profile, word: Word(expression: expression, reading: reading),
+        definitions: [Definition(dictionary: "test", html: meaning)])
+    }
+    let see = entry("見る", "みる", "see")
+    let examine = entry("診る", "みる", "examine")
+    var draft = CardDraft(
+      language: .japanese, word: "みた", sentence: "医者がみた。",
+      choices: DefinitionChoices(entries: [see, examine]))
+    draft.choices.toggle(draft.choices.groups[1])
+    #expect(draft.minedWord == see.word)
+    draft.choices.toggle(draft.choices.groups[0])
+    #expect(draft.minedWord == examine.word)
+
+    let container = try ModelContainer(
+      for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let context = container.mainContext
+    try LocalCard.save(draft, finishing: false, replacing: nil, in: context)
+    let card = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
+    #expect(card.word == "みた")
+    #expect(card.content.minedWord == examine.word)
+    try LocalCard.save(
+      card.content, finishing: true, replacing: card, sources: ["test"], in: context)
+    #expect(card.word == "診る")
+    #expect(card.reading == "みる")
+    #expect(card.sentence == draft.sentence)
+    guard case .automatic(let query) = card.audioRequest else {
+      Issue.record("Expected a pronunciation request")
+      return
+    }
+    #expect(query.word == examine.word)
+    draft.choices.toggle(draft.choices.groups[1])
+    #expect(draft.selected.isEmpty)
+    #expect(draft.minedWord == see.word)
+    draft.changeLookup(word: " 手入力 ", language: .japanese)
+    #expect(draft.minedWord == Word(expression: "手入力"))
+  }
+
   @Test func multiSourceDefaultsAndIndividualLines() {
     let a = entry("A", ["raise", "move up"])
     let b = entry("B", ["raise", "give a ride"])

@@ -79,6 +79,14 @@ struct CardDraft: Equatable {
   var wantsWordAudio = true
 
   var term: String { word.trimmingCharacters(in: .whitespacesAndNewlines) }
+  /// The search text stays editable. The first checked entry determines the
+  /// card, or the top match if the user only wants a custom definition.
+  var minedWord: Word {
+    let match = choices.checked.first(where: { !$0.word.isEmpty }) ?? choices.groups.first?.first
+    guard let match, !match.word.isEmpty else { return Word(expression: term) }
+    return Word(expression: match.word, reading: match.reading)
+  }
+
   var hasContent: Bool {
     !term.isEmpty || !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       || !meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -111,6 +119,7 @@ final class LocalCard {
   var isDraft = true
   var language = StudyLanguage.thai.rawValue
   var word = ""
+  var reading: String?
   var sentence = ""
   var selected: [String] = []
   var selectedLines: Data?
@@ -146,7 +155,8 @@ final class LocalCard {
     else { return nil }
     let profile = LanguageProfile(
       language: language.tag, dictionaryIDs: [], audioSourceIDs: sources)
-    return profile.pronunciationQuery(for: Word(expression: word)).map(WordAudioRequest.automatic)
+    let headword = Word(expression: word, reading: reading)
+    return profile.pronunciationQuery(for: headword).map(WordAudioRequest.automatic)
   }
 
   @MainActor
@@ -186,7 +196,9 @@ final class LocalCard {
     card.isDraft = !finishing
     card.pendingExport = finishing ? export : nil
     card.language = draft.language.rawValue
-    card.word = draft.term
+    let word = finishing ? draft.minedWord : Word(expression: draft.term)
+    card.word = word.expression
+    card.reading = word.reading
     card.sentence = draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
     card.selected = draft.selected
     card.selectedLines = lines

@@ -39,6 +39,13 @@ text appears once on the saved card. English Lookup uses the same controls.
 Tap **Use on Card** there to apply your choices. Use **Add Sentence Text**
 to save the sentence.
 
+**Add Card** saves the headword and reading of the first checked entry.
+For example, searching for 食べた saves 食べる with the reading たべる.
+The sentence keeps 食べた. Anki uses the same headword and reading for
+`{{ word }}`, `{{ reading }}` and pronunciation lookup. If you clear all the
+definitions, the top match supplies the headword. With no match, Mineki
+keeps the word you typed. **Finish Later** keeps the original search text.
+
 - **Finish Later** saves a draft even if you only have a photo or recording.
   Open the tray, select a draft and tap **Resume Draft** to continue.
 - **Add Card** requires a word. It saves locally and clears the form for the
@@ -422,6 +429,17 @@ A catalog file has this shape.
   }
 }
 ```
+
+### Offline capture and delivery test
+
+On a Mac with Xcode, run
+`python3 -B Tools/test_offline_delivery.py <simulator-UDID>`. The runner
+uses a separate test app and a temporary loopback port. Its first launch
+mines 食べた with the server offline, queues the note and exits. The second
+launch syncs with a mock that accepts the note but returns HTTP 503. The
+test checks for a single note, the original sentence, selected meaning,
+headword and reading, the ordered pronunciation request and the hashes
+of all three media files. The mock pronunciation is test data.
 
 Run `swift test --filter interruptedDelivery` for the recovery scenarios.
 Tests bind ephemeral ports and leave any manual development server alone.
