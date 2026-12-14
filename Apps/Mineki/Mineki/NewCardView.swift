@@ -8,6 +8,9 @@ struct NewCardView: View {
   @AppStorage("studyLanguage") private var language = StudyLanguage.thai
   var audioSources = AudioSources()
   @State private var draft = CardDraft()
+  @State private var pendingSentence: String?
+  @State private var restored = false
+  @State private var recoveryReady = false
   @Environment(\.scenePhase) private var scenePhase
   @State private var anki = AnkiSession()
   @State private var showAnki = false
@@ -44,12 +47,26 @@ struct NewCardView: View {
             && dictionaries.usesSamples(draft.language)))
     )
   }
+  private var recoveryDraft: CardDraft {
+    var copy = draft
+    if let pendingSentence { copy.sentence = pendingSentence }
+    return copy
+  }
+
   private var busy: Bool { audio.busy || photoBusy }
 
   var body: some View {
     NavigationStack {
       ScrollViewReader { reader in
         List {
+          if restored {
+            HStack {
+              Label("Draft restored", systemImage: "arrow.counterclockwise")
+              Spacer()
+              Button("Dismiss", systemImage: "xmark") { restored = false }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
+            }.foregroundStyle(.secondary)
+          }
           Section {
             ContextPhoto(data: $draft.photo, busy: $photoBusy, error: $error)
               .disabled(busy)
@@ -178,11 +195,14 @@ struct NewCardView: View {
       }
       .task { await anki.restore(in: context) }
       .onChange(of: scenePhase) {
+        if scenePhase != .active { autosave() }
         if scenePhase == .active, anki.ready { anki.requestSync(in: context) }
       }
       .sheet(isPresented: $showAnki) { AnkiSettingsView(session: anki) }
-      .sheet(item: $sentenceEditor) { mode in
-        SentenceEditor(draft: draft, mode: mode) { text, selection in
+      .sheet(item: $sentenceEditor, onDismiss: { pendingSentence = nil }) { mode in
+        SentenceEditor(draft: draft, mode: mode, onEdit: { pendingSentence = $0 }) {
+          text, selection in
+          pendingSentence = nil
           confirmation = nil
           draft.applySentence(text, selection: selection)
         }
@@ -197,7 +217,9 @@ struct NewCardView: View {
         }
       }
       .confirmationDialog("Clear this card?", isPresented: $discard, titleVisibility: .visible) {
-        Button(editing == nil ? "Clear Card" : "Discard Changes", role: .destructive) { reset() }
+        Button(editing == nil ? "Clear Card" : "Discard Changes", role: .destructive) {
+          discardDraft()
+        }
       } message: {
         Text(
           editing == nil
@@ -209,7 +231,8 @@ struct NewCardView: View {
       } message: {
         Text(error ?? "")
       }
-      .onAppear { draft.language = language }
+      .onAppear { restoreDraft() }
+      .onChange(of: recoveryDraft) { autosave() }
       .onChange(of: language) { update(word: draft.word) }
       .task(id: lookup) { await loadDefinitions() }
       .sensoryFeedback(.success, trigger: confirmation) { _, newValue in newValue != nil }
@@ -335,7 +358,41 @@ struct NewCardView: View {
     }
   }
 
+  private func restoreDraft() {
+    guard !recoveryReady else { return }
+    draft.language = language
+    do {
+      if let recovery = try EditorRecovery.current(in: context) {
+        draft = try recovery.draft()
+        language = draft.language
+        editing = recovery.original
+        restored = true
+      }
+      recoveryReady = true
+    } catch {
+      self.error = "Couldn’t restore the unfinished card. \(error.localizedDescription)"
+    }
+  }
+
+  private func autosave() {
+    guard recoveryReady else { return }
+    do {
+      try EditorRecovery.write(recoveryDraft, original: editing, in: context)
+    } catch {
+      self.error = "Couldn’t autosave this draft. \(error.localizedDescription)"
+    }
+  }
+
+  private func discardDraft() {
+    do {
+      try EditorRecovery.current(in: context)?.discard(in: context)
+      reset()
+    } catch { self.error = error.localizedDescription }
+  }
+
   private func reset() {
+    restored = false
+    pendingSentence = nil
     audio.stopPlaying()
     focused = nil
     draft = CardDraft(language: language)
@@ -348,7 +405,7 @@ struct NewCardView: View {
       let export = finishing ? try anki.export(draft, sources: sources) : nil
       try LocalCard.save(
         draft, finishing: finishing, replacing: editing, sources: sources, export: export,
-        in: context)
+        clearing: try EditorRecovery.current(in: context), in: context)
       if export != nil { anki.requestSync(in: context) }
       reset()
       confirmation =

@@ -184,7 +184,8 @@ final class LocalCard {
   @MainActor
   static func save(
     _ draft: CardDraft, finishing: Bool, replacing previous: LocalCard?,
-    sources: [String] = [], export: Data? = nil, in context: ModelContext
+    sources: [String] = [], export: Data? = nil, clearing recovery: EditorRecovery? = nil,
+    in context: ModelContext
   ) throws {
     guard draft.hasContent, !finishing || !draft.term.isEmpty else {
       throw CocoaError(.validationMissingMandatoryProperty)
@@ -192,6 +193,8 @@ final class LocalCard {
     let lines = try draft.choices.selection.map { try JSONEncoder().encode($0) }
     let card = previous ?? LocalCard()
     if previous == nil { context.insert(card) }
+    // Commit the saved card and retirement of the checkpoint atomically.
+    if let recovery { context.delete(recovery) }
     card.updatedAt = Date()
     card.isDraft = !finishing
     card.pendingExport = finishing ? export : nil
