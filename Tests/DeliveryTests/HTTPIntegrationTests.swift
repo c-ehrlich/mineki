@@ -471,6 +471,22 @@
     }
   }
 
+  @Test func localhostClipsUseTheConfiguredServerAndRejectOtherHosts() async throws {
+    try await withServer { server in
+      let desktop = try LocalAudioServer(endpoint: server.endpoint, verifyBeforeLookup: true)
+      let profile = LanguageProfile(language: .thai, dictionaryIDs: [], audioSourceIDs: ["forvo"])
+      let query = try #require(profile.pronunciationQuery(for: Word(expression: "แมว")))
+      try await server.configure(fault: "localhost")
+      let clip = try #require(try await desktop.fetch(.automatic(query)))
+      #expect(clip.format == .mp3)
+      #expect(clip.data == Data("abc".utf8))
+      try await server.configure(fault: "remote")
+      await #expect(throws: LocalAudioServer.Failure.invalidResponse) {
+        try await desktop.fetch(.automatic(query))
+      }
+    }
+  }
+
   @Test func desktopAudioUsesOrderedSourcesAndEscapesReadings() async throws {
     try await withServer { server in
       let desktop = try LocalAudioServer(endpoint: server.endpoint)

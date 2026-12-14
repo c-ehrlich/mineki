@@ -120,8 +120,10 @@ class Handler(BaseHTTPRequestHandler):
                 "opus": ["forvo/only.opus"],
                 "bad": ["forvo/%2e%2e/cat.mp3"],
             }.get(query["term"][0], [])
+            host = {"localhost": "localhost", "remote": "localhost.example"}.get(
+                db.fault, "127.0.0.1")
             self.reply(dict(type="audioSourceList", audioSources=[
-                dict(name="mock", url=f"http://127.0.0.1:5050/{path}") for path in paths
+                dict(name="mock", url=f"http://{host}:5050/{path}") for path in paths
             ]))
         elif unquote(url.path) in ("/forvo/คนหนึ่ง/แมว.mp3", "/nhk16/cat.m4a", "/nhk16/eat.m4a"):
             body = b"abc"

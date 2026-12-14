@@ -94,7 +94,8 @@ public struct LocalAudioServer: Sendable {
       var unsupported = false
       for entry in listing.audioSources {
         guard let parts = URLComponents(string: entry.url), parts.scheme == "http",
-          parts.host == "127.0.0.1", parts.user == nil, parts.password == nil,
+          parts.host == "127.0.0.1" || parts.host == "localhost",
+          parts.user == nil, parts.password == nil,
           parts.query == nil, parts.fragment == nil
         else { throw Failure.invalidResponse }
         let path = parts.path.dropFirst()
