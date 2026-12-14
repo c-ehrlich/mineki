@@ -58,13 +58,17 @@ package struct AdaptiveArchive: Codable {
 struct ProfileSelector: Sendable {
   let weights: [Int8]
 
-  func prefersAlternate(_ text: String) -> Bool {
+  enum Choice { case primary, combined, alternate }
+
+  func choice(for text: String) -> Choice {
     var keys: [Int] = []
     AdaptiveArchive.features(text, into: &keys)
-    // Match training's square-root length normalization. The primary profile
-    // wins close calls, including empty input or a zero score.
     let score = keys.reduce(0) { $0 + Int(weights[$1]) }
-    // The selector stores 16 units per logit. See AdaptiveBenchmark.md for calibration.
-    return Double(score) < -7 * 16 * sqrt(Double(keys.count))
+    guard score != 0 else { return .primary }
+    // Training normalizes by the square root of the number of features.
+    // The selector stores 16 units per logit. See TransferBenchmark.md.
+    let scale = 16 * sqrt(Double(keys.count))
+    if Double(score) < -7 * scale { return .alternate }
+    return Double(score) < 2 * scale ? .combined : .primary
   }
 }

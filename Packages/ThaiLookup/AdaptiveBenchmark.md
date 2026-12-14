@@ -1,5 +1,8 @@
 # One Thai lookup model for mixed sources
 
+These results describe the initial selector in PR #24. See the
+[follow-up comparison](TransferBenchmark.md) for the current ranking rule.
+
 With one fixed archive and no source labels at inference, adaptive ranking
 got **1,276,807 of 1,495,598** midpoint taps right (85.37%). The earlier
 [pooled model](FictionBenchmark.md) got 82.96% and a fixed TUD profile got

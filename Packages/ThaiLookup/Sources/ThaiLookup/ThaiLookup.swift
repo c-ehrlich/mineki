@@ -37,10 +37,11 @@ public struct ThaiLookup: Sendable {
   private var byKey: [String: Int] = [:]
   private var terms: [ThaiTerm] = []
   private let primary: Ranking
-  private let alternate: (selector: ProfileSelector, ranking: Ranking)?
+  private let alternate: (selector: ProfileSelector, ranking: Ranking, support: [Int])?
 
   /// Load an offline, two-profile ranker. Both profiles share the same
-  /// dictionary trie and candidate set. The first profile wins uncertain cases.
+  /// dictionary trie and candidate set. For uncertain inputs the second profile
+  /// contributes boundary and frequency evidence to the first profile’s ranking.
   public init(_ entries: [ThaiTerm], adaptiveModel: Data) throws {
     let archive = try AdaptiveArchive.decode(adaptiveModel)
     self.init(
@@ -109,7 +110,15 @@ public struct ThaiLookup: Sendable {
         terms: terms, priors: priors, compounds: compounds,
         evidence: adaptive.alternate.counts,
         model: ThaiBoundaryModel(quantized: adaptive.alternate.weights))
-      alternate = (ProfileSelector(weights: adaptive.selector.map { Int8(bitPattern: $0) }), rank)
+      let selector = ProfileSelector(weights: adaptive.selector.map { Int8(bitPattern: $0) })
+      // The second corpus can distinguish a common standalone word from
+      // a spelling usually split into several words, even off the best path.
+      let support = terms.map { term -> Int in
+        guard let counts = adaptive.alternate.counts[term.spelling] else { return 0 }
+        let odds = (Double(counts.whole) + 1) / (Double(counts.split) + 1)
+        return Int((8 * log(odds)).rounded())
+      }
+      alternate = (selector, rank, support)
     } else {
       alternate = nil
     }
@@ -117,12 +126,9 @@ public struct ThaiLookup: Sendable {
 
   /// Build once per sentence. Hints are optional original UTF-16 word ranges.
   public func analyze(_ text: String, hints: [Range<Int>] = []) -> ThaiAnalysis {
-    let ranking: Ranking
-    if let alternate, alternate.selector.prefersAlternate(text) {
-      ranking = alternate.ranking
-    } else {
-      ranking = primary
-    }
+    let choice = alternate?.selector.choice(for: text) ?? .primary
+    let ranking = choice == .alternate ? alternate?.ranking ?? primary : primary
+    let backup = choice == .combined ? alternate : nil
     let letters = units(text)
     let boundaries = Set(hints)
     var graph = [[Edge]](repeating: [], count: letters.count)
@@ -177,6 +183,7 @@ public struct ThaiLookup: Sendable {
     }
 
     let scores = ranking.model?.score(text)
+    let secondary = backup?.ranking.model?.score(text)
     var candidates: [Candidate] = []
     var supported = Set<Range<Int>>()
     var competitive = Set<Range<Int>>()
@@ -200,6 +207,11 @@ public struct ThaiLookup: Sendable {
         if let scores {
           rank +=
             scores.adjustment(range) + ranking.compoundAdjustments[edge.id, default: 0]
+        }
+        if let secondary, let backup {
+          // Only the primary model supplies the path and confidence checks.
+          // Give the second boundary prediction a smaller vote on close calls.
+          rank += backup.support[edge.id] + Int((Double(secondary.adjustment(range)) / 4).rounded())
         }
         candidates.append(Candidate(range, term.spelling, exact ? .exact : .normalized, rank))
         if end < n && letters[end].letter == "ๆ" && letters[end - 1].letter != "ๆ" {

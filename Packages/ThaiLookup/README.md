@@ -116,14 +116,17 @@ let choices = adaptive.analyze(text).matches(.tap(offset))
 ```
 
 The archive contains both sets of counts and boundary weights. A small classifier
-chooses one ranking per input using the original text. Both rankings share one
-dictionary index. The caller still supplies all spellings, senses and variants.
+selects a profile for each input using the original text. When the choice is
+uncertain, the alternate profile also contributes to the primary ranking.
+Both rankings share one dictionary index. The caller still supplies all
+spellings, senses and variants.
 A malformed archive throws during initialization. Keep the plain initializer
 available if loading fails. No archive ships in this package.
 
-See [adaptive ranking results and training](AdaptiveBenchmark.md) for where this
-helps and where a fixed profile wins. Short excerpts can lack enough evidence
-to trigger a switch. The existing initializers never switch automatically.
+Existing adaptive archives work without retraining. See the
+[latest transfer results](TransferBenchmark.md) and
+[archive training instructions](AdaptiveBenchmark.md). Short excerpts can lack
+enough evidence to trigger a switch. The existing initializers never switch automatically.
 
 ## Tests and benchmark
 
