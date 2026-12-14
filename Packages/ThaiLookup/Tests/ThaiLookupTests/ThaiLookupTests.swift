@@ -304,3 +304,108 @@ func standaloneCompounds(_ word: String) {
     }
   }
 }
+
+@Test func unrecognizedThaiNeighborsBlockConfidenceButPreserveTheSuggestion() throws {
+  let lookup = index("เบอร์|ซื้อ|อ่าน")
+  for text in ["อูเบอร์", "เบอร์ก", "อูเบอร์ก"] {
+    let span = try range("เบอร์", in: text)
+    let analysis = lookup.analyze(text, hints: [span])
+    #expect(analysis.matches(.tap(span.lowerBound)).first?.headword == "เบอร์")
+    #expect(analysis.supportedMatch(.tap(span.lowerBound)) == nil)
+    #expect(analysis.supportedMatch(.selection(span))?.headword == "เบอร์")
+  }
+  for text in ["ซื้อเบอร์", "เบอร์อ่าน", "📞เบอร์15", " เบอร์!"] {
+    let span = try range("เบอร์", in: text)
+    let analysis = lookup.analyze(text, hints: [span])
+    #expect(analysis.supportedMatch(.tap(span.lowerBound))?.range == span)
+  }
+}
+
+@Test func implausibleCrossingsDoNotVetoWordBoundaryAgreement() throws {
+  let text = "อ่านหนังสือ"
+  let span = try range("อ่าน", in: text)
+  // The crossing spelling leaves unknown fragments on both sides.
+  let analysis = index("อ่าน|หนังสือ|นห").analyze(text, hints: [span])
+  #expect(analysis.matches(.tap(span.upperBound - 1)).contains { $0.headword == "นห" })
+  #expect(analysis.supportedMatch(.tap(span.upperBound - 1))?.range == span)
+}
+
+@Test func spellingLinksDoNotCrowdOutAlternativeSpans() {
+  let terms = [ThaiTerm("เข้า", variants: ["ข้าว"]), ThaiTerm("ข้าว"), ThaiTerm("เข้าร่วม")]
+  let text = "เข้าร่วม"
+  let analysis = ThaiLookup(terms).analyze(text)
+  let tapped = analysis.matches(.tap(0))
+  #expect(tapped.map(\.headword) == ["เข้าร่วม", "เข้า", "ข้าว"])
+  #expect(analysis.matches(.selection(0..<4)).prefix(2).map(\.headword) == ["เข้า", "ข้าว"])
+  let redirect = ThaiLookup([
+    ThaiTerm("มั้ย", tags: [], variants: ["ไหม"]), ThaiTerm("ไหม"), ThaiTerm("ย"),
+  ])
+  #expect(redirect.analyze("มั้ย").matches(.tap(3)).map(\.headword) == ["มั้ย", "ไหม", "ย"])
+}
+
+@Test func corpusEvidenceBreaksTiesWithoutChangingSelections() throws {
+  let entries = ["ตา", "ตาก", "กลม", "ลม"].map { ThaiTerm($0) }
+  let text = "ตากลม"
+  let common = ThaiEvidence(whole: 60_000, split: 0, fragment: 0)
+  let rare = ThaiEvidence(whole: 1, split: 0, fragment: 400)
+  let left = ThaiLookup(entries, evidence: ["ตาก": common, "กลม": rare]).analyze(text)
+  let right = ThaiLookup(entries, evidence: ["กลม": common, "ตาก": rare]).analyze(text)
+  #expect(left.matches(.tap(2)).first?.headword == "ตาก")
+  #expect(right.matches(.tap(2)).first?.headword == "กลม")
+  #expect(left.matches(.selection(2..<5)).first?.headword == "กลม")
+  #expect(right.matches(.selection(0..<3)).first?.headword == "ตาก")
+  let plain = ThaiLookup(entries).analyze(text)
+  let absent = ThaiLookup(entries, evidence: ["ตากลม": common]).analyze(text)
+  #expect(absent.matches(.tap(2)) == plain.matches(.tap(2)))
+  for p in 0..<text.utf16.count {
+    let expected = plain.matches(.tap(p))
+    for analysis in [left, right] {
+      let hits = analysis.matches(.tap(p))
+      #expect(hits.count == expected.count && hits.allSatisfy(expected.contains))
+    }
+  }
+}
+
+@Test func wholeAndSplitEvidenceRespectExplicitInput() throws {
+  let entries = ["น้ำ", "ปลา", "น้ำปลา"].map { ThaiTerm($0) }
+  let common = ThaiEvidence(whole: 100_000, split: 0, fragment: 0)
+  let split = ThaiEvidence(whole: 0, split: UInt.max, fragment: UInt.max)
+  let data = try JSONEncoder().encode(["น้ำ": common, "ปลา": common, "น้ำปลา": split])
+  let evidence = try JSONDecoder().decode([String: ThaiEvidence].self, from: data)
+  let index = ThaiLookup(entries, evidence: evidence)
+  #expect(index.analyze("ซื้อน้ำปลา").matches(.tap(5)).first?.headword == "น้ำ")
+  #expect(index.analyze("น้ำปลา").matches(.tap(4)).first?.headword == "น้ำปลา")
+  let compound = ThaiLookup(entries, evidence: ["น้ำปลา": common, "น้ำ": split])
+  #expect(compound.analyze("ซื้อน้ำปลา").matches(.tap(5)).first?.headword == "น้ำปลา")
+}
+
+@Test func directNumeralAndComponentRemainAvailable() {
+  let lookup = ThaiLookup([
+    ThaiTerm("สิบ", tags: ["num"]), ThaiTerm("ห้า", tags: ["num"]), ThaiTerm("สิบห้า", tags: ["num"]),
+  ])
+  #expect(lookup.analyze("สิบห้า").matches(.tap(0)).map(\.headword) == ["สิบห้า", "สิบ"])
+}
+
+@Test func learnedContextCanDisambiguateTheSameTap() throws {
+  let entries = ["ตา", "ตาก", "กลม", "ลม"].map { ThaiTerm($0) }
+  let evidence = [
+    "ตาก": ThaiEvidence(whole: 60_000, split: 0, fragment: 0, contexts: ["<ง": 30, "<ี": -30]),
+    "กลม": ThaiEvidence(whole: 60_000, split: 0, fragment: 0, contexts: [">โ": 30]),
+  ]
+  let lookup = ThaiLookup(entries, evidence: evidence)
+  for (text, expected) in [("เขานั่งตากลมอยู่", "ตาก"), ("เธอมีตากลมโต", "กลม")] {
+    let offset = try range("กลม", in: text).lowerBound
+    let hits = lookup.analyze(text).matches(.tap(offset))
+    #expect(hits.first?.headword == expected)
+    #expect(Set(hits.map(\.headword)) == ["ตาก", "กลม"])
+  }
+}
+
+@Test func smallSampleAndExtremeWeights() throws {
+  let entries = ["ตา", "ตาก", "กลม", "ลม"].map { ThaiTerm($0) }
+  let text = "ตากลม"
+  let entry = ThaiEvidence(
+    whole: 1, split: 0, fragment: 0, contexts: ["< ": Int8.max, ">ล": Int8.min])
+  let tiny = ThaiLookup(entries, evidence: ["ตาก": entry]).analyze(text)
+  #expect(tiny.matches(.tap(2)) == ThaiLookup(entries).analyze(text).matches(.tap(2)))
+}

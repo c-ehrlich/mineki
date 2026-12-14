@@ -43,17 +43,26 @@ struct Counts: Encodable {
       String(format: "%6.2f", Double($0) * 100 / Double(total))
     }
     print(
-      name.padding(toLength: 22, withPad: " ", startingAt: 0), rates.joined(separator: " "), first,
+      name.padding(toLength: max(22, name.count), withPad: " ", startingAt: 0),
+      rates.joined(separator: " "), first,
       three, five, "OOV hits", falseOOV, "returned", returned, "candidates", candidates)
   }
 }
 
 func run() throws {
-  let args = CommandLine.arguments
+  var args = CommandLine.arguments
+  var evidence: [String: ThaiEvidence] = [:]
+  if let option = args.firstIndex(of: "--evidence"), option + 1 < args.count {
+    let url = URL(fileURLWithPath: args[option + 1])
+    evidence = try JSONDecoder().decode([String: ThaiEvidence].self, from: Data(contentsOf: url))
+    args.removeSubrange(option...option + 1)
+  }
   guard args.count >= 3,
     args.dropFirst(3).allSatisfy({ ["--all", "--errors", "--json"].contains($0) })
   else {
-    print("thai-benchmark TERMS.json SPLIT.jsonl [--all] [--errors] [--json]")
+    print(
+      "thai-benchmark TERMS.json SPLIT.jsonl [--all] [--errors] [--json] [--evidence EVIDENCE.json]"
+    )
     exit(2)
   }
   let json = args.contains("--json")
@@ -62,7 +71,7 @@ func run() throws {
     [ThaiTerm].self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
   let keys = Set(terms.map(\.spelling))
   let start = DispatchTime.now().uptimeNanoseconds
-  let index = ThaiLookup(terms)
+  let index = ThaiLookup(terms, evidence: evidence)
   if !json { print("index ms", Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6) }
   var counts: [String: Counts] = [:]
   var times: [UInt64] = []

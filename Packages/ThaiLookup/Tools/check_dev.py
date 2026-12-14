@@ -15,13 +15,17 @@ def verify(path, expected):
         raise SystemExit(f"Unexpected input revision for {path}. See README for pinned files.")
 
 
-def check(row):
-    if row["total"] != 17131 or row["indexed"] != 15857:
+def check(row, every_offset=False):
+    if every_offset:
+        queries, indexed, first, three, missing_hits = 75349, 65712, 58291, 65688, 8187
+    else:
+        queries, indexed, first, three, missing_hits = 17131, 15857, 14244, 15851, 1058
+    if row["total"] != queries or row["indexed"] != indexed:
         raise SystemExit("Development query set or lexicon changed")
-    for field, minimum in [("first", 14216), ("three", 15849), ("five", 15857)]:
+    for field, minimum in [("first", first), ("three", three), ("five", indexed)]:
         if row[field] < minimum:
             raise SystemExit(f"{field} regressed: {row[field]} < {minimum}")
-    if row["falseOOV"] > 1058:
+    if row["falseOOV"] > missing_hits:
         raise SystemExit("More missing targets produced suggestions")
     print("Development checks passed", row)
 
@@ -39,8 +43,10 @@ if __name__ == "__main__":
         args.split = "dev"
         args.compare = False
         prepare(args)
-        result = subprocess.check_output([
+        command = [
             "swift", "run", "-c", "release", "thai-benchmark", args.output / "terms.json",
             args.output / "dev.jsonl", "--json"
-        ], cwd=ROOT)
-        check(json.loads(result)["swift"])
+        ]
+        for flags in [[], ["--all"]]:
+            result = subprocess.check_output(command + flags, cwd=ROOT)
+            check(json.loads(result)["swift"], every_offset=bool(flags))

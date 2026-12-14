@@ -26,18 +26,23 @@ func weight(_ term: ThaiTerm, productivity: Int) -> Int {
   let tags = term.tags
   var score =
     -25 + min(tags.count, 4) * 2 + min(8, Int((2 * log1p(Double(productivity))).rounded()))
-  if tags.isEmpty && !key.hasPrefix("การ") && !key.hasPrefix("ความ") { score -= 40 }
+  if key.hasPrefix("การ") || key.hasPrefix("ความ") {
+    if key.utf16.count > 4 { score += 12 }
+  } else if tags.isEmpty {
+    score -= 20
+  }
+  if tags.contains("num") { score += 12 }
   if !tags.isEmpty && tags.allSatisfy({ ["char", "pref", "suf"].contains($0) }) { score -= 30 }
   if key.utf16.count == 1 { score -= 45 }
   if tags.contains("v") { score -= 5 }
   if tags.contains("name") { score += 8 }
   if auxiliaries.contains(key) { score += 45 }
-  if directionals.contains(key) { score += 20 }
-  if connectors.contains(key) { score += 32 }
+  if directionals.contains(key) { score += 24 }
+  if connectors.contains(key) { score += 30 }
   if modifiers.contains(key) { score += 25 }
   if particles.contains(key) { score += 45 }
-  if formative.contains(key) { score -= 10 }
-  if lexical.contains(key) { score += 30 }
+  if formative.contains(key) { score -= 5 }
+  if lexical.contains(key) { score += 50 }
   return score
 }
 
@@ -55,10 +60,11 @@ public struct ThaiAnalysis: Sendable {
   let candidates: [Candidate]
   let index: ThaiLookup
   let supported: Set<Range<Int>>
+  let competitive: Set<Range<Int>>
 
   /// Conservative alternative to taking the first suggestion. Require a full
-  /// selection or agreement between an unambiguous lexical span, the sentence
-  /// path and an OS word boundary. It is safe to abstain with no Apple hints.
+  /// selection or agreement between the sentence path and an OS word boundary.
+  /// Reject plausible overlaps and words bordering unknown Thai fragments.
   public func supportedMatch(_ focus: LookupFocus) -> ThaiMatch? {
     let hits = matches(focus)
     guard let top = hits.first, top.kind == .exact, index.hasDefinition(top.headword) else {
@@ -66,8 +72,13 @@ public struct ThaiAnalysis: Sendable {
     }
     if case .selection(let range) = focus { return top.range == range ? top : nil }
     guard supported.contains(top.range),
-      !hits.dropFirst().contains(where: {
-        $0.kind == .exact && $0.range != top.range && $0.range.count > 1
+      !hits.dropFirst().contains(where: { other in
+        guard other.kind == .exact, other.range != top.range, other.range.count > 1 else {
+          return false
+        }
+        // Keep genuine components. Ignore crossing fragments that would cost
+        // at least as much as leaving an entire grapheme unknown.
+        return top.range.contains(other.range) || competitive.contains(other.range)
       })
     else { return nil }
     return top
@@ -114,6 +125,7 @@ public struct ThaiAnalysis: Sendable {
       return x.headword < y.headword
     }
     var result: [ThaiMatch] = []
+    var related: [ThaiMatch] = []
     // A variant may already be an independently indexed spelling of the same span.
     var emitted: [Range<Int>: Set<String>] = [:]
     for hit in hits { emitted[hit.match.range, default: []].insert(hit.match.headword) }
@@ -122,9 +134,16 @@ public struct ThaiAnalysis: Sendable {
       result.append(m)
       for word in index.variants(of: m.headword) {
         guard emitted[m.range, default: []].insert(word).inserted else { continue }
-        result.append(ThaiMatch(range: m.range, headword: word, kind: .variant))
+        let variant = ThaiMatch(range: m.range, headword: word, kind: .variant)
+        // Keep redirect targets adjacent. If the word has its own definition,
+        // give alternative spans priority over cross-references.
+        if !selection && index.hasDefinition(m.headword) {
+          related.append(variant)
+        } else {
+          result.append(variant)
+        }
       }
     }
-    return result
+    return result + related
   }
 }

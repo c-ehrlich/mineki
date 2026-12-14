@@ -1,4 +1,7 @@
-# Thai tap lookup benchmark
+# Thai tap lookup benchmark at the initial merge
+
+These results describe the initial package at `7278a72`. See the
+[updated benchmark](CorpusBenchmark.md) for current ranking and confidence results.
 
 The primary metric is the fraction of queries where both the original UTF-16
 span and dictionary spelling match the annotated token. Missing dictionary
