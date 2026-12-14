@@ -12,6 +12,7 @@ import UIKit
 /// Tools/test_offline_delivery.py runs the same test in two separate app processes.
 @MainActor
 struct OfflineDeliveryTests {
+  private let manual = ProcessInfo.processInfo.environment["MINEKI_TEST_MANUAL"] == "1"
   private let sources = ["nhk16", "jpod"]
   private let sentence = "昨日、りんごを食べた。"
 
@@ -84,6 +85,13 @@ struct OfflineDeliveryTests {
       UIColor.orange.setFill()
       $0.fill(bounds)
     }
+    if manual { draft.pronunciation = try CaptureTests.silentRecording() }
+    let preview = try session.preview(draft, sources: sources)
+    #expect(
+      preview.fields.map(\.parts) == [
+        [.text("食べる")], [.text("たべる")], [.text("eat & enjoy\n" + sentence), .photo],
+        [manual ? .wordAudio : .pendingPronunciation, .sentenceAudio],
+      ])
     let data = try #require(try session.export(draft, sources: sources))
     try LocalCard.save(
       draft, finishing: true, replacing: nil, sources: sources, export: data, in: context)
@@ -106,20 +114,28 @@ struct OfflineDeliveryTests {
     #expect(session.active(.japanese) == nil)
     let pending = try #require(session.queue.first?.note)
     #expect(card.ankiID == pending.id)
-    #expect(pending.needsWordAudio)
+    #expect(pending.needsWordAudio == !manual)
     await session.sync(in: context)
     try #require(session.issue == nil)
     await session.sync(in: context)
     #expect(session.queue.isEmpty)
     #expect(session.history.map(\.note.id) == [pending.id])
-    #expect(card.wordAudio == Data("abc".utf8))
+    if manual {
+      let pronunciation = try #require(card.wordAudio)
+      #expect(SentenceAudio.duration(pronunciation) > 0)
+    } else {
+      #expect(card.wordAudio == Data("abc".utf8))
+    }
 
     let (data, _) = try await URLSession.shared.data(from: endpoint.appending(path: "state"))
     let state = try JSONDecoder().decode(Snapshot.self, from: data)
     #expect(
-      state.audioQueries == [
-        ["term": ["食べる"], "reading": ["たべる"], "sources": [sources.joined(separator: ",")]]
-      ])
+      state.audioQueries
+        == (manual
+          ? []
+          : [
+            ["term": ["食べる"], "reading": ["たべる"], "sources": [sources.joined(separator: ",")]]
+          ]))
     #expect(state.actions.filter { $0 == "addNote" }.count == 1)
     #expect(state.actions.filter { $0 == "storeMediaFile" }.count == 3)
     #expect(state.actions.contains("findNotes"))

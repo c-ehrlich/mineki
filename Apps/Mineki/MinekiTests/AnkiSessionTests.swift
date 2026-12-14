@@ -226,4 +226,39 @@ struct AnkiSessionTests {
     let automatic = try #require(try session.export(draft, sources: ["forvo"]))
     #expect(try JSONDecoder().decode(CardExport.self, from: automatic).note.needsWordAudio)
   }
+
+  @Test func previewUsesMappedFieldsInCatalogOrderWithoutWritingOrSendingMedia() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = try await offlineSession(root: root)
+    let store = try #require(session.store)
+    var layout = preset
+    layout.templates = [
+      "Word": "{{ word }}\n{{word_audio}}",
+      "Meaning": "{{photo}}\n{{definition}}\n{{sentence}}\n{{sentence_audio}}",
+      "Voice": "{{word_audio}}",
+    ]
+    try await session.setActive(layout, for: .thai)
+    var draft = CardDraft(
+      word: "แมว", sentence: "แมว & <word>", meaning: "<photo> & cat",
+      photo: Data([0xff, 0xd8, 0xff, 0xd9]), recording: Data([9]))
+    let preview = try session.preview(draft, sources: ["test"])
+    #expect(preview.fields.map(\.id) == catalog.noteTypes["Vocabulary"]?.fields)
+    #expect(
+      preview.fields.map(\.parts) == [
+        [.text("แมว"), .pendingPronunciation],
+        [.photo, .text("<photo> & cat\nแมว & <word>"), .sentenceAudio],
+        [], [.pendingPronunciation], [],
+      ])
+    draft.pronunciation = Data([1])
+    let manual = try session.preview(draft, sources: [])
+    #expect(manual.fields[0].parts == [.text("แมว"), .wordAudio])
+    #expect(manual.fields[3].parts == [.wordAudio])
+    draft.pronunciation = nil
+    draft.wantsWordAudio = false
+    #expect(try session.preview(draft, sources: ["test"]).fields[0].parts == [.text("แมว")])
+    #expect(try await store.outstanding().isEmpty)
+    let files = try #require(FileManager.default.enumerator(atPath: root.path))
+    #expect(!files.compactMap { $0 as? String }.contains { $0.contains("Media/") })
+  }
 }

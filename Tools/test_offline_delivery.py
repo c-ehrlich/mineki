@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("simulator_id", help="UDID of an available iOS simulator")
+    parser.add_argument("--manual", action="store_true", help="Use recorded pronunciation")
     args = parser.parse_args()
     destination = ["-destination", f"platform=iOS Simulator,id={args.simulator_id}"]
     derived = ROOT / ".build" / "offline-delivery"
@@ -35,7 +36,8 @@ def main():
     def phase(name, port):
         print(f"Running {name} in a fresh app process", flush=True)
         plan["MinekiTests"]["EnvironmentVariables"].update(
-            MINEKI_TEST_PHASE=name, MINEKI_TEST_PORT=str(port), MINEKI_TEST_RUN=run)
+            MINEKI_TEST_PHASE=name, MINEKI_TEST_PORT=str(port), MINEKI_TEST_RUN=run,
+            MINEKI_TEST_MANUAL="1" if args.manual else "0")
         test_run.write_bytes(plistlib.dumps(plan))
         try:
             subprocess.run([

@@ -14,6 +14,7 @@ struct NewCardView: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var anki = AnkiSession()
   @State private var showAnki = false
+  @State private var preview: AnkiPreview?
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
   @Environment(DictionaryLibrary.self) private var dictionaries
@@ -193,6 +194,9 @@ struct NewCardView: View {
         if scenePhase != .active { autosave() }
         if scenePhase == .active, anki.ready { anki.requestSync(in: context) }
       }
+      .sheet(item: $preview) { preview in
+        AnkiPreviewView(preview: preview, draft: draft)
+      }
       .sheet(isPresented: $showAnki) { AnkiSettingsView(session: anki) }
       .sheet(item: $sentenceEditor, onDismiss: { pendingSentence = nil }) { mode in
         SentenceEditor(draft: draft, mode: mode, onEdit: { pendingSentence = $0 }) {
@@ -323,8 +327,20 @@ struct NewCardView: View {
         Label(confirmation, systemImage: "checkmark.circle.fill")
           .foregroundStyle(.secondary).font(.subheadline)
       } else if draft.hasContent {
-        Button("Finish Later") { save(finishing: false) }
-          .frame(minHeight: 44).disabled(busy)
+        HStack(spacing: 28) {
+          Button("Finish Later") { save(finishing: false) }
+            .frame(minHeight: 44).disabled(busy)
+          if anki.active(language) != nil {
+            Button("Preview", systemImage: "eye") {
+              audio.stopPlaying()
+              do {
+                preview = try anki.preview(draft, sources: audioSources.ids(for: draft.language))
+              } catch { self.error = AnkiSession.message(error) }
+            }
+            .frame(minHeight: 44)
+            .disabled(busy || draft.term.isEmpty || completedLookup != lookup)
+          }
+        }
       }
       if let preset = anki.active(language) {
         Button {

@@ -50,9 +50,18 @@ keeps the word you typed. **Finish Later** keeps the original search text.
   Open the tray, select a draft and tap **Resume Draft** to continue.
 - **Add Card** requires a word. It saves locally and clears the form for the
   next word. Use the tray to review cards or swipe to delete.
-- Use either save action before closing the app. The current form is in memory.
-  Only new cards finished with an active mining preset also enter the Anki
-  outbox. Deleting a library copy leaves its Anki delivery unchanged.
+- Mineki autosaves the open editor on this iPhone. Reopening the app restores
+  text, checked meanings, the photo and completed recordings, including edits
+  in the sentence sheet. **Clear Card** discards the recovery copy.
+  **Discard Changes** leaves a resumed Library draft as it was.
+- Only cards finished with an active mining preset enter the Anki outbox.
+  Autosave and **Finish Later** never queue notes. Deleting a library copy
+  leaves its Anki delivery unchanged.
+
+[Restored editor](docs/screenshots/editor/recovery.png) ·
+[Record a word](docs/screenshots/editor/record-word.png) ·
+[Two recordings](docs/screenshots/editor/pronunciation.png) ·
+[Anki preview](docs/screenshots/editor/preview.png)
 
 Run the app tests with Product → Test. Use a physical iPhone to check camera
 capture and microphone quality. In Simulator, use Photo Library to try a photo.
@@ -87,6 +96,15 @@ same UUID. A restart between these writes resumes the transfer. Each server
 URL gets a separate database and media directory. Finish or remove pending
 notes before disconnecting.
 
+### Preview a card
+
+With an active preset and a word, tap **Preview** beside **Finish Later**.
+The preview uses the cached note type and the same templates as delivery.
+It shows fields in Anki order, including empty fields, photos and playable
+local recordings. **Word audio at sync** marks a pending pronunciation.
+Preview works offline and never writes media or queues a note. Desktop Anki
+applies its card layout and styles when you review.
+
 ### Anki field templates
 
 Each template fills one field of an existing Anki note type. Mineki leaves
@@ -118,7 +136,7 @@ displays that field. You can reuse a placeholder in several fields.
 | `{{ definition }}` | Selected definitions followed by the typed meaning |
 | `{{ sentence }}` | Typed or transcribed sentence |
 | `{{ photo }}` | Context photo |
-| `{{ word_audio }}` | Pronunciation from the selected sources, if requested |
+| `{{ word_audio }}` | Your pronunciation recording or, if requested, audio from the selected sources |
 | `{{ sentence_audio }}` | Sentence recording |
 | `{{ reading }}` | Reading when the lookup supplies one. Sample entries have none. |
 
@@ -179,6 +197,15 @@ when the suggestions miss a word or split it incorrectly.
 [Other matches](docs/screenshots/thai-ranking/alternatives.png) ·
 [Review the card](docs/screenshots/sentence/selected.png) ·
 [Open it in the library](docs/screenshots/sentence/library.png)
+
+### Record your own pronunciation
+
+Tap **Record Word** and then **Stop Recording**. This works in every
+language without configuring an audio server. Play the clip or open its
+menu to record again or remove it. The sentence clip stays separate.
+Your recording takes precedence over automatic lookup for this card.
+It goes to Anki only when the preset includes `{{ word_audio }}`. Removing
+it before saving brings back the previous automatic audio preference.
 
 ### Word audio at sync
 
@@ -459,6 +486,9 @@ launch syncs with a mock that accepts the note but returns HTTP 503. The
 test checks for a single note, the original sentence, selected meaning,
 headword and reading, the ordered pronunciation request and the hashes
 of all three media files. The mock pronunciation is test data.
+Append `--manual` to run the same scenario with a generated M4A
+pronunciation. Both runs check the preview before saving. The manual
+run also checks that there were no desktop pronunciation requests.
 
 Run `swift test --filter interruptedDelivery` for the recovery scenarios.
 Tests bind ephemeral ports and leave any manual development server alone.
