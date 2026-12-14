@@ -246,12 +246,10 @@ struct NewCardView: View {
         }
       }
     } footer: {
-      if dictionaries.installing != nil {
+      if dictionaries.installing != nil && language != .english {
         Text("Installing bundled dictionaries… This happens once.")
-      } else if !draft.term.isEmpty && draft.choices.groups.isEmpty
-        && dictionaries.usesSamples(language)
-      {
-        Text("No sample entry. You can still save this word.")
+      } else if !draft.term.isEmpty && draft.choices.groups.isEmpty {
+        Text("No matching entry. You can still save this word.")
       }
     }
     DefinitionSections(choices: $draft.choices)

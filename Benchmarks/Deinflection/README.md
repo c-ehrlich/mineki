@@ -1,6 +1,7 @@
 # Japanese dictionary recovery benchmark
 
-See [Japanese lookup precision](Precision.md) for the latest results and
+See [the six-text transfer audit](Transfer.md) for independent measurements
+on CC writing and [Japanese lookup precision](Precision.md) for earlier results and
 disjoint vocabulary checks. See the [dictionary coverage audit](Coverage.md) for
 lexicon options and disjoint example check. See the [prior refinements](Refinements.md) for the Wikipedia
 evaluation, paired comparisons and cache timings. The [initial three-engine

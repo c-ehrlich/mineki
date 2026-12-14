@@ -34,16 +34,20 @@ struct DefinitionChoices: Equatable {
         // identifier keeps them independent when context changes their order.
         let body = group.map(\.html).joined(separator: "\n")
         let id = Data(SHA256.hash(data: Data(body.utf8)))
-        var seen = Set<MeaningLine>()
+        var seen = Set<String>()
         return group.flatMap { definition in
-          definition.plainText.split(whereSeparator: \.isNewline).map { line in
-            MeaningLine(
+          definition.plainText.split(whereSeparator: \.isNewline).compactMap {
+            line -> MeaningLine? in
+            let text = line.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty, seen.insert(text).inserted else { return nil }
+            return MeaningLine(
               source: definition.dictionary, word: entry.word.expression,
-              reading: entry.word.reading, text: String(line), entryID: id)
+              reading: entry.word.reading, text: text, entryID: id)
           }
-        }.filter { seen.insert($0).inserted }
-      }.filter { !$0.isEmpty }
+        }
+      }
     }
+    groups.removeAll { $0.isEmpty }
     guard let previous else {
       selection = groups.first
       return

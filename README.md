@@ -31,11 +31,13 @@ Choose **English Lookup**, use the card’s sentence or paste a new one, then
 choose **Look Up** and tap a word or select a phrase. The headword picker
 offers alternatives from your enabled English dictionaries.
 
-For a new lookup, every line of the top entry is checked. Compare entries by
-source, tap **Select all** to add another entry, or toggle individual lines.
-**Clear** affects just that entry. Tap **Use on Card** to apply your choices.
-You can also adjust the same checkboxes on New Card. Identical checked text
-appears once on the saved card. Use **Add Sentence Text** to save the sentence.
+For all three languages, New Card checks every line of the first entry
+on a fresh lookup. Compare entries by source, tap **Select all** to add
+another entry, or toggle individual lines. **Clear** affects just that entry.
+Drafts remember your choices, including an empty selection. Identical checked
+text appears once on the saved card. English Lookup uses the same controls.
+Tap **Use on Card** there to apply your choices. Use **Add Sentence Text**
+to save the sentence.
 
 - **Finish Later** saves a draft even if you only have a photo or recording.
   Open the tray, select a draft and tap **Resume Draft** to continue.

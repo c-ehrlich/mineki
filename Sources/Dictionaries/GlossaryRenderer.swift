@@ -89,7 +89,11 @@ public enum GlossaryRenderer {
       guard mode == .html else { return block(plain) }
       return "<\(tag.lowercased())>" + render(content, mode: .html) + "</\(tag.lowercased())>"
     case "span":
-      guard mode == .html else { return plain }
+      if mode == .text {
+        let role = (object["data"] as? [String: Any])?["content"] as? String
+        // Adjacent Jitendex tags have no intervening whitespace.
+        return role == "part-of-speech-info" ? plain + " " : plain
+      }
       var style = safeStyle(object["style"])
       style += dataClass(object["data"])
       let attribute = style.isEmpty ? "" : #" style="\#(escapeAttribute(style))""#
