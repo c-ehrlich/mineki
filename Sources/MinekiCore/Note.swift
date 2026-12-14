@@ -1,0 +1,89 @@
+import Foundation
+
+public struct Word: Codable, Equatable, Sendable {
+  public let expression: String
+  public let reading: String
+
+  public init(expression: String, reading: String) {
+    self.expression = expression
+    self.reading = reading
+  }
+}
+
+/// A durable file in the shared media directory. Never persist sandbox URLs.
+public struct AudioFile: Codable, Hashable, Sendable {
+  public enum Format: String, Codable, Sendable { case mp3, m4a }
+
+  public let id: UUID
+  public let format: Format
+  public var filename: String { "mineki_\(id.uuidString.lowercased()).\(format.rawValue)" }
+
+  public init(id: UUID = UUID(), format: Format) {
+    self.id = id
+    self.format = format
+  }
+}
+
+/// Keep an explicit pronunciation choice even if its download has to wait.
+public enum WordAudioRequest: Codable, Equatable, Sendable {
+  case automatic(Word)
+  case selected(source: String, key: String)
+}
+
+public struct AudioAttachment: Codable, Equatable, Sendable {
+  public enum Audio: Codable, Equatable, Sendable {
+    case local(AudioFile)
+    case pending(WordAudioRequest)
+  }
+
+  public let field: String
+  public let audio: Audio
+
+  public init(field: String, audio: Audio) {
+    self.field = field
+    self.audio = audio
+  }
+}
+
+/// Editable HTML fields and media, independent of any installed dictionary.
+public struct NoteDraft: Codable, Equatable, Sendable {
+  public var deck: String
+  public var noteType: String
+  public var fields: [String: String]
+  public var tags: [String]
+  public var attachments: [AudioAttachment]
+
+  public init(
+    deck: String, noteType: String, fields: [String: String],
+    tags: [String] = [], attachments: [AudioAttachment] = []
+  ) {
+    self.deck = deck
+    self.noteType = noteType
+    self.fields = fields
+    self.tags = tags
+    self.attachments = attachments
+  }
+}
+
+public struct CapturedNote: Identifiable, Codable, Equatable, Sendable {
+  public let id: UUID
+  public let capturedAt: Date
+  public let captureDay: String
+  public var draft: NoteDraft
+
+  public init(
+    id: UUID = UUID(), capturedAt: Date = .now, timeZone: TimeZone = .current, draft: NoteDraft
+  ) {
+    self.id = id
+    self.capturedAt = capturedAt
+    self.captureDay = capturedAt.formatted(
+      Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day())
+    self.draft = draft
+  }
+
+  public var deliveryTag: String { "mineki_\(id.uuidString.lowercased())" }
+
+  public var needsWordAudio: Bool {
+    draft.attachments.contains { if case .pending = $0.audio { true } else { false } }
+  }
+}

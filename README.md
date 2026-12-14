@@ -1,10 +1,52 @@
-# mineki
+# Mineki
 
-Personal iOS Anki client focused on card creation ("mining"):
+Mineki is a personal iOS app for creating Japanese vocabulary notes in Anki.
+Look up a word locally, choose definitions and audio, and save the note even
+when both the phone and laptop are offline. Desktop Anki receives notes through
+AnkiConnect over Tailscale and handles AnkiWeb sync. Review stays in Anki.
 
-- Review and create Anki notes, syncing with Anki
-- Built-in audio recording for card fields
-- Yomitan dictionary import and lookup (deinflection, structured-content glossaries) to auto-add or pick definitions, like mining with Yomitan on desktop
-- Remote Yomitan audio sources, backed by an S3 bucket (mirrors the desktop setup where an Anki add-on exposes a local folder / bucket as a Yomitan audio source)
+## Build
 
-Status: stack research. See [docs/stack-research.md](docs/stack-research.md).
+Open [Package.swift](Package.swift) in Xcode or run `swift test` with Swift 6.
+For a single module, use `swift build --target WordAudio` or
+`swift test --filter DeliveryTests`. No credentials, dictionaries or live Anki
+profile are needed for the tests.
+
+The package contains the interfaces, note composer and pre-delivery audio
+preparation. The iOS app, share extension, storage and service implementations
+are still to come.
+
+## Modules
+
+Each row is a separate SwiftPM library target. Only the app wires up concrete
+services. The share extension can enqueue notes without linking the delivery
+worker or contacting the laptop.
+
+| Module | Responsibility | Depends on |
+| --- | --- | --- |
+| [MinekiCore](Sources/MinekiCore) | Words, editable drafts, captured notes and durable media references | Foundation |
+| [Dictionaries](Sources/Dictionaries) | Import Yomitan archives and look up inflected words locally | MinekiCore |
+| [Composer](Sources/Composer) | Map definitions into editable Anki fields | MinekiCore, Dictionaries |
+| [WordAudio](Sources/WordAudio) | List voices from a local index and resolve a choice from cache or S3 | MinekiCore |
+| [Recording](Sources/Recording) | Record, finish or cancel a microphone clip | MinekiCore |
+| [Outbox](Sources/Outbox) | Queue captured notes, track delivery state and save resolved audio | MinekiCore |
+| [AnkiConnect](Sources/AnkiConnect) | Talk to desktop Anki and upload completed notes and files | MinekiCore |
+| [Delivery](Sources/Delivery) | Prepare notes and coordinate retries, duplicate checks and sync | MinekiCore, WordAudio, Outbox, AnkiConnect |
+
+## Offline behavior
+
+- Capture saves the chosen definition HTML and the local calendar day. A later
+  dictionary update or time zone change cannot alter a queued note.
+- A recording or downloaded clip has a durable file ID. A requested clip that
+  has not downloaded yet retains either the word and reading or an exact
+  source and key. A note without an audio request needs no download.
+- During delivery, save each resolved file reference before continuing. Network
+  failures leave outstanding requests retryable. A definite missing match
+  should let the user choose another clip or send without it. Other notes can
+  proceed.
+- Render sound markers only when preparing the Anki payload. Persisting those
+  markers in the draft would append them again on retry.
+
+Next, implement the SQLite outbox and shared media directory, then exercise
+delivery against a fake Anki client before trying a disposable desktop profile.
+See [stack research](docs/stack-research.md) for the proposed sync sequence.

@@ -37,7 +37,7 @@ Rules that matter:
 1. **Idempotency by tag.** AnkiConnect's `addNote` takes no client-supplied id, so a timeout after a successful add would duplicate on retry. Every queued card gets a unique tag, `mineki_<uuid>`. Before retrying, `findNotes("tag:mineki_<uuid>")`; one hit means it landed. This is the rule that makes retries safe.
 2. **Pull before dedupe.** Flush sequence is `sync` (pull AnkiWeb into the desktop collection) → `canAddNotes` → `addNotes` → `sync` (push). Pulling first means cards mined on AnkiMobile since the desktop last synced are visible to the duplicate check.
 3. **Dedupe at flush.** `canAddNotes` with `duplicateScope: "collection"`; a false becomes `conflict` and is surfaced for review, never silently skipped or duplicated.
-4. **Media stays local until flush** — recordings and dictionary audio in the app container, uploaded with `storeMediaFile`. Mining works offline.
+4. **Capture works offline.** Dictionaries and the pronunciation index live on the phone. Keep recordings and downloaded clips in shared storage. For missing word audio, queue the word and reading or a specific source and key. At flush, fetch missing clips, persist each file reference, then upload with `storeMediaFile`. Retry temporary failures and surface missing matches for a decision.
 5. **Validate against the live note type at flush.** Field names are resolved then, not at capture; a renamed field is a `failed` row with a readable error, not a silent drop.
 6. **Triggers:** app foreground, manual pull-to-refresh, and a `version` probe with a 3s timeout. No reliance on iOS background tasks.
 7. **Order preserved, exponential backoff, capped retries** → `failed` with the last error.

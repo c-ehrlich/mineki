@@ -1,0 +1,39 @@
+import Foundation
+import MinekiCore
+
+/// The app and share extension need only this operation to save a note offline.
+public protocol NoteBuffer: Sendable {
+  /// Return only after the note and its local media references are durable.
+  func enqueue(_ note: CapturedNote) async throws
+}
+
+public enum DeliveryState: Codable, Equatable, Sendable {
+  case pending
+  case inFlight
+  case sent(ankiNoteID: Int64)
+  case confirmed(ankiNoteID: Int64)
+  case missingAudio(WordAudioRequest)
+  case conflict(String)
+  case failed(String)
+}
+
+public struct OutboxItem: Equatable, Sendable {
+  public let note: CapturedNote
+  public let state: DeliveryState
+
+  public init(note: CapturedNote, state: DeliveryState) {
+    self.note = note
+    self.state = state
+  }
+}
+
+public protocol AudioCheckpoint: Sendable {
+  /// Replace only the resolved note payload, keeping its identity and delivery state.
+  func saveResolvedAudio(_ note: CapturedNote) async throws
+}
+
+public protocol OutboxStore: NoteBuffer, AudioCheckpoint {
+  /// Oldest first, including incomplete sends that need reconciliation.
+  func outstanding() async throws -> [OutboxItem]
+  func setState(_ state: DeliveryState, for id: UUID) async throws
+}

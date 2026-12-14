@@ -1,0 +1,31 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+  name: "Mineki",
+  platforms: [.iOS(.v17), .macOS(.v14)],
+  products: [
+    .library(name: "MinekiCore", targets: ["MinekiCore"]),
+    .library(name: "Dictionaries", targets: ["Dictionaries"]),
+    .library(name: "WordAudio", targets: ["WordAudio"]),
+    .library(name: "Recording", targets: ["Recording"]),
+    .library(name: "Composer", targets: ["Composer"]),
+    .library(name: "Outbox", targets: ["Outbox"]),
+    .library(name: "AnkiConnect", targets: ["AnkiConnect"]),
+    .library(name: "Delivery", targets: ["Delivery"]),
+  ],
+  targets: [
+    .target(name: "MinekiCore"),
+    .target(name: "Dictionaries", dependencies: ["MinekiCore"]),
+    .target(name: "WordAudio", dependencies: ["MinekiCore"]),
+    .target(name: "Recording", dependencies: ["MinekiCore"]),
+    .target(name: "Composer", dependencies: ["MinekiCore", "Dictionaries"]),
+    .target(name: "Outbox", dependencies: ["MinekiCore"]),
+    .target(name: "AnkiConnect", dependencies: ["MinekiCore"]),
+    .target(name: "Delivery", dependencies: ["MinekiCore", "WordAudio", "Outbox", "AnkiConnect"]),
+    .testTarget(name: "ComposerTests", dependencies: ["MinekiCore", "Composer", "Dictionaries"]),
+    .testTarget(
+      name: "DeliveryTests",
+      dependencies: ["MinekiCore", "Delivery", "WordAudio", "Outbox", "AnkiConnect"]),
+  ]
+)
