@@ -114,6 +114,13 @@ def accepted(term, forms, index, flags, broad):
     return matches
 
 
+def include_fragments(primary, fragments, index, broad):
+    """Mirror native lookup before ranking. Every added form still passes through accepted()."""
+    for term, extra in fragments.items():
+        if not accepted(term, primary[term], index, None, broad):
+            primary[term].extend(extra)
+
+
 def measure(rows, ordered, scan):
     details = []
     for group, term, wanted in rows:
@@ -269,6 +276,10 @@ def coverage_audit(report, index, sources):
             if row["first"]:
                 first[sources.get(row["found"][0], "jmdict")] += 1
         print(group, len(rows), "rows, missing", missing, "first hits by source", dict(first))
+    nouns = report["ranked"]["whole"]["swift"]["nouns"]["rows"]
+    wrong = sum(bool(row["found"]) and not row["first"] for row in nouns)
+    empty = sum(not row["found"] for row in nouns)
+    print("Whole noun wrong first", wrong, "empty", empty, "extras", sum(r["extras"] for r in nouns))
     print(f"Dictionary ceiling {ceiling:.4%}")
     return ceiling
 
@@ -317,8 +328,13 @@ def main():
     index = dictionary()
     common = set(json.loads((CACHE / "common.json").read_text()))
     yt = yomitan(path)
-    engines = {"jiten": baseline(path), "yomitan": yt["results"],
-               "swift": json.loads(subprocess.check_output([runner], input=path.read_bytes()))}
+    swift = json.loads(subprocess.check_output([runner, "--with-fragments"], input=path.read_bytes()))
+    # Earlier runners ignore the switch and return the original flat map.
+    if isinstance(swift.get("primary"), dict):
+        swift, fragments = swift["primary"], swift["fragments"]
+    else:
+        fragments = {}
+    engines = {"jiten": baseline(path), "yomitan": yt["results"], "swift": swift}
     if any(forms.keys() != set(terms) for forms in engines.values()):
         raise ValueError("Missing terms")
     sources = {}
@@ -328,9 +344,11 @@ def main():
         japanese = japanese_dictionary()
         english = reverse_glosses() if args.lexicon == "combined" else {}
         keys = {word for engine in engines.values() for forms in engine.values() for word, _ in forms}
+        keys.update(word for forms in fragments.values() for word, _ in forms)
         if not args.runner and not args.family:
             raw = {}
         sources = supplement(keys, index, japanese, english, raw)
+    include_fragments(swift, fragments, index, args.family)
     report = compete(data, engines, yt["flags"], index, common, runner, args.family)
     if not args.family:
         verify_lookup(runner, data, engines["swift"], index, common, report["ranked"], raw)

@@ -123,3 +123,44 @@ private let japanese = JapaneseDeinflector()
   #expect(japanese.ranked([regular, geminated], for: "かった").first == geminated)
   #expect(japanese.ranked([regular, geminated], for: "かいた").first == regular)
 }
+
+@Test func shortFragmentsRequireAnUnresolvedSpanAndCompatiblePOS() {
+  for (text, word, tag) in [
+    ("まわら", "まわる", "v5r"), ("察さ", "察する", "vs-s"),
+    ("察さ", "察する", "vs-i"),
+  ] {
+    let verb = JapaneseEntry(spelling: word, tags: [tag])
+    #expect(!japanese.candidates(for: text).contains { $0.lemma == word })
+    #expect(japanese.lookup(text) { $0 == word ? verb : nil }.map(\.entry) == [verb])
+    #expect(
+      japanese.lookup(text) { $0 == word ? JapaneseEntry(spelling: word, tags: ["n"]) : nil }
+        .isEmpty)
+  }
+  let noun = JapaneseEntry(spelling: "まくら", tags: ["n"])
+  let matches = japanese.lookup("まくら") { key in
+    #expect(key != "まくる")
+    return key == noun.spelling ? noun : nil
+  }
+  #expect(matches.map(\.entry) == [noun])
+  #expect(japanese.fragmentCandidates(for: "そら").isEmpty)
+  #expect(japanese.fragmentCandidates(for: "Aさ").isEmpty)
+}
+
+@Test func aRepeatedLongerHitStillSuppressesSpeculativePrefixes() {
+  let verb = JapaneseEntry(spelling: "示す", tags: ["v5s"])
+  let matches = japanese.lookup("示さない", includingPrefixes: true) { key in
+    #expect(key != "示する")
+    return key == verb.spelling ? verb : nil
+  }
+  #expect(matches.map(\.entry) == [verb])
+}
+
+@Test func listedKanaNounsCompeteWithVerbReadings() {
+  for (text, verb, tag) in [
+    ("こうし", "こうする", "vs-i"), ("かりん", "かりる", "v1"), ("キネ", "クル", "vk"),
+  ] {
+    let noun = JapaneseEntry(spelling: text, tags: ["n"])
+    let other = JapaneseEntry(spelling: verb, tags: [tag], common: true)
+    #expect(japanese.ranked([other, noun], for: text) == [noun, other])
+  }
+}
