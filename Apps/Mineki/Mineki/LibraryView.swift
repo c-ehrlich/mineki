@@ -47,8 +47,12 @@ struct LibraryView: View {
           }
         }
         Button("Cancel", role: .cancel) {}
-      } message: { _ in
-        Text("Its photo and recording will also be deleted.")
+      } message: { card in
+        Text(
+          card.ankiID == nil
+            ? "Its photo and recording will also be deleted."
+            : "This deletes the local copy only. Manage the Anki note in the outbox or on your computer."
+        )
       }
       .alert(
         "Couldn't Delete",
@@ -88,7 +92,7 @@ struct LibraryView: View {
           }
           .swipeActions(allowsFullSwipe: false) {
             Button("Delete", systemImage: "trash", role: .destructive) { removing = card }
-              .disabled(!canResume && card.isDraft)
+              .disabled(card.pendingExport != nil || (!canResume && card.isDraft))
           }
         }
       }
