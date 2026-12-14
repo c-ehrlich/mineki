@@ -185,7 +185,7 @@ final class AnkiSession {
       profile: LanguageProfile(
         language: draft.language.tag, dictionaryIDs: [],
         audioSourceIDs: draft.wantsWordAudio ? sources : []),
-      word: Word(expression: draft.term), definitions: definitions)
+      word: draft.minedWord, definitions: definitions)
     let recording =
       try preset.destinations(for: .sentenceAudio).isEmpty
       ? nil : draft.recording.map { try store.media.save($0, format: .m4a) }

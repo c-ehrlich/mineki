@@ -44,6 +44,9 @@ struct DictionaryLibraryTests {
     #expect(choices.groups[0].map(\.text) == ["eat & drink", "consume"])
     #expect(choices.groups[1].map(\.text) == ["consume", "use up"])
     #expect(choices.checked == choices.groups[0])
+    let query = thai ? word : "食べた"
+    let draft = CardDraft(language: language, word: query, choices: choices)
+    #expect(draft.minedWord == Word(expression: word, reading: thai ? nil : reading))
     choices.toggle(choices.groups[1])
     #expect(choices.checked.count == 4)
     #expect(CardDraft(choices: choices).selected == ["eat & drink", "consume", "use up"])
@@ -141,7 +144,7 @@ func dictionaryFixture(
     rows: [[word, "", "", "", 0, extra ? [meaning, "Extra"] : [meaning], -1, ""]])
 }
 
-private func dictionaryFixture(
+func dictionaryFixture(
   in dir: URL, title: String, language: String, revision: String = "1", rows: [[Any]]
 ) throws -> URL {
   let url = dir.appending(path: UUID().uuidString + ".zip")
