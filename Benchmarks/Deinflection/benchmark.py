@@ -1,0 +1,131 @@
+"""Score dictionary candidates on one or more independent suites."""
+import argparse
+from collections import defaultdict
+import json
+import subprocess
+
+from prepare import CACHE, ROOT, baseline, corpus, dictionary
+
+
+def read_tsv(path):
+    for line in path.read_text().splitlines():
+        group, term, lemmas = line.split("\t")
+        yield group, term, set(lemmas.split(","))
+
+
+def extract(paths):
+    rows = defaultdict(set)
+    for path in paths:
+        for sentence in path.read_text().strip().split("\n\n"):
+            tokens = [line.split("\t") for line in sentence.splitlines() if not line.startswith("#")]
+            for i, token in enumerate(tokens):
+                if token[3] not in ("VERB", "ADJ") or not token[4].startswith(("動詞-", "形容詞-")):
+                    continue
+                lemma = token[9].split("UnidicInfo=")[1].split("|")[0].split(",")[3]
+                term = token[1]
+                for following in tokens[i + 1:]:
+                    if following[3] == "AUX" or (
+                        following[3] == "SCONJ" and following[1] in ("て", "で", "ば")
+                    ):
+                        term += following[1]
+                    else:
+                        break
+                if term != lemma:
+                    rows[token[3], term].add(lemma)
+    return [(group, term, lemmas) for (group, term), lemmas in rows.items()]
+
+
+def unseen(rows, development):
+    seen = {word for _, term, wanted in development for word in wanted | {term}}
+    return [row for row in rows if seen.isdisjoint(row[2] | {row[1]})]
+
+
+def suites(validate):
+    gold = list(read_tsv(ROOT / "gold.tsv"))
+    checks = ("ambiguous", "control")
+    dev = {
+        "targeted": [row for row in gold if row[0] not in checks],
+        "synthetic": list(read_tsv(ROOT / "paradigms.tsv")),
+        "corpus": extract([corpus("test")]),
+        **{name: [row for row in gold if row[0] == name] for name in checks},
+    }
+    if validate:
+        rows = extract([corpus("dev"), corpus("train")])
+        return {"validation": unseen(rows, (r for suite in dev.values() for r in suite))}
+    return dev
+
+
+def prefixes(term):
+    return [term[:k] for k in range(1, len(term) + 1)]
+
+
+def lookup(term, forms, index):
+    if [term, None] not in forms:
+        raise ValueError(f"Missing identity for {term}")
+    matches = set()
+    for spelling, tag in forms:
+        tags = index.get(spelling)
+        if tags and ((spelling == term and tag is None) or tag in tags
+                     or (tag == "adj-i" and "adj-ix" in tags)):
+            matches.add(spelling)
+    return matches
+
+
+def score(rows, matches, scan, require_all):
+    details = []
+    for group, term, wanted in rows:
+        found = matches[term]
+        if scan:
+            found = set().union(*(matches[t] for t in prefixes(term)))
+        hit = wanted <= found if require_all else bool(wanted & found)
+        details.append(dict(group=group, term=term, expected=sorted(wanted),
+                            hit=hit, extras=sorted(found - wanted)))
+    return dict(hits=sum(d["hit"] for d in details),
+                extras=sum(len(d["extras"]) for d in details), rows=details)
+
+
+def compare(data, engines, index):
+    matches = {name: {term: lookup(term, forms, index) for term, forms in results.items()}
+               for name, results in engines.items()}
+    passed = True
+    report = {}
+    print("suite       mode        n    Jiten hit/extra    Swift hit/extra")
+    for name, rows in data.items():
+        report[name] = {}
+        for mode in ("whole", "prefix"):
+            pair = {k: score(rows, v, mode == "prefix", name == "ambiguous")
+                    for k, v in matches.items()}
+            a, b = pair["jiten"], pair["swift"]
+            ok = b["hits"] >= a["hits"] and b["extras"] <= a["extras"]
+            passed &= ok
+            print(f"{name:11} {mode:6} {len(rows):6}    {a['hits']:5}/{a['extras']:<7}"
+                  f"      {b['hits']:5}/{b['extras']:<7}  {'PASS' if ok else 'FAIL'}")
+            report[name][mode] = pair
+    return passed, report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--validate", action="store_true", help="score only the held-out split")
+    parser.add_argument("--check", action="store_true", help="fail if any guard regresses")
+    args = parser.parse_args()
+    data = suites(args.validate)
+    terms = sorted({p for rows in data.values() for _, term, _ in rows for p in prefixes(term)})
+    inputs = CACHE / "terms.txt"
+    inputs.write_text("".join(term + "\n" for term in terms))
+    index = dictionary()
+    jiten = baseline(inputs)
+    result = subprocess.run(["swift", "run", "--package-path", ROOT / "Runner", "-c", "release"],
+                            input=inputs.read_bytes(), stdout=subprocess.PIPE, check=True)
+    swift = json.loads(result.stdout)
+    if set(terms) != jiten.keys() or set(terms) != swift.keys():
+        raise ValueError("Engine output does not cover the input terms")
+    passed, report = compare(data, {"jiten": jiten, "swift": swift}, index)
+    output = CACHE / ("validation.json" if args.validate else "development.json")
+    output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    if args.check and not passed:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
