@@ -1,18 +1,31 @@
 import Dictionaries
 import Foundation
 import NaturalLanguage
+import ThaiLookup
 
 struct SentenceWord: Equatable, Sendable, Identifiable {
   let word: String
   let entries: [LookupEntry]
+  var isAlternative = false
   var headword: String { entries.first?.word.expression ?? word }
   var id: String { headword }
   var label: String {
     word.caseInsensitiveCompare(headword) == .orderedSame ? word : "\(word) → \(headword)"
   }
   var meaning: String? {
-    guard let definition = entries.first?.definitions.first else { return nil }
-    let text = definition.plainText.replacingOccurrences(of: "\n", with: " · ")
+    guard let entry = entries.first, let definition = entry.definitionGroups.first?.first else {
+      return nil
+    }
+    let text: String
+    if entry.profile.language == .thai {
+      // Preview several senses before the examples in a long LEXiTRON entry.
+      text = entry.definitionGroups.prefix(3).compactMap {
+        $0.first?.plainText.split(whereSeparator: \.isNewline).first?
+          .trimmingCharacters(in: CharacterSet(charactersIn: " ;"))
+      }.joined(separator: " · ")
+    } else {
+      text = definition.plainText.replacingOccurrences(of: "\n", with: " · ")
+    }
     return text.count > 120 ? String(text.prefix(117)) + "…" : text
   }
 
@@ -40,15 +53,7 @@ struct SentenceWord: Equatable, Sendable, Identifiable {
 
     switch language {
     case .thai:
-      appendTokens()
-      let index = await dictionaries.thaiIndex()
-      let hints = tokens.map { range in
-        range.lowerBound.utf16Offset(in: text)..<range.upperBound.utf16Offset(in: text)
-      }
-      let analysis = index.analyze(text, hints: hints)
-      for match in analysis.matches(.selection(0..<text.utf16.count)) {
-        spans.append((match.range.lowerBound, match.headword))
-      }
+      return await thaiSuggestions(in: text, tokens: tokens, dictionaries: dictionaries)
     case .japanese:
       // The tokenizer splits inflected verbs into a stem and a suffix. The
       // deinflector turns a stem such as 食べ into 食べる, and combining the
@@ -113,6 +118,50 @@ struct SentenceWord: Equatable, Sendable, Identifiable {
         let entries = (try? await dictionaries.lookup(span.word, in: language)) ?? []
         append(span.word, entries: entries)
       }
+    }
+    return result
+  }
+
+  @MainActor
+  private static func thaiSuggestions(
+    in text: String, tokens: [Range<String.Index>], dictionaries: DictionaryLibrary
+  ) async -> [Self] {
+    guard !text.isEmpty else { return [] }
+    let index = await dictionaries.thaiIndex()
+    guard !Task.isCancelled else { return [] }
+    let hints = tokens.map {
+      $0.lowerBound.utf16Offset(in: text)..<$0.upperBound.utf16Offset(in: text)
+    }
+    let ranked = index.analyze(text, hints: hints).matches(.selection(0..<text.utf16.count))
+    // Resolve overlaps in model order before arranging the recommendations
+    // in reading order. Retain compounds, components and tokenizer fallbacks.
+    var occupied = IndexSet()
+    var choices: [(offset: Int, word: String, alternative: Bool)] = []
+    func offer(_ word: String, at range: Range<Int>) {
+      let overlaps = occupied.intersects(integersIn: range)
+      if !overlaps { occupied.insert(integersIn: range) }
+      choices.append((range.lowerBound, word, overlaps))
+    }
+    for match in ranked { offer(match.headword, at: match.range) }
+    for (token, range) in zip(tokens, hints) {
+      let word = text[token]
+      if word.contains(where: { $0.isLetter || $0.isNumber }) { offer(String(word), at: range) }
+    }
+    choices.sort {
+      if $0.alternative != $1.alternative { return !$0.alternative }
+      return $0.offset < $1.offset
+    }
+
+    var result: [Self] = []
+    var seen = Set<String>()
+    var emitted = Set<String>()
+    for choice in choices {
+      guard !Task.isCancelled else { return [] }
+      guard seen.insert(choice.word.lowercased()).inserted else { continue }
+      let entries = (try? await dictionaries.lookup(choice.word, in: .thai)) ?? []
+      // A tokenizer fallback can resolve to a headword already offered by its reading.
+      let candidate = Self(word: choice.word, entries: entries, isAlternative: choice.alternative)
+      if emitted.insert(candidate.headword.lowercased()).inserted { result.append(candidate) }
     }
     return result
   }

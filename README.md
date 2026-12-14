@@ -156,15 +156,20 @@ and keep the full sentence as context. **Done** keeps the current word.
 from the library.
 
 Word suggestions combine Apple's word tokenizer with the enabled
-dictionaries. Thai uses the local [ThaiLookup package](Packages/ThaiLookup) to
-find dictionary spellings in unspaced text and Japanese deinflects the tokens
-before lookup. The word field stays editable when the suggestions miss a word
-or split it incorrectly.
+dictionaries. In Thai, [ThaiLookup](Packages/ThaiLookup) ranks overlapping
+matches offline. **Choose a Word** shows the preferred words in sentence
+order. **Other Matches** keeps alternate splits and compounds available.
+For example, **เธอมีตากลมโต** (“She has big round eyes”) suggests **ตา** and
+**กลม**, with **ตาก** among the alternatives. The previews show up to three
+dictionary entries. Choose a word to review its full definitions.
+Japanese deinflects tokens before lookup. The word field stays editable
+when the suggestions miss a word or split it incorrectly.
 
 [Record](docs/screenshots/record-to-word/start.png) ·
 [Choose an expression](docs/screenshots/record-to-word/picker.png) ·
 [Review definitions](docs/screenshots/record-to-word/selected.png) ·
-[Choose a Thai word](docs/screenshots/sentence/suggestions.png) ·
+[Choose a Thai word](docs/screenshots/thai-ranking/picker.png) ·
+[Other matches](docs/screenshots/thai-ranking/alternatives.png) ·
 [Review the card](docs/screenshots/sentence/selected.png) ·
 [Open it in the library](docs/screenshots/sentence/library.png)
 
@@ -220,6 +225,13 @@ The two bundled archives add about 39 MB to the app download; their imported
 databases add about 610 MB after first launch. Delete the files in
 `Apps/Mineki/Mineki/BundledDictionaries` before building to ship an app with
 no bundled dictionaries.
+
+The [Thai ranking model](docs/thai-ranking.md) adds about 5.3 MiB to the
+app and loads on the first Thai sentence lookup. The model data has its own
+[credits and CC BY-SA 4.0 license](Apps/Mineki/Mineki/ThaiAdaptive-Credits.txt).
+The MIT-licensed ThaiLookup package ships separately without model data.
+If the model is absent or unreadable, the picker falls back to dictionary
+ranking with Apple's tokenizer.
 
 To prepare Thai and Japanese dictionaries from the command line, pass the app’s `Application Support/Dictionaries` folder:
 
