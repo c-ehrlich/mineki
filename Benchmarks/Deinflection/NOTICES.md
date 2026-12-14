@@ -54,3 +54,9 @@ its tests do not read any of them.
 Keep the ignored cache local. It includes downloaded code, dictionary and
 corpus derivatives, per-case reports and baseline output. Preserve the relevant
 licenses and attribution if redistributing any evaluation data.
+
+The optional [Wikipedia Annotated Corpus from Kyoto University](https://github.com/ku-nlp/WikipediaAnnotatedCorpus/tree/3e1d28b2120fed7e8f6c30b9ad6e18906fc3a1e7)
+contains Japanese Wikipedia text with linguistic annotations. The benchmark
+extracts spellings and lemmas, groups alternatives and excludes prior examples.
+The corpus and derived rows retain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Only aggregate results are committed.
