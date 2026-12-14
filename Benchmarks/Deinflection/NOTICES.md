@@ -82,3 +82,8 @@ Only aggregate results are committed.
   The audit extracts linked spellings locally. No sentences or example
   rows are distributed. Keep the source IDs and relevant attributions
   with any permitted reuse.
+
+The two vocabulary samples use the same JMdict release under the same
+CC BY-SA 4.0 terms. The benchmark applies independently written forward
+conjugation rules to sampled spellings. Generated inputs and reports stay
+in the ignored cache. The Swift package contains no sample data.

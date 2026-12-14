@@ -1,6 +1,7 @@
 # Japanese dictionary recovery benchmark
 
-See the [dictionary coverage audit](Coverage.md) for the latest results,
+See [Japanese lookup precision](Precision.md) for the latest results and
+disjoint vocabulary checks. See the [dictionary coverage audit](Coverage.md) for
 lexicon options and disjoint example check. See the [prior refinements](Refinements.md) for the Wikipedia
 evaluation, paired comparisons and cache timings. The [initial three-engine
 comparison](Competition.md) defines the ranking and unchanged-word metrics.

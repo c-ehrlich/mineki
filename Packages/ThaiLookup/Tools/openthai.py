@@ -16,7 +16,7 @@ def convert(text, spans, offsets):
         last = end
 
 
-def prepare(folder, name, output):
+def prepare(folder, name, output, metadata=None):
     totals = collections.Counter()
     with contextlib.ExitStack() as stack:
         source = stack.enter_context((folder / "data" / f"{name}.jsonl").open())
@@ -40,8 +40,9 @@ def prepare(folder, name, output):
                 if row["id"] != sample["id"]:
                     raise ValueError(f"misaligned prediction from {engine}")
                 others[engine] = [[a, b] for a, b, _ in convert(text, row["words"], offsets)]
-            if gold:
-                print(json.dumps(dict(text=text, gold=gold, others=others),
+            extra = metadata(sample) if metadata else {}
+            if gold and extra is not None:
+                print(json.dumps(dict(text=text, gold=gold, others=others, **extra),
                                  ensure_ascii=False, separators=(",", ":")), file=out)
                 totals["queries"] += len(gold)
                 totals["sentences"] += 1
