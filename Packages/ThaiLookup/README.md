@@ -104,6 +104,27 @@ A tap on ก in ตากลม can thus favor ตาก in เขานั่�
 Training runs in the command-line target. Inference uses Swift and Foundation
 offline. Both the JSON and binary are derived from the supplied data.
 
+## Optional automatic profile selection
+
+For mixed sources, load one archive created by `thai-benchmark --train-adaptive`.
+The first corpus is the default. The second should have a distinctive style,
+such as informal social posts. Pass one sentence or post at a time.
+
+```swift
+let adaptive = try ThaiLookup(terms, adaptiveModel: archiveData)
+let choices = adaptive.analyze(text).matches(.tap(offset))
+```
+
+The archive contains both sets of counts and boundary weights. A small classifier
+chooses one ranking per input using the original text. Both rankings share one
+dictionary index. The caller still supplies all spellings, senses and variants.
+A malformed archive throws during initialization. Keep the plain initializer
+available if loading fails. No archive ships in this package.
+
+See [adaptive ranking results and training](AdaptiveBenchmark.md) for where this
+helps and where a fixed profile wins. Short excerpts can lack enough evidence
+to trigger a switch. The existing initializers never switch automatically.
+
 ## Tests and benchmark
 
 Run from this directory. The default tests use original examples and synthetic

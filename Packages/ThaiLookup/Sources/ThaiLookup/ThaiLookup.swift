@@ -36,11 +36,18 @@ public struct ThaiLookup: Sendable {
   private var nodes = [Node()]
   private var byKey: [String: Int] = [:]
   private var terms: [ThaiTerm] = []
-  private var weights: [Int] = []
-  private var contextWeights: [Int: [String: Int8]] = [:]
-  private var hintBonus = 10
-  private var model: ThaiBoundaryModel?
-  private var compoundAdjustments: [Int: Int] = [:]
+  private let primary: Ranking
+  private let alternate: (selector: ProfileSelector, ranking: Ranking)?
+
+  /// Load an offline, two-profile ranker. Both profiles share the same
+  /// dictionary trie and candidate set. The first profile wins uncertain cases.
+  public init(_ entries: [ThaiTerm], adaptiveModel: Data) throws {
+    let archive = try AdaptiveArchive.decode(adaptiveModel)
+    self.init(
+      entries, evidence: archive.primary.counts,
+      model: ThaiBoundaryModel(quantized: archive.primary.weights),
+      adaptive: archive)
+  }
 
   public init(_ entries: [ThaiTerm]) {
     self.init(entries, evidence: [:])
@@ -51,7 +58,13 @@ public struct ThaiLookup: Sendable {
   public init(
     _ entries: [ThaiTerm], evidence: [String: ThaiEvidence], model: ThaiBoundaryModel? = nil
   ) {
-    self.model = model
+    self.init(entries, evidence: evidence, model: model, adaptive: nil)
+  }
+
+  private init(
+    _ entries: [ThaiTerm], evidence: [String: ThaiEvidence],
+    model: ThaiBoundaryModel?, adaptive: AdaptiveArchive?
+  ) {
     for term in entries where !term.spelling.isEmpty {
       if let id = byKey[term.spelling] {
         let old = terms[id]
@@ -88,31 +101,28 @@ public struct ThaiLookup: Sendable {
         }
       }
     }
-    let total = terms.reduce(0.0) { $0 + Double(evidence[$1.spelling]?.whole ?? 0) }
-    let corpus = CorpusPrior(total: total)
-    hintBonus = corpus.hintBonus
-    // For an indexed compound, compare its whole and split observations
-    // directly as a tie-breaker in addition to the sentence path.
-    for id in compounds {
-      guard let counts = evidence[terms[id].spelling] else { continue }
-      let odds = (Double(counts.whole) + 1) / (Double(counts.split) + 1)
-      compoundAdjustments[id] = Int((2 * log(odds)).rounded())
-    }
-    for (id, term) in terms.enumerated() {
-      if let weights = evidence[term.spelling]?.contexts {
-        contextWeights[id] = weights.mapValues {
-          Int8((Double(max(-30, min(30, $0))) * corpus.strength).rounded())
-        }
-      }
-    }
-    weights = zip(terms, counts).map { term, productivity in
-      let prior = weight(term, productivity: productivity)
-      return corpus.adjust(prior, with: evidence[term.spelling])
+    let priors = zip(terms, counts).map { weight($0, productivity: $1) }
+    primary = Ranking(
+      terms: terms, priors: priors, compounds: compounds, evidence: evidence, model: model)
+    if let adaptive {
+      let rank = Ranking(
+        terms: terms, priors: priors, compounds: compounds,
+        evidence: adaptive.alternate.counts,
+        model: ThaiBoundaryModel(quantized: adaptive.alternate.weights))
+      alternate = (ProfileSelector(weights: adaptive.selector.map { Int8(bitPattern: $0) }), rank)
+    } else {
+      alternate = nil
     }
   }
 
   /// Build once per sentence. Hints are optional original UTF-16 word ranges.
   public func analyze(_ text: String, hints: [Range<Int>] = []) -> ThaiAnalysis {
+    let ranking: Ranking
+    if let alternate, alternate.selector.prefersAlternate(text) {
+      ranking = alternate.ranking
+    } else {
+      ranking = primary
+    }
     let letters = units(text)
     let boundaries = Set(hints)
     var graph = [[Edge]](repeating: [], count: letters.count)
@@ -124,8 +134,8 @@ public struct ThaiLookup: Sendable {
         if nodes[node].terms.isEmpty { continue }
         let range = letters[i].start..<letters[j].end
         for id in nodes[node].terms {
-          var score = weights[id] + (boundaries.contains(range) ? hintBonus : 0)
-          if let context = contextWeights[id] {
+          var score = ranking.weights[id] + (boundaries.contains(range) ? ranking.hintBonus : 0)
+          if let context = ranking.contextWeights[id] {
             // The source corpus counts Unicode scalars, including tone marks.
             // Preserve the distinction between a word boundary and a space.
             let left = text[..<letters[i].lower].unicodeScalars.last ?? " "
@@ -166,7 +176,7 @@ public struct ThaiLookup: Sendable {
       }
     }
 
-    let scores = model?.score(text)
+    let scores = ranking.model?.score(text)
     var candidates: [Candidate] = []
     var supported = Set<Range<Int>>()
     var competitive = Set<Range<Int>>()
@@ -189,7 +199,7 @@ public struct ThaiLookup: Sendable {
         var rank = score
         if let scores {
           rank +=
-            scores.adjustment(range) + compoundAdjustments[edge.id, default: 0]
+            scores.adjustment(range) + ranking.compoundAdjustments[edge.id, default: 0]
         }
         candidates.append(Candidate(range, term.spelling, exact ? .exact : .normalized, rank))
         if end < n && letters[end].letter == "ๆ" && letters[end - 1].letter != "ๆ" {
@@ -273,4 +283,39 @@ private func units(_ text: String) -> [Unit] {
     )
   }
   return result
+}
+
+private struct Ranking: Sendable {
+  let weights: [Int]
+  var contextWeights: [Int: [String: Int8]] = [:]
+  let hintBonus: Int
+  let model: ThaiBoundaryModel?
+  var compoundAdjustments: [Int: Int] = [:]
+
+  init(
+    terms: [ThaiTerm], priors: [Int], compounds: Set<Int>, evidence: [String: ThaiEvidence],
+    model: ThaiBoundaryModel?
+  ) {
+    self.model = model
+    let total = terms.reduce(0.0) { $0 + Double(evidence[$1.spelling]?.whole ?? 0) }
+    let corpus = CorpusPrior(total: total)
+    hintBonus = corpus.hintBonus
+    // For an indexed compound, compare its whole and split observations
+    // directly as a tie-breaker in addition to the sentence path.
+    for id in compounds {
+      guard let counts = evidence[terms[id].spelling] else { continue }
+      let odds = (Double(counts.whole) + 1) / (Double(counts.split) + 1)
+      compoundAdjustments[id] = Int((2 * log(odds)).rounded())
+    }
+    for (id, term) in terms.enumerated() {
+      if let weights = evidence[term.spelling]?.contexts {
+        contextWeights[id] = weights.mapValues {
+          Int8((Double(max(-30, min(30, $0))) * corpus.strength).rounded())
+        }
+      }
+    }
+    weights = zip(terms, priors).map { term, prior in
+      corpus.adjust(prior, with: evidence[term.spelling])
+    }
+  }
 }

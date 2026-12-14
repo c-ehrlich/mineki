@@ -89,6 +89,19 @@ class CalibrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 paired.compare(invalid, "a", "b")
 
+    def test_pairing_runs_with_repeated_documents(self):
+        import paired
+        a = [{"swift": [1, 1]}, {"swift": [2, 0]}, {"swift": [1, 1]}]
+        b = [{"swift": [1, 0]}, {"swift": [2, 1]}, {"swift": [1, 0]}]
+        rows = paired.pair_runs(a, b, "swift", "swift")
+        samples = [dict(doc=doc, gold=[{}] * size) for doc, size in [(0, 1), (1, 2), (0, 1)]]
+        grouped = paired.group_by_file(rows, samples, "current", "previous", "doc")
+        self.assertEqual(grouped, [{"current": [2, 2], "previous": [2, 0]},
+                                   {"current": [2, 0], "previous": [2, 1]}])
+        for invalid in [b[:-1], b + b, b[1:] + b[:1]]:
+            with self.assertRaises(ValueError):
+                paired.pair_runs(a, invalid, "swift", "swift")
+
     def test_swift_training_and_reloaded_model(self):
         import subprocess
         root = Path(__file__).resolve().parent.parent
@@ -122,3 +135,33 @@ class CalibrationTests(unittest.TestCase):
             counts = json.loads(subprocess.check_output(command + ["--json"], cwd=d))
             self.assertEqual(counts["swift"]["first"], 6)
             self.assertEqual(counts["swift"]["candidates"], counts["dictionary"]["candidates"])
+
+            (d / "counts").write_text("{}")
+            (d / "other").write_text(json.dumps(["เธอ", "มี", "ตา", "กลม", "โต"]))
+            train = [binary, "--train-adaptive", "train", "counts", "other", "counts", "adaptive"]
+            subprocess.run(train, cwd=d, check=True)
+            adaptive = [binary, "terms", "queries", "--adaptive", "adaptive", "--all", "--json"]
+            result = json.loads(subprocess.check_output(adaptive, cwd=d))
+            self.assertEqual(result["swift"]["first"], 6)
+            self.assertEqual(result["swift"]["candidates"], counts["swift"]["candidates"])
+            for option in ["--evidence", "--model"]:
+                bad = subprocess.run(adaptive + [option, "unused"], cwd=d, capture_output=True)
+                self.assertEqual(bad.returncode, 2)
+            # Identical local context around the ambiguous span. Only the
+            # distant prefix can select the appropriate boundary model.
+            with (d / "queries").open("w") as out:
+                for name, prefix, parts, key in [
+                    ("train", "ก", ["ตาก", "ลม"], "ตาก"),
+                    ("other", "ข", ["ตา", "กลม"], "กลม"),
+                ]:
+                    words = [prefix * 40, " " * 8] + parts
+                    (d / name).write_text((json.dumps(words) + "\n") * 16)
+                    text = "".join(words)
+                    start = text.index(key)
+                    token = dict(start=start, end=start + len(key), key=key, lemma=key, pos="")
+                    print(json.dumps(dict(text=text, gold=[token], others={})), file=out)
+            subprocess.run(train, cwd=d, check=True)
+            result = json.loads(subprocess.check_output(adaptive, cwd=d))
+            self.assertEqual(result["swift"]["first"], 6)
+            (d / "other").write_text("[]")
+            self.assertNotEqual(subprocess.run(train, cwd=d, capture_output=True).returncode, 0)
