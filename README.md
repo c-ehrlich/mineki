@@ -297,6 +297,10 @@ Turn off all sources to skip a language. The importer supports Paiboon ThaiDict,
 seven Japanese collections, US English from Wikimedia Commons and custom MP3
 collections. [Build and deploy a private server](Tools/CloudAudio/README.md).
 
+When you choose a word, New Card shows whether your enabled sources have
+a recording for it. Desktop sources work too while the laptop is reachable.
+Turn off **Get Word Audio at Sync** to skip the check and the download.
+
 **Add Card** sends the headword, language, optional reading and source order
 to your private Worker. It returns the matching MP3 in the same request. The
 Library saves the recording even when desktop Anki is closed. **Sync Word Audio**
@@ -307,7 +311,9 @@ take priority, and queued notes keep the source IDs they were saved with.
 [Cloud setup](docs/screenshots/cloud-audio/setup.png) ·
 [Connected sources](docs/screenshots/cloud-audio/connected.png) ·
 [Thai audio](docs/screenshots/cloud-audio/thai.png) ·
-[Source priority](docs/screenshots/cloud-audio/priority.png)
+[Source priority](docs/screenshots/cloud-audio/priority.png) ·
+[Audio available](docs/screenshots/word-audio/editor-available.png) ·
+[No audio](docs/screenshots/word-audio/editor-missing.png)
 
 ### Desktop word audio at sync
 

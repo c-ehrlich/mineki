@@ -1,3 +1,4 @@
+import Dictionaries
 import Foundation
 import MinekiCore
 import SwiftData
@@ -63,6 +64,62 @@ struct WordAudioTests {
     #expect(recorded.audioRequest == nil)
     #expect(recorded.wordAudio == Data([9]))
     #expect(card.audioRequest == request)
+  }
+
+  @Test func editorChecksTheSameRequestTheSavedCardMakes() throws {
+    let container = try ModelContainer(
+      for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let sources = ["cloud:jpod"]
+    var draft = CardDraft(language: .japanese, word: "見た")
+    draft.choices = DefinitionChoices(entries: [
+      LookupEntry(
+        profile: LanguageProfile(language: .japanese, dictionaryIDs: []),
+        word: Word(expression: "見る", reading: "みる"),
+        definitions: [Definition(dictionary: "Test", html: "to see")])
+    ])
+    let request = try #require(draft.audioRequest(from: sources))
+    guard case .automatic(let query) = request else {
+      Issue.record("Expected automatic pronunciation")
+      return
+    }
+    #expect(query.word == Word(expression: "見る", reading: "みる"))
+    let card = try LocalCard.save(
+      draft, finishing: true, replacing: nil, sources: sources, in: container.mainContext)
+    #expect(card.audioRequest == request)
+
+    #expect(draft.audioRequest(from: []) == nil)
+    #expect(CardDraft(word: "  ").audioRequest(from: sources) == nil)
+    var muted = draft
+    muted.wantsWordAudio = false
+    #expect(muted.audioRequest(from: sources) == nil)
+    draft.pronunciation = Data([1])
+    #expect(draft.audioRequest(from: sources) == nil)
+  }
+
+  @Test func availabilitySeparatesMissesFromFailedChecks() async throws {
+    let request = try #require(CardDraft(word: "แมว").audioRequest(from: ["cloud:paiboon"]))
+    func check(_ result: Result<LocalAudioServer.Clip?, Error>) async -> WordAudioAvailability? {
+      await WordAudioAvailability.check(request) {
+        #expect($0 == request)
+        return try result.get()
+      }
+    }
+    #expect(await check(.success(.init(data: Data([1]), format: .mp3))) == .found)
+    #expect(await check(.success(nil)) == .missing)
+    #expect(await check(.failure(LocalAudioServer.Failure.unsupportedFormat)) == .unsupported)
+    #expect(await check(.failure(CloudAudio.Failure.unauthorized)) == .disconnected)
+    #expect(await check(.failure(CloudAudio.Failure.setup)) == .disconnected)
+    #expect(await check(.failure(CloudAudio.Failure.clip)) == .unknown)
+    #expect(await check(.failure(LocalAudioServer.Failure.unreachable)) == .unknown)
+    #expect(await check(.failure(URLError(.notConnectedToInternet))) == .unknown)
+    let stale = Task {
+      await WordAudioAvailability.check(request) { _ in
+        try? await Task.sleep(for: .seconds(10))
+        return nil
+      }
+    }
+    stale.cancel()
+    #expect(await stale.value == nil)
   }
 
   @Test func onlyFinishedOptedInCardsRequestAudio() throws {

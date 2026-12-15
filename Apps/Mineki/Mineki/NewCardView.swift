@@ -292,8 +292,13 @@ struct NewCardView: View {
       SentenceControl(data: $draft.pronunciation, error: $error, audio: audio, mode: .recordWord)
         .disabled(photoBusy)
       if draft.pronunciation == nil && !audioSources.ids(for: language).isEmpty {
-        Toggle("Get Word Audio at Sync", isOn: $draft.wantsWordAudio)
-          .disabled(busy)
+        WordAudioToggle(
+          isOn: $draft.wantsWordAudio, hasWord: !draft.term.isEmpty,
+          request: completedLookup == lookup
+            ? draft.audioRequest(from: audioSources.ids(for: language)) : nil,
+          ankiEndpoint: anki.endpoint
+        )
+        .disabled(busy)
       }
     } footer: {
       if draft.pronunciation != nil {
