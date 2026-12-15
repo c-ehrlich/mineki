@@ -95,7 +95,7 @@ struct WordAudioView: View {
           Label(cloudError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
         } else if sources.cloud {
           Text(
-            "Mineki sends the word, reading and source order to your private server and saves the matching recording on this iPhone."
+            "When you choose a word, Mineki sends it with its reading and source order to your private server to check for a recording. Adding the card saves the recording on this iPhone."
           )
         } else {
           Text(

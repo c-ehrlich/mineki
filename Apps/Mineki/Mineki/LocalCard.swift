@@ -88,6 +88,14 @@ struct CardDraft: Equatable {
     return Word(expression: match.word, reading: match.reading)
   }
 
+  /// The lookup a finished card would make with these sources.
+  func audioRequest(from sources: [String]) -> WordAudioRequest? {
+    guard !term.isEmpty, pronunciation == nil, wantsWordAudio else { return nil }
+    let profile = LanguageProfile(
+      language: language.tag, dictionaryIDs: [], audioSourceIDs: sources)
+    return profile.pronunciationQuery(for: minedWord).map(WordAudioRequest.automatic)
+  }
+
   var hasContent: Bool {
     !term.isEmpty || !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       || !meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
