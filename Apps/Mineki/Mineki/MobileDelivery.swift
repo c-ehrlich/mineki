@@ -42,6 +42,17 @@ final class MobileDelivery {
   private let open: Open
   private let available: () -> Bool
   private let foreground: () -> Bool
+  private let clipboard: MobileClipboard
+  private static let catalogKey = "anki.mobile.catalog"
+  private(set) var catalog: MobileCatalog?
+  private(set) var catalogError: String?
+  #if DEBUG
+    private(set) var catalogFormat: String?
+  #endif
+  private var request: (token: UUID, revision: Int)?
+  private var returned = false
+  var connecting: Bool { request != nil }
+
   private static let settingsKey = "anki.mobile.settings"
   var options: MobileOptions {
     didSet {
@@ -59,16 +70,66 @@ final class MobileDelivery {
     foreground: @escaping @MainActor () -> Bool = {
       UIApplication.shared.applicationState == .active
     },
+    clipboard: MobileClipboard = MobileClipboard(),
     open: @escaping Open = { await UIApplication.shared.open($0) }
   ) {
     self.defaults = defaults
     self.available = available
     self.foreground = foreground
     self.open = open
+    self.clipboard = clipboard
+    catalog = defaults.data(forKey: Self.catalogKey).flatMap {
+      try? JSONDecoder().decode(MobileCatalog.self, from: $0)
+    }
     options =
       defaults.data(forKey: Self.settingsKey).flatMap {
         try? JSONDecoder().decode(MobileOptions.self, from: $0)
       } ?? MobileOptions()
+  }
+
+  func connect() async {
+    guard !running, !connecting else { return }
+    let token = UUID()
+    let callback = "\(Self.scheme)://catalog/\(token.uuidString)"
+    guard available(), let url = try? MobileNote.url("infoForAdding", ["x-success": callback])
+    else {
+      catalogError = MobileFailure.unavailable.localizedDescription
+      return
+    }
+    catalogError = nil
+    #if DEBUG
+      catalogFormat = nil
+    #endif
+    request = (token, clipboard.revision())
+    if !(await open(url)), request?.token == token {
+      cancelConnection()
+      catalogError = MobileFailure.unavailable.localizedDescription
+    }
+  }
+
+  func cancelConnection() {
+    request = nil
+    returned = false
+  }
+
+  private func finishConnection() {
+    guard returned, let request, foreground() else { return }
+    cancelConnection()
+    guard clipboard.revision() != request.revision, let data = clipboard.take() else {
+      catalogError = "No list received. Try again and allow pasting from AnkiMobile."
+      return
+    }
+    #if DEBUG
+      catalogFormat = MobileCatalog.formatSummary(data)
+    #endif
+    guard let snapshot = MobileCatalog(response: data),
+      let stored = try? JSONEncoder().encode(snapshot)
+    else {
+      catalogError = "Couldn’t read the list from AnkiMobile. You can still enter names manually."
+      return
+    }
+    catalog = snapshot
+    defaults.set(stored, forKey: Self.catalogKey)
   }
 
   private var run: UUID?
@@ -89,6 +150,7 @@ final class MobileDelivery {
 
   func start(_ cards: [LocalCard], in context: ModelContext) async {
     guard !running else { return }
+    cancelConnection()
     remaining = cards.filter(\.readyForMobile).sorted { $0.updatedAt < $1.updatedAt }
     guard !remaining.isEmpty else { return }
     guard available() else {
@@ -209,15 +271,22 @@ final class MobileDelivery {
   }
 
   func activated(in context: ModelContext) async {
+    finishConnection()
     guard resumeOnActivation else { return }
     resumeOnActivation = false
     await advance(in: context)
   }
 
   func receive(_ url: URL, in context: ModelContext) async {
-    guard url.scheme == Self.scheme, url.host == "added", url.pathComponents.count == 2,
+    guard url.scheme == Self.scheme, url.pathComponents.count == 2,
       let token = UUID(uuidString: url.lastPathComponent)
     else { return }
+    if url.host == "catalog", request?.token == token {
+      returned = true
+      finishConnection()
+      return
+    }
+    guard url.host == "added" else { return }
     do {
       let cards = try context.fetch(
         FetchDescriptor<LocalCard>(predicate: #Predicate { $0.mobileAttempt == token }))

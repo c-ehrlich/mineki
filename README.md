@@ -292,10 +292,16 @@ it before saving brings back the previous automatic audio preference.
 This experiment uses AnkiMobile’s [addnote URL](https://docs.ankiweb.net/ankimobile/url-schemes).
 Only newly finished cards for the languages you enable enter the mobile queue.
 Existing desktop requests keep their original destination. Open **Settings →
-AnkiMobile → Thai**. Use the exact names of an existing deck, note type and
-fields. **Default** and **Basic** with **Front** and **Back** are examples.
-Scroll down and tap **Save for AnkiMobile**. Enter a profile name to prevent
-delivery when another profile is open.
+AnkiMobile → Connect to AnkiMobile** and approve the request. AnkiMobile
+replaces the clipboard with its list. Mineki reads and clears that item and
+saves suggestions on this iPhone. Connecting sends no cards. Refresh after
+editing a note type or switching profiles.
+
+Choose **Thai**, search for a deck and note type, and check the field mapping.
+Selecting a different note type with known fields suggests common text fields
+and resets optional media and ID mappings. If a list is missing, enter the
+exact names manually. To require a particular profile, select it under
+**Profile**. Tap **Save for AnkiMobile**.
 
 1. In a Debug build, tap **Queue Thai Samples**. The three-card test queues
    ข้าว as rice, ข้าว as meal, and a copy of the first card. Each run gets

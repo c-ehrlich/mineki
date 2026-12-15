@@ -12,6 +12,52 @@ struct MobileSettingsView: View {
     @Bindable var mobile = session.mobile
     Form {
       Section {
+        if let catalog = mobile.catalog {
+          if !catalog.profile.isEmpty {
+            LabeledContent("Profile", value: catalog.profile)
+          }
+          LabeledContent("Decks", value: String(catalog.decks.count))
+          LabeledContent("Note types", value: String(catalog.noteTypes.count))
+        }
+        if mobile.connecting {
+          Button("Cancel Connection", role: .cancel) { mobile.cancelConnection() }
+        } else {
+          Button(
+            mobile.catalog == nil ? "Connect to AnkiMobile" : "Refresh Decks and Note Types",
+            systemImage: "arrow.triangle.2.circlepath"
+          ) {
+            Task { await mobile.connect() }
+          }.disabled(mobile.running)
+        }
+        if let error = mobile.catalogError {
+          Text(error).foregroundStyle(.orange)
+        }
+        #if DEBUG
+          if let format = mobile.catalogFormat,
+            mobile.catalogError != nil || mobile.catalog?.decks.isEmpty != false
+              || mobile.catalog?.noteTypes.values.contains(where: { !$0.isEmpty }) != true
+          {
+            DisclosureGroup("Response format") {
+              Text(format).font(.caption.monospaced()).textSelection(.enabled)
+            }
+          }
+        #endif
+      } footer: {
+        if mobile.connecting {
+          Text(
+            "Allow the request in AnkiMobile. If you returned without sharing, cancel and try again."
+          )
+        } else if mobile.catalog == nil {
+          Text(
+            "Get suggestions for each language. AnkiMobile replaces the clipboard with its list. No cards are sent."
+          )
+        } else {
+          Text(
+            "Suggestions are saved on this iPhone. Refresh after switching profiles or editing fields in AnkiMobile."
+          )
+        }
+      }
+      Section {
         ForEach(StudyLanguage.allCases, id: \.self) { language in
           NavigationLink {
             MobileRouteView(session: session, language: language)
@@ -109,12 +155,29 @@ private struct MobileRouteView: View {
     _route = State(initialValue: session.mobile.route(language) ?? MobileDestination())
   }
 
+  private var catalog: MobileCatalog? {
+    guard let catalog = session.mobile.catalog, catalog.matches(route) else { return nil }
+    return catalog
+  }
+
   var body: some View {
+    let choices = catalog?.noteTypes[route.noteType] ?? []
+    let types =
+      (catalog?.noteTypes.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+      ?? []
+    let profile = session.mobile.catalog?.profile ?? ""
     Form {
       Section {
-        field("Deck", $route.deck)
-        field("Note type", $route.noteType)
-        field("Profile", $route.profile, optional: true)
+        MobileChoice("Deck", $route.deck, catalog?.decks ?? [])
+        MobileChoice(
+          "Note type",
+          Binding(
+            get: { route.noteType },
+            set: {
+              route.selectNoteType($0, in: catalog)
+            }), types)
+        MobileChoice(
+          "Profile", $route.profile, profile.isEmpty ? [] : [profile], empty: "Open profile")
         if let preset = session.preset(for: language) {
           Button("Copy Desktop Fields") {
             do {
@@ -124,25 +187,38 @@ private struct MobileRouteView: View {
           }
         }
       } footer: {
-        Text("Enter the exact names from AnkiMobile. Leave Profile blank to use the open profile.")
+        if session.mobile.catalog == nil {
+          Text(
+            "Connect on the previous screen for suggestions, or enter the exact names from AnkiMobile."
+          )
+        } else if catalog == nil {
+          Text(
+            "Suggestions belong to another profile. Switch profiles in AnkiMobile and refresh the list."
+          )
+        } else {
+          Text("Choose a profile to prevent sending when a different profile is open.")
+        }
       }
       Section {
-        field("Word", $route.word)
-        field("Definition", $route.definition, optional: true)
-        field("Reading", $route.reading, optional: true)
-        field("Sentence", $route.sentence, optional: true)
-        field("Word audio", $route.wordAudio, optional: true)
-        field("Sentence audio", $route.sentenceAudio, optional: true)
-        field("Photo", $route.photo, optional: true)
+        MobileChoice("Word", $route.word, choices)
+        MobileChoice("Definition", $route.definition, choices, empty: "None")
+        MobileChoice("Reading", $route.reading, choices, empty: "None")
+        MobileChoice("Sentence", $route.sentence, choices, empty: "None")
+        MobileChoice("Word audio", $route.wordAudio, choices, empty: "None")
+        MobileChoice("Sentence audio", $route.sentenceAudio, choices, empty: "None")
+        MobileChoice("Photo", $route.photo, choices, empty: "None")
       } header: {
         Text("Anki field names")
       } footer: {
+        if choices.isEmpty && catalog != nil {
+          Text("No field list for this note type. Enter the exact names from AnkiMobile.")
+        }
         Text(
-          "Use one field per item. Leave fields blank to omit them. Map Word to the first field unless your note type has a separate ID first."
+          "Use a separate field for each item. Only Word is required. Map it to the first field unless that field holds an ID."
         )
       }
       Section {
-        field("First field ID", $route.identity, optional: true)
+        MobileChoice("First field ID", $route.identity, Array(choices.prefix(1)), empty: "None")
       } footer: {
         Text(
           "Only enter a name if the first field is dedicated to an ID. This lets Anki check for exact repeats too. Otherwise Mineki checks its own history and allows existing words."
@@ -173,11 +249,78 @@ private struct MobileRouteView: View {
     .navigationTitle(language.rawValue)
   }
 
-  private func field(_ title: String, _ text: Binding<String>, optional: Bool = false) -> some View
-  {
-    LabeledContent(title) {
-      TextField(optional ? "Optional" : "Required", text: text)
-        .multilineTextAlignment(.trailing).accessibilityLabel(title)
+}
+
+private struct MobileChoice: View {
+  let title: String
+  @Binding var value: String
+  let choices: [String]
+  let empty: String?
+  init(_ title: String, _ value: Binding<String>, _ choices: [String], empty: String? = nil) {
+    self.title = title
+    _value = value
+    self.choices = choices
+    self.empty = empty
+  }
+
+  var body: some View {
+    if choices.isEmpty {
+      LabeledContent(title) {
+        TextField(empty ?? "Required", text: $value)
+          .multilineTextAlignment(.trailing).accessibilityLabel(title)
+      }
+    } else {
+      NavigationLink {
+        MobileChoiceList(title: title, value: $value, choices: choices, empty: empty)
+      } label: {
+        LabeledContent(title, value: value.isEmpty ? empty ?? "Choose…" : value)
+      }
+    }
+  }
+}
+
+private struct MobileChoiceList: View {
+  let title: String
+  @Binding var value: String
+  let choices: [String]
+  let empty: String?
+  @State private var search = ""
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+    List {
+      if let empty, query.isEmpty { option("", label: empty) }
+      ForEach(choices.filter { query.isEmpty || $0.localizedStandardContains(query) }, id: \.self) {
+        option($0, label: $0)
+      }
+      if !query.isEmpty && !choices.contains(query) {
+        Section {
+          option(query, label: "Use “\(query)”")
+        } header: {
+          Text("Manual entry")
+        }
+      }
+    }
+    .navigationTitle(title)
+    .navigationBarTitleDisplayMode(.inline)
+    .searchable(
+      text: $search, placement: .navigationBarDrawer(displayMode: .always),
+      prompt: "Search or enter a name"
+    )
+    .textInputAutocapitalization(.never).autocorrectionDisabled()
+  }
+
+  private func option(_ name: String, label: String) -> some View {
+    Button {
+      value = name
+      dismiss()
+    } label: {
+      HStack {
+        Text(label).foregroundStyle(.primary)
+        Spacer()
+        if value == name { Image(systemName: "checkmark").accessibilityLabel("Selected") }
+      }.contentShape(Rectangle())
     }
   }
 }

@@ -189,4 +189,118 @@ struct MobileDeliveryTests {
     route.photo = "front"
     #expect(throws: MobileFailure.self) { try route.validate() }
   }
+
+  @Test func catalogUnderstandsNamesRecordsAndOrderedFields() throws {
+    let records = Data(
+      #"{"profileName":"Test","decks":[{"name":"Thai"},"Thai","Japanese"],"noteTypes":[{"name":"Basic","fields":[{"name":"Front"},{"name":"Back"}]},"Other",["Term",["Word","Reading"]]]}"#
+        .utf8)
+    let catalog = try #require(MobileCatalog(response: records))
+    #expect(catalog.profile == "Test")
+    #expect(catalog.decks == ["Japanese", "Thai"])
+    #expect(catalog.noteTypes["Basic"] == ["Front", "Back"])
+    #expect(catalog.noteTypes["Other"] == [])
+    #expect(catalog.noteTypes["Term"] == ["Word", "Reading"])
+    let names = Data(
+      #"{"deckNames":["Default"],"notetypes":["A"],"fields":{"A":["ข้าว","Meaning"]}}"#.utf8)
+    #expect(MobileCatalog(response: names)?.noteTypes["A"] == ["ข้าว", "Meaning"])
+    #expect(MobileCatalog(response: Data("{}".utf8)) == nil)
+    #if DEBUG
+      let summary = MobileCatalog.formatSummary(names)
+      #expect(summary.contains("fields"))
+      #expect(!summary.contains("Default"))
+      #expect(!summary.contains("ข้าว"))
+    #endif
+  }
+
+  @Test func changingNoteTypeResetsOnlyOnExplicitSelectionWithFields() throws {
+    let data = Data(
+      #"{"profile":"Study","notetypes":{"Vocabulary":["ID","Expression","Meaning","Reading","Word Audio"]}}"#
+        .utf8)
+    let catalog = try #require(MobileCatalog(response: data))
+    var route = MobileDestination()
+    route.wordAudio = "Audio"
+    route.identity = "ID"
+    route.selectNoteType("Basic", in: catalog)
+    #expect(route.wordAudio == "Audio")
+    route.selectNoteType("Vocabulary", in: catalog)
+    #expect(route.word == "Expression")
+    #expect(route.definition == "Meaning")
+    #expect(route.reading == "Reading")
+    #expect(route.wordAudio.isEmpty)
+    #expect(route.identity.isEmpty)
+    #expect(catalog.matches(route))
+    route.profile = "Another"
+    #expect(!catalog.matches(route))
+    try route.validate()
+  }
+
+  @Test func catalogRequiresFreshMatchingReturnAndKeepsLastGoodSnapshot() async throws {
+    let store = try storage()
+    let context = store.mainContext
+    let receiver = Receiver()
+    let suite = "test.\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var revision = 1
+    var reads = 0
+    var response = Data(
+      #"{"profile":"Study","decks":["Languages::Thai"],"notetypes":{"Basic":["Front","Back"]}}"#
+        .utf8)
+    let clipboard = MobileClipboard(
+      revision: { revision },
+      take: {
+        reads += 1
+        return response
+      })
+    let mobile = MobileDelivery(
+      defaults: defaults, available: { true },
+      foreground: { receiver.active }, clipboard: clipboard
+    ) {
+      receiver.urls.append($0)
+      return receiver.opens
+    }
+    mobile.options.routes["Thai"] = MobileDestination()
+    await mobile.connect()
+    await mobile.connect()
+    #expect(receiver.urls.count == 1)
+    let url = try #require(receiver.urls.first)
+    #expect(url.path == "/infoForAdding")
+    let first = try callback(url)
+    #expect(first.host == "catalog")
+    mobile.cancelConnection()
+    await mobile.connect()
+    let second = try callback(receiver.urls[1])
+    revision += 1
+    await mobile.receive(first, in: context)
+    await mobile.receive(URL(string: "other://catalog/" + second.lastPathComponent)!, in: context)
+    #expect(reads == 0)
+    receiver.active = false
+    await mobile.receive(second, in: context)
+    #expect(reads == 0)
+    receiver.active = true
+    await mobile.activated(in: context)
+    await mobile.receive(second, in: context)
+    #expect(reads == 1)
+    #expect(!mobile.connecting)
+    let good = try #require(mobile.catalog)
+    #expect(good.decks == ["Languages::Thai"])
+    await mobile.connect()
+    await mobile.receive(try callback(receiver.urls[2]), in: context)
+    #expect(reads == 1)
+    #expect(mobile.catalogError != nil)
+    await mobile.connect()
+    revision += 1
+    response = Data("malformed".utf8)
+    await mobile.receive(try callback(receiver.urls[3]), in: context)
+    #expect(reads == 2)
+    #expect(mobile.catalogError != nil)
+    #expect(mobile.catalog == good)
+    let restored = MobileDelivery(defaults: defaults)
+    #expect(restored.catalog == good)
+    #expect(restored.route(.thai) == MobileDestination())
+    receiver.opens = false
+    await mobile.connect()
+    #expect(!mobile.connecting)
+    #expect(mobile.catalogError != nil)
+  }
 }
