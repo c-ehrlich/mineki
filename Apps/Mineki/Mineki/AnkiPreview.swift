@@ -117,7 +117,8 @@ struct AnkiPreviewView: View {
         .foregroundStyle(.secondary)
     case .wordAudio:
       SentenceControl(
-        data: .constant(draft.pronunciation), error: $error, audio: audio, mode: .word)
+        data: .constant(draft.pronunciation ?? draft.download?.data), error: $error, audio: audio,
+        mode: .word)
     case .sentenceAudio:
       SentenceControl(
         data: .constant(draft.recording), error: $error, audio: audio, mode: .sentence)

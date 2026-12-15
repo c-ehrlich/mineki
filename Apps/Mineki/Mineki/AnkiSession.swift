@@ -262,11 +262,13 @@ final class AnkiSession {
         language: draft.language.tag, dictionaryIDs: [],
         audioSourceIDs: draft.wantsWordAudio ? sources : []),
       word: draft.minedWord, definitions: definitions)
+    let download = draft.downloadedWord(from: sources)
+    let format = download?.format ?? pronunciationFormat
     let pronunciation =
       try preset.destinations(for: .wordAudio).isEmpty
       ? nil
-      : draft.pronunciation.map {
-        try media?.save($0, format: pronunciationFormat) ?? AudioFile(format: pronunciationFormat)
+      : (draft.pronunciation ?? download?.data).map {
+        try media?.save($0, format: format) ?? AudioFile(format: format)
       }
     let recording =
       try preset.destinations(for: .sentenceAudio).isEmpty
@@ -342,7 +344,27 @@ final class AnkiSession {
     while let card = try context.fetch(query).first, let data = card.pendingExport {
       let export = try JSONDecoder().decode(CardExport.self, from: data)
       guard export.destination == endpoint else { throw SetupError.destinationChanged }
-      if try await store.item(id: export.note.id) == nil { try await store.enqueue(export.note) }
+      var note = export.note
+      if try await store.item(id: note.id) == nil {
+        if note.needsWordAudio {
+          await card.audioCapture?.value
+          guard card.modelContext != nil, card.pendingExport == data else { continue }
+          // The Library can change sources independently. Only promote the exact
+          // request frozen in this export, even if the editor finished after Save.
+          if let request = card.savedAudioRequest,
+            note.draft.attachments.contains(where: { $0.audio == .pending(request) }),
+            let bytes = card.wordAudio,
+            let format = card.wordAudioFormat.flatMap(AudioFile.Format.init(rawValue:))
+          {
+            let file = try store.media.save(bytes, format: format)
+            note.draft.attachments = note.draft.attachments.map {
+              guard $0.audio == .pending(request) else { return $0 }
+              return AudioAttachment(field: $0.field, audio: .local(file), slot: $0.slot)
+            }
+          }
+        }
+        try await store.enqueue(note)
+      }
       card.ankiID = export.note.id
       card.ankiAudioField =
         export.note.draft.attachments.first(where: {

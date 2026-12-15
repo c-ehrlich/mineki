@@ -283,6 +283,52 @@ struct AnkiSessionTests {
     #expect(card.wordAudio == nil)
   }
 
+  @Test func desktopTransferReusesDownloadThatFinishedAfterSave() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = try await offlineSession(root: root)
+    try await session.setActive(preset, for: .thai)
+    let db = try ModelContainer(
+      for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let context = db.mainContext
+    let draft = CardDraft(word: "แมว")
+    let sources = ["cloud:paiboon"]
+    let export = try #require(try session.export(draft, sources: sources))
+    let card = try LocalCard.save(
+      draft, finishing: true, replacing: nil, sources: sources, export: export, in: context)
+    WordAudioCapture().finish(card, in: context) { _ in .init(data: Data([4, 5, 6]), format: .mp3) }
+    try await session.transfer(in: context)
+    let store = try #require(session.store)
+    let id = try #require(card.ankiID)
+    let item = try await store.item(id: id)
+    let note = try #require(item?.note)
+    #expect(!note.needsWordAudio)
+    let media = try #require(note.draft.localMedia.first)
+    #expect(try Data(contentsOf: store.media.url(for: media)) == Data([4, 5, 6]))
+  }
+
+  @Test func downloadedMP3IsLocalInPreviewAndDesktopExport() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = try await offlineSession(root: root)
+    try await session.setActive(preset, for: .thai)
+    let sources = ["cloud:paiboon"]
+    var draft = CardDraft(word: "แมว")
+    draft.download = DownloadedWord(
+      request: try #require(draft.audioRequest(from: sources)),
+      data: Data([1, 2, 3]), format: .mp3)
+    let preview = try session.preview(draft, sources: sources)
+    #expect(preview.fields.contains { $0.parts.contains(.wordAudio) })
+    let bytes = try #require(try session.export(draft, sources: sources))
+    let note = try JSONDecoder().decode(CardExport.self, from: bytes).note
+    #expect(!note.needsWordAudio)
+    let file = try #require(note.draft.localMedia.first)
+    let store = try #require(session.store)
+    let url = try store.media.url(for: file)
+    #expect(url.pathExtension == "mp3")
+    #expect(try Data(contentsOf: url) == draft.download?.data)
+  }
+
   @Test func manualPronunciationSurvivesDraftAndOverridesDesktopAudio() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import SwiftData
 import UIKit
-import WordAudio
 
 /// Independent of the Library. Deleting a capture must not forget a handoff.
 @Model
@@ -134,6 +133,7 @@ final class MobileDelivery {
 
   private var run: UUID?
   private var remaining: [LocalCard] = []
+  private var media: MobileMediaServer?
   private var waiting: UUID?
   private var resumeOnActivation = false
   private var started = Date()
@@ -176,6 +176,8 @@ final class MobileDelivery {
   }
 
   private func clear() {
+    media?.stop()
+    media = nil
     remaining = []
     waiting = nil
     resumeOnActivation = false
@@ -197,13 +199,7 @@ final class MobileDelivery {
       while let card = remaining.first, group.count < size {
         guard card.modelContext != nil, card.readyForMobile else { throw MobileFailure.interrupted }
         let destination = try card.destination()
-        if !destination.wordAudio.isEmpty, let request = card.audioRequest,
-          CloudAudio.handles(request)
-        {
-          try await WordAudioView.sync([card], in: context) {
-            try await CloudAudioSettings.load().fetch($0)
-          }
-        }
+        if !destination.wordAudio.isEmpty { await card.audioCapture?.value }
         guard run == current else { return }
         guard card.modelContext != nil, card.readyForMobile else { throw MobileFailure.interrupted }
         let note = try MobileNote(card: card, destination: destination)
@@ -239,8 +235,19 @@ final class MobileDelivery {
         return
       }
       let token = UUID()
+      let files = group.flatMap { $0.1.files.values }
+      let root: URL?
+      if files.isEmpty {
+        root = nil
+      } else {
+        let server = try MobileMediaServer(files)
+        media = server
+        root = try await server.start()
+        guard run == current else { return }
+        guard foreground() else { throw MobileFailure.interrupted }
+      }
       var url = URL(string: "\(Self.scheme)://added/\(token.uuidString)")!
-      for (_, note) in group.reversed() { url = try note.url(returningTo: url) }
+      for (_, note) in group.reversed() { url = try note.url(returningTo: url, mediaRoot: root) }
       // Persist the whole group BEFORE leaving Mineki. No return means uncertain,
       // including a crash after Anki added a note but before the success callback.
       guard group.allSatisfy({ $0.0.modelContext != nil && $0.0.readyForMobile }) else {
@@ -291,6 +298,23 @@ final class MobileDelivery {
       let cards = try context.fetch(
         FetchDescriptor<LocalCard>(predicate: #Predicate { $0.mobileAttempt == token }))
       guard !cards.isEmpty else { return }
+      // A callback alone cannot verify an attachment. Never replay an uncertain group.
+      if waiting == token {
+        if let media, !media.complete {
+          stop()
+          problem =
+            "AnkiMobile didn’t fetch all attachments. Check the tagged notes before continuing. Mineki won’t resend them."
+          return
+        }
+        media?.stop()
+        media = nil
+      } else {
+        // After a restart we no longer have the server's download receipts.
+        for card in cards {
+          let note = try MobileNote(card: card, destination: card.destination())
+          guard note.files.isEmpty else { return }
+        }
+      }
       for card in cards {
         card.mobileAttempt = nil
         card.mobileAdded = true

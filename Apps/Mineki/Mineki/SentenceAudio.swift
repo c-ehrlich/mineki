@@ -385,7 +385,10 @@ struct SentenceControl: View {
   }
 
   private func timestamp(_ seconds: TimeInterval) -> String {
-    String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+    if isWord && seconds < 10 {
+      return seconds.formatted(.number.precision(.fractionLength(1))) + " s"
+    }
+    return String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
   }
 
   private func record() {

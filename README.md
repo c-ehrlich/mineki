@@ -353,7 +353,10 @@ exact names manually. To require a particular profile, select it under
    photo. Add a real card with a recording and a photo. To test automatic
    pronunciation, connect **Word Audio** first. Check playback and image
    display in AnkiMobile. Blank field mappings omit the corresponding data.
-   The app sends the note and inline media through the iOS URL scheme.
+   Mineki hands AnkiMobile temporary file links on the iPhone. They expire
+   after the handoff or 30 seconds. If AnkiMobile returns without fetching
+   every file, Mineki stops the batch and keeps the group unconfirmed.
+   Check the note and playback before marking it found.
 
 Mineki saves a fingerprint of the language and mapped content, including media,
 before each handoff. This history survives removal of a Library card. By default
@@ -380,30 +383,32 @@ Turn off all sources to skip a language. The importer supports Paiboon ThaiDict,
 seven Japanese collections, US English from Wikimedia Commons and custom MP3
 collections. [Build and deploy a private server](Tools/CloudAudio/README.md).
 
-When you choose a word, New Card shows whether your enabled sources have
-a recording for it. Desktop sources work too while the laptop is reachable.
-Turn off **Get Word Audio at Sync** to skip the check and the download.
+When you choose a word, Mineki sends the headword, language, optional
+reading and source order to your private Worker. The first matching MP3
+appears in **New Card**. Play it there before saving. Desktop sources also
+work while the laptop is reachable. Turn off **Get Word Audio** to skip a
+word, or record your own pronunciation to override the download.
 
-**Add Card** sends the headword, language, optional reading and source order
-to your private Worker. It returns the matching MP3 in the same request. The
-Library saves the recording even when desktop Anki is closed. **Sync Word Audio**
-retries missing clips. To include a recording in Anki, map **Word Audio**
-to a field. Anki note delivery still uses AnkiConnect. Your own recordings
-take priority, and queued notes keep the source IDs they were saved with.
+**Add Card** saves the clip with the card. If the download is still running,
+it continues in the Library. The finished clip also survives **Finish Later**
+and editor recovery. Map **Word Audio** to include it in Anki.
+If you were offline, use **Settings → Word Audio → Sync Word Audio** before
+sending to AnkiMobile. AnkiMobile delivery uses saved recordings and waits for
+any download already in progress. Desktop delivery can retry unresolved requests.
 
 [Cloud setup](docs/screenshots/cloud-audio/setup.png) ·
 [Connected sources](docs/screenshots/cloud-audio/connected.png) ·
 [Thai audio](docs/screenshots/cloud-audio/thai.png) ·
 [Source priority](docs/screenshots/cloud-audio/priority.png) ·
-[Audio available](docs/screenshots/word-audio/editor-available.png) ·
+[Play downloaded audio](docs/screenshots/word-audio/editor-available.png) ·
 [No audio](docs/screenshots/word-audio/editor-missing.png)
 
-### Desktop word audio at sync
+### Desktop word audio
 
 1. Install [Local Audio Server for Yomichan](https://ankiweb.net/shared/info/1045800357)
    in desktop Anki. Follow the [add-on setup](https://github.com/yomidevs/local-audio-yomichan)
    to install and index your own MP3 or M4A clips. The add-on alone has no
-   recordings. Leave Anki running during sync.
+   recordings. Leave Anki running while choosing words.
 2. On the laptop, run `curl http://127.0.0.1:5050/`. Expect a Local Audio
    Server version. If the [add-on port](https://github.com/yomidevs/local-audio-yomichan/blob/master/plugin/consts.py)
    differs, use your port instead of 5050 in both commands. Check
@@ -424,10 +429,10 @@ take priority, and queued notes keep the source IDs they were saved with.
    distinct collections for different languages because the add-on has no
    language filter. Leave a language blank to disable automatic requests.
 5. In **Settings**, open the language and map **Word Audio** to a field or
-   include `{{ word_audio }}` in a template. **Add Card** saves the word and
-   source IDs offline. Turn off **Get Word Audio at Sync** to skip a card.
-   During normal delivery Mineki downloads the clip, uploads it to Anki
-   and adds the note before asking desktop Anki to sync with AnkiWeb.
+   include `{{ word_audio }}` in a template. **Add Card** saves the clip or
+   its pending request offline. Turn off **Get Word Audio** to skip a card.
+   Desktop delivery uploads the clip and adds the note before asking
+   Anki to sync with AnkiWeb.
    No separate audio sync is needed. If the server is down, the note stays
    queued and other cards with no pending downloads can still go through.
 

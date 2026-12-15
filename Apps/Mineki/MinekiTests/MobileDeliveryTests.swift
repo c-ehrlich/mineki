@@ -156,6 +156,7 @@ struct MobileDeliveryTests {
     route.photo = "Photo & caption"
     route.sentenceAudio = "Sentence Audio"
     route.sentence = "Sentence"
+    route.translation = "Translation"
     route.wordAudio = "WordAudio"
     route.identity = "ID"
     let one = try capture("<rice> & tea", in: context, route: route)
@@ -165,6 +166,7 @@ struct MobileDeliveryTests {
     one.photo = Data([1])
     one.recording = Data([2])
     one.sentence = "a\nb"
+    one.translation = "Hello & goodbye"
     await mobile.start([one, two], in: context)
     let url = try #require(receiver.urls.first)
     #expect(url.path == "/addnote")
@@ -172,9 +174,21 @@ struct MobileDeliveryTests {
     #expect(params["deck"] == route.deck && params["profile"] == route.profile)
     #expect(params["fldBack"] == "&lt;rice&gt; &amp; tea")
     #expect(params["fldSentence"] == "a<br>b")
-    #expect(params["fldPhoto & caption"] == "data:image/jpeg;base64,AQ==")
-    #expect(params["fldSentence Audio"] == "data:audio/mp4;base64,Ag==")
-    #expect(params["fldWordAudio"] == "data:audio/mpeg;base64,+/8=")
+    #expect(params["fldTranslation"] == "Hello &amp; goodbye")
+    for (field, ext, mime, expected) in [
+      ("fldPhoto & caption", "jpg", "image/jpeg", Data([1])),
+      ("fldSentence Audio", "m4a", "audio/mp4", Data([2])),
+      ("fldWordAudio", "mp3", "audio/mpeg", Data([251, 255])),
+    ] {
+      let link = try #require(params[field].flatMap(URL.init(string:)))
+      #expect(link.host == "127.0.0.1" && link.pathExtension == ext)
+      let (data, response) = try await URLSession.shared.data(from: link)
+      #expect(response.mimeType == mime)
+      #expect(data == expected)
+    }
+    let second = try MobileNote(card: one, destination: route)
+    #expect(second.fingerprint == params["fldID"])
+    #expect(!url.absoluteString.contains("base64"))
     #expect(params["fldID"]?.count == 64 && params["dupes"] == nil)
     #expect(!url.absoluteString.contains("+"))
     let nested = try callback(url)
@@ -183,6 +197,60 @@ struct MobileDeliveryTests {
     await mobile.receive(try callback(nested), in: context)
     #expect(one.mobileAdded && two.mobileAdded)
     #expect(receiver.urls.map(\.path) == ["/addnote", "/sync"])
+  }
+
+  @Test func handoffUsesTheCaptureDownloadAndKeepsTheLegacyFingerprint() async throws {
+    let store = try storage()
+    let context = store.mainContext
+    let receiver = Receiver()
+    let mobile = delivery(receiver)
+    var route = MobileDestination()
+    route.wordAudio = "Audio"
+    let card = try LocalCard.save(
+      CardDraft(word: "cat"), finishing: true, replacing: nil,
+      sources: ["cloud:paiboon"], mobile: route, in: context)
+    WordAudioCapture().finish(card, in: context) { _ in
+      .init(data: Data([1, 2, 3]), format: .mp3)
+    }
+    await mobile.start([card], in: context)
+    let url = try #require(receiver.urls.first)
+    let link = try #require(try fields(url)["fldAudio"].flatMap(URL.init(string:)))
+    let (data, _) = try await URLSession.shared.data(from: link)
+    #expect(data == Data([1, 2, 3]))
+    let note = try MobileNote(card: card, destination: route)
+    // SHA-256 of the original sorted JSON including data:audio/mpeg;base64,AQID.
+    #expect(note.fingerprint == "05039f717179cb5f8bbb24b3c6b4b968c4d0bbbcc739b3ea1bca336ae56670aa")
+    await mobile.receive(try callback(url), in: context)
+    #expect(card.mobileAdded)
+  }
+
+  @Test func unrequestedMediaStopsBatchAndCannotBeResent() async throws {
+    let store = try storage()
+    let context = store.mainContext
+    let receiver = Receiver()
+    let mobile = delivery(receiver)
+    var route = MobileDestination()
+    route.wordAudio = "Audio"
+    let card = try capture("rice", in: context, route: route)
+    card.wordAudio = Data([3, 4])
+    card.wordAudioFormat = "m4a"
+    await mobile.start([card], in: context)
+    let url = try #require(receiver.urls.first)
+    let link = try #require(try fields(url)["fldAudio"].flatMap(URL.init(string:)))
+    let unknown = link.deletingLastPathComponent().appending(path: "another.m4a")
+    let (_, response) = try await URLSession.shared.data(from: unknown)
+    #expect((response as? HTTPURLResponse)?.statusCode == 404)
+    var head = URLRequest(url: link)
+    head.httpMethod = "HEAD"
+    let (_, metadata) = try await URLSession.shared.data(for: head)
+    #expect(metadata.expectedContentLength == 2)
+    await mobile.receive(try callback(url), in: context)
+    #expect(!mobile.running && mobile.problem != nil)
+    #expect(!card.mobileAdded && !card.readyForMobile)
+    await mobile.receive(try callback(url), in: context)
+    #expect(!card.mobileAdded)
+    await mobile.start([card], in: context)
+    #expect(receiver.urls.count == 1)
   }
 
   @Test func oneFieldCannotCarryTwoValues() throws {
@@ -195,10 +263,14 @@ struct MobileDeliveryTests {
     let preset = MiningPreset(
       name: "Daily", language: .thai, deck: "Thai", noteType: "Basic",
       templates: ["Front": "{{ word }}", "Back": "{{ translation }}"])
-    do {
-      _ = try MobileDestination(copying: preset)
-      Issue.record("Expected an unsupported translation field")
-    } catch MobileFailure.unsupportedTranslation {}
+    let route = try MobileDestination(copying: preset)
+    #expect(route.translation == "Back")
+    let store = try storage()
+    let card = try LocalCard.save(
+      CardDraft(word: "แมว", sentence: "แมวกินข้าว", translation: "The cat eats rice."),
+      finishing: true, replacing: nil, mobile: route, in: store.mainContext)
+    let note = try MobileNote(card: card, destination: card.destination())
+    #expect(note.fields["Back"] == "The cat eats rice.")
   }
 
   @Test func catalogUnderstandsNamesRecordsAndOrderedFields() throws {

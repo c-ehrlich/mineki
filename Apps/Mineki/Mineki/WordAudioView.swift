@@ -95,7 +95,7 @@ struct WordAudioView: View {
           Label(cloudError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
         } else if sources.cloud {
           Text(
-            "When you choose a word, Mineki sends it with its reading and source order to your private server to check for a recording. Adding the card saves the recording on this iPhone."
+            "When you choose a word, Mineki sends it with its reading and source order to your private server to download a recording. You can play it before saving the card."
           )
         } else {
           Text(
@@ -129,7 +129,7 @@ struct WordAudioView: View {
           )
         } else {
           Text(
-            "Enter installed source IDs in order, like paiboon or jpod,nhk16. Leave blank to skip a language. Map Word Audio to an Anki field to fetch clips automatically during Anki sync."
+            "Enter installed source IDs in order, like paiboon or jpod,nhk16. Leave blank to skip a language. Mineki downloads audio when you choose a word. Map Word Audio to include it in Anki."
           )
         }
       }
@@ -265,6 +265,7 @@ struct WordAudioView: View {
     fetch: (WordAudioRequest) async throws -> LocalAudioServer.Clip?
   ) async throws {
     for card in cards {
+      await card.audioCapture?.value
       try Task.checkCancellation()
       guard let request = card.audioRequest else { continue }
       let clip: LocalAudioServer.Clip?
