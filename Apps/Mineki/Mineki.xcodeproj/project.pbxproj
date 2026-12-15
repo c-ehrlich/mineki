@@ -122,6 +122,7 @@
 				CODE_SIGN_STYLE = "Automatic";
 				CURRENT_PROJECT_VERSION = "1";
 				GENERATE_INFOPLIST_FILE = "YES";
+				INFOPLIST_FILE = MobileInfo.plist;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to Anki on your computer to discover decks and deliver queued notes.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a context photo for a vocabulary card.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a sentence or word pronunciation for your vocabulary card.";
@@ -142,6 +143,7 @@
 				CODE_SIGN_STYLE = "Automatic";
 				CURRENT_PROJECT_VERSION = "1";
 				GENERATE_INFOPLIST_FILE = "YES";
+				INFOPLIST_FILE = MobileInfo.plist;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to Anki on your computer to discover decks and deliver queued notes.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a context photo for a vocabulary card.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a sentence or word pronunciation for your vocabulary card.";

@@ -78,7 +78,9 @@ struct NewCardView: View {
           Section {
             ContextPhoto(data: $draft.photo, busy: $photoBusy, error: $error)
               .disabled(busy)
-            if draft.photo != nil, let preset = anki.active(language) {
+            if draft.photo != nil, anki.mobile.route(language) == nil,
+              let preset = anki.active(language)
+            {
               let destinations = preset.destinations(for: .photo)
               Label(
                 destinations.isEmpty
@@ -198,9 +200,15 @@ struct NewCardView: View {
           }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
       }
       .task { await anki.restore(in: context) }
+      .onOpenURL { url in
+        Task { await anki.mobile.receive(url, in: context) }
+      }
       .onChange(of: scenePhase) {
         if scenePhase != .active { autosave() }
-        if scenePhase == .active, anki.ready { anki.requestSync(in: context) }
+        if scenePhase == .active {
+          Task { await anki.mobile.activated(in: context) }
+          if anki.ready { anki.requestSync(in: context) }
+        }
       }
       .sheet(item: $preview) { preview in
         AnkiPreviewView(preview: preview, draft: draft)
@@ -366,7 +374,9 @@ struct NewCardView: View {
       }
     } footer: {
       if draft.pronunciation != nil {
-        if let preset = anki.active(language), preset.destinations(for: .wordAudio).isEmpty {
+        if anki.mobile.route(language) == nil, let preset = anki.active(language),
+          preset.destinations(for: .wordAudio).isEmpty
+        {
           Text("Word audio stays on this iPhone. Add {{ word_audio }} to include it in Anki.")
         } else if !audioSources.ids(for: language).isEmpty {
           Text("Your recording replaces automatic pronunciation on this card.")
@@ -402,7 +412,7 @@ struct NewCardView: View {
         HStack(spacing: 28) {
           Button("Finish Later") { save(finishing: false) }
             .frame(minHeight: 44).disabled(busy)
-          if anki.active(language) != nil {
+          if anki.mobile.route(language) == nil, anki.active(language) != nil {
             Button("Preview", systemImage: "eye") {
               audio.stopPlaying()
               do {
@@ -415,7 +425,10 @@ struct NewCardView: View {
           }
         }
       }
-      if let preset = anki.active(language) {
+      if let mobile = anki.mobile.route(language) {
+        Label("AnkiMobile · \(mobile.deck) · Send from Library", systemImage: "iphone")
+          .font(.footnote).lineLimit(1)
+      } else if let preset = anki.active(language) {
         Button {
           settings = .language(language)
         } label: {
@@ -514,9 +527,11 @@ struct NewCardView: View {
   private func save(finishing: Bool) {
     do {
       let sources = audioSources.ids(for: draft.language)
-      let export = finishing ? try anki.export(draft, sources: sources) : nil
+      let mobile = finishing ? anki.mobile.route(draft.language) : nil
+      let export = finishing && mobile == nil ? try anki.export(draft, sources: sources) : nil
       let card = try LocalCard.save(
         draft, finishing: finishing, replacing: editing, sources: sources, export: export,
+        mobile: mobile,
         clearing: try EditorRecovery.current(in: context), in: context)
       if let request = card.audioRequest, CloudAudio.handles(request) {
         // The library can fetch audio even while the laptop is asleep. A network
@@ -532,7 +547,9 @@ struct NewCardView: View {
       confirmation =
         !finishing
         ? "Draft saved in Library"
-        : (export == nil ? "Card saved on this iPhone" : "Saved for Anki")
+        : mobile != nil
+          ? "Queued for AnkiMobile"
+          : (export == nil ? "Card saved on this iPhone" : "Saved for Anki")
       UIAccessibility.post(notification: .announcement, argument: confirmation)
     } catch {
       self.error = "Couldn't save. \(error.localizedDescription)"

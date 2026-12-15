@@ -25,6 +25,7 @@ struct LibraryView: View {
   var body: some View {
     NavigationStack {
       List {
+        MobileBatchSection(mobile: session.mobile, cards: cards)
         if session.endpoint != nil, cards.contains(where: { session.delivery(of: $0) == .waiting })
         {
           SyncStatus(session: session)
@@ -143,7 +144,9 @@ struct LibraryView: View {
           }
           .swipeActions(allowsFullSwipe: false) {
             Button("Delete", systemImage: "trash", role: .destructive) { removing = card }
-              .disabled(card.pendingExport != nil || (!canResume && card.isDraft))
+              .disabled(
+                session.mobile.running || card.mobileAttempt != nil || card.pendingExport != nil
+                  || (!canResume && card.isDraft))
           }
         }
       }
@@ -194,6 +197,12 @@ private struct DeliveryLabel: View {
     case .needsAttention:
       Label("Needs attention in Outbox", systemImage: "exclamationmark.triangle")
         .foregroundStyle(.orange)
+    case .mobileQueued:
+      Label("Queued for AnkiMobile", systemImage: "iphone").foregroundStyle(.secondary)
+    case .mobileUncertain:
+      Label("Check in AnkiMobile", systemImage: "questionmark.circle").foregroundStyle(.orange)
+    case .mobileDuplicate:
+      Label("Identical card skipped", systemImage: "equal.circle").foregroundStyle(.secondary)
     case .inAnki:
       Label("In Anki", systemImage: "checkmark.circle").foregroundStyle(.green)
     }
@@ -259,7 +268,34 @@ private struct CardDetail: View {
         let language = StudyLanguage(rawValue: card.language)
         let preset = language.flatMap { session.active($0) }
         Section {
-          LabeledContent("Anki") { DeliveryLabel(delivery: delivery) }
+          if delivery == .mobileUncertain {
+            DeliveryLabel(delivery: delivery)
+          } else {
+            LabeledContent("Anki") { DeliveryLabel(delivery: delivery) }
+          }
+          if delivery == .mobileQueued, let destination = try? card.destination() {
+            LabeledContent("Deck", value: destination.deck)
+            LabeledContent("Note type", value: destination.noteType)
+          }
+          if let id = card.mobileID, delivery == .mobileUncertain {
+            let tag = MobileNote.tag(id)
+            Text(tag).font(.caption.monospaced()).foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+              .contextMenu {
+                Button("Copy Tag", systemImage: "doc.on.doc") { UIPasteboard.general.string = tag }
+              }
+            if let url = try? MobileNote.url("search", ["query": "tag:" + tag]) {
+              Link("Find Note in AnkiMobile", destination: url)
+            }
+            Button("I Found This Note") {
+              card.mobileAdded = true
+              card.mobileAttempt = nil
+              do { try context.save() } catch {
+                context.rollback()
+                self.error = error.localizedDescription
+              }
+            }.disabled(session.mobile.running)
+          }
           if delivery == .phoneOnly, session.endpoint != nil {
             Button("Send to Anki", systemImage: "tray.and.arrow.up") {
               do {
@@ -271,7 +307,11 @@ private struct CardDetail: View {
             .disabled(preset == nil)
           }
         } footer: {
-          if delivery == .phoneOnly {
+          if delivery == .mobileUncertain {
+            Text(
+              "Mineki didn’t receive confirmation. Search for the tag before marking it added. This card is excluded from retries."
+            )
+          } else if delivery == .phoneOnly {
             if session.endpoint == nil {
               Text("Set up sync in Settings to send this card to Anki.")
             } else if let preset {

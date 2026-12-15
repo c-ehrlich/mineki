@@ -11,7 +11,7 @@ struct MinekiApp: App {
   init() {
     storage = Result {
       try ModelContainer(
-        for: LocalCard.self, EditorRecovery.self,
+        for: LocalCard.self, EditorRecovery.self, MobileReceipt.self,
         configurations: ModelConfiguration(cloudKitDatabase: .none))
     }
     library = Result {

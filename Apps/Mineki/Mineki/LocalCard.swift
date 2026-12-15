@@ -133,6 +133,12 @@ struct CardDraft: Equatable {
 /// A finished card can carry a frozen export until SQLite acknowledges its delivery ID.
 @Model
 final class LocalCard {
+  // Mobile captures never enter the desktop outbox. Snapshot the route at capture.
+  var mobileID: UUID?
+  var mobileDestination: Data?
+  var mobileAttempt: UUID?
+  var mobileAdded = false
+  var mobileDuplicate = false
   var pendingExport: Data?
   var ankiID: UUID?
   var ankiAudioField: String?
@@ -208,12 +214,17 @@ final class LocalCard {
   @discardableResult
   static func save(
     _ draft: CardDraft, finishing: Bool, replacing previous: LocalCard?,
-    sources: [String] = [], export: Data? = nil, clearing recovery: EditorRecovery? = nil,
+    sources: [String] = [], export: Data? = nil, mobile: MobileDestination? = nil,
+    clearing recovery: EditorRecovery? = nil,
     in context: ModelContext
   ) throws -> LocalCard {
     guard draft.hasContent, !finishing || !draft.term.isEmpty else {
       throw CocoaError(.validationMissingMandatoryProperty)
     }
+    guard previous?.mobileID == nil, mobile == nil || export == nil else {
+      throw MobileFailure.route
+    }
+    let destination = try finishing ? mobile.map { try JSONEncoder().encode($0) } : nil
     let lines = try draft.choices.selection.map { try JSONEncoder().encode($0) }
     let card = previous ?? LocalCard()
     if previous == nil { context.insert(card) }
@@ -222,6 +233,10 @@ final class LocalCard {
     card.updatedAt = Date()
     card.isDraft = !finishing
     card.pendingExport = finishing ? export : nil
+    if let destination {
+      card.mobileID = UUID()
+      card.mobileDestination = destination
+    }
     card.language = draft.language.rawValue
     let word = finishing ? draft.minedWord : Word(expression: draft.term)
     card.word = word.expression
