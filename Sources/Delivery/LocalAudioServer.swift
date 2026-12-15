@@ -1,5 +1,6 @@
 import Foundation
 import MinekiCore
+import WordAudio
 
 #if canImport(FoundationNetworking)
   import FoundationNetworking
@@ -197,15 +198,5 @@ public struct LocalAudioResolver: WordAudioResolver {
     defer { try? FileManager.default.removeItem(at: url) }
     try clip.data.write(to: url)
     return try await media.save(from: url, format: clip.format)
-  }
-}
-
-final class NoRedirect: NSObject, URLSessionTaskDelegate {
-  func urlSession(
-    _ session: URLSession, task: URLSessionTask,
-    willPerformHTTPRedirection response: HTTPURLResponse,
-    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
-  ) {
-    completionHandler(nil)
   }
 }

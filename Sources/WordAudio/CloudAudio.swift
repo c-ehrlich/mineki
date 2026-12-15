@@ -5,6 +5,16 @@
 
   /// The only credential the phone sees is a read key for this Worker.
   public struct CloudAudio: Sendable {
+    public struct Clip: Sendable {
+      public let data: Data
+      public let format: AudioFile.Format
+
+      public init(data: Data, format: AudioFile.Format) {
+        self.data = data
+        self.format = format
+      }
+    }
+
     public enum Failure: LocalizedError, Equatable {
       case setup, unauthorized, sources, clip
       public var errorDescription: String? {
@@ -69,7 +79,8 @@
 
     public static func handles(_ request: WordAudioRequest) -> Bool {
       guard case .automatic(let query) = request else { return false }
-      return query.sourceIDs.first?.hasPrefix("cloud:") == true
+      return !query.sourceIDs.isEmpty
+        && query.sourceIDs.allSatisfy { $0.hasPrefix("cloud:") && $0.count > 6 }
     }
 
     private struct Lookup: Encodable {
@@ -84,7 +95,7 @@
       let lookup = Lookup(
         language: query.language.rawValue, word: query.word.expression,
         reading: query.language == .english ? nil : query.word.reading,
-        sources: query.sourceIDs.filter { $0.hasPrefix("cloud:") }.map { String($0.dropFirst(6)) })
+        sources: query.sourceIDs.map { String($0.dropFirst(6)) })
       var request = request("audio")
       request.httpMethod = "POST"
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -94,7 +105,7 @@
       return request
     }
 
-    // Saving to the Library and delivering to Anki can ask for the same clip at once.
+    // Concurrent captures can ask for the same clip at once.
     // Share only in-flight work so a later lookup always sees newly published audio.
     private actor Downloads {
       struct Key: Hashable {
@@ -103,9 +114,9 @@
         let body: Data
       }
 
-      var active: [Key: Task<LocalAudioServer.Clip?, Error>] = [:]
+      var active: [Key: Task<Clip?, Error>] = [:]
 
-      func fetch(_ request: URLRequest, key: Key) async throws -> LocalAudioServer.Clip? {
+      func fetch(_ request: URLRequest, key: Key) async throws -> Clip? {
         if let existing = active[key] { return try await existing.value }
         let task = Task {
           let (data, response) = try await CloudAudio.session.data(for: request)
@@ -119,7 +130,7 @@
 
     private static let downloads = Downloads()
 
-    public func fetch(_ audio: WordAudioRequest) async throws -> LocalAudioServer.Clip? {
+    public func fetch(_ audio: WordAudioRequest) async throws -> Clip? {
       try Task.checkCancellation()
       let request = try audioRequest(audio)
       guard let body = request.httpBody else { throw Failure.setup }
@@ -129,7 +140,7 @@
       return clip
     }
 
-    static func decodeClip(_ data: Data, _ response: URLResponse) throws -> LocalAudioServer.Clip? {
+    static func decodeClip(_ data: Data, _ response: URLResponse) throws -> Clip? {
       let http = try check(response, failure: .clip)
       // Only an explicit miss can let an Anki note continue without pronunciation.
       if http.statusCode == 204 { return nil }

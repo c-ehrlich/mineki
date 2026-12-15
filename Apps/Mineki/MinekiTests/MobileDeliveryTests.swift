@@ -1,5 +1,4 @@
 import Foundation
-import MinekiCore
 import SwiftData
 import Testing
 
@@ -15,11 +14,12 @@ struct MobileDeliveryTests {
 
   private func delivery(_ receiver: Receiver) -> MobileDelivery {
     let defaults = UserDefaults(suiteName: "test.\(UUID())")!
-    return MobileDelivery(defaults: defaults, available: { true }, foreground: { receiver.active })
-    {
-      receiver.urls.append($0)
-      return receiver.opens
-    }
+    return MobileDelivery(
+      defaults: defaults, available: { true }, foreground: { receiver.active },
+      open: {
+        receiver.urls.append($0)
+        return receiver.opens
+      })
   }
 
   private func storage() throws -> ModelContainer {
@@ -78,7 +78,7 @@ struct MobileDeliveryTests {
     #expect(receiver.urls.count == 2)
     #expect(try context.fetchCount(FetchDescriptor<MobileReceipt>()) == 2)
     #expect(cards.allSatisfy { $0.pendingExport == nil && $0.ankiID == nil })
-    #expect(AnkiSession().delivery(of: copy) == .mobileDuplicate)
+    #expect(copy.delivery == .mobileDuplicate)
   }
 
   @Test func interruptedHandoffIsNeverRetriedEvenAfterRestartAndDeletion() async throws {
@@ -259,12 +259,91 @@ struct MobileDeliveryTests {
     #expect(throws: MobileFailure.self) { try route.validate() }
   }
 
-  @Test func copyingDesktopFieldsDoesNotSilentlyDropTranslation() throws {
-    let preset = MiningPreset(
-      name: "Daily", language: .thai, deck: "Thai", noteType: "Basic",
-      templates: ["Front": "{{ word }}", "Back": "{{ translation }}"])
-    let route = try MobileDestination(copying: preset)
-    #expect(route.translation == "Back")
+  @Test func onlyExplicitlyQueuedLocalCardsGetTheCurrentRoute() throws {
+    let store = try storage()
+    let context = store.mainContext
+    let mobile = delivery(Receiver())
+    func save(_ word: String, language: StudyLanguage = .thai, draft: Bool = false) throws
+      -> LocalCard
+    {
+      try LocalCard.save(
+        CardDraft(language: language, word: word, pronunciation: Data([2])), finishing: !draft,
+        replacing: nil, in: context)
+    }
+    let local = try save("กิน")
+    let disabled = try save("drift", language: .english)
+    let draft = try save("น้ำ", draft: true)
+    let pending = try save("กาแฟ")
+    pending.pendingExport = Data([1])
+    let previous = try save("ข้าว")
+    previous.ankiID = UUID()
+    let alreadyQueued = try capture("food", in: context)
+    let original = alreadyQueued.mobileID
+    let all = [local, disabled, draft, pending, previous, alreadyQueued]
+    try mobile.enqueue(all, in: context)
+    #expect(local.delivery == .phoneOnly)
+    var route = MobileDestination()
+    route.deck = "Study::Thai"
+    mobile.options.routes["Thai"] = route
+    #expect(local.delivery == .phoneOnly)
+    try mobile.enqueue(all, in: context)
+    let firstID = try #require(local.mobileID)
+    mobile.options.routes["Thai"]?.deck = "Other"
+    try mobile.enqueue(all, in: context)
+    #expect(local.mobileID == firstID && local.readyForMobile)
+    #expect(local.wordAudio == Data([2]))
+    #expect(try local.destination() == route)
+    #expect(alreadyQueued.mobileID == original)
+    #expect(disabled.delivery == .phoneOnly && draft.delivery == nil)
+    #expect(pending.delivery == .previousDelivery && previous.delivery == .previousDelivery)
+    #expect(pending.pendingExport == Data([1]) && previous.ankiID != nil)
+    #expect([disabled, draft, pending, previous].allSatisfy { $0.mobileID == nil })
+  }
+
+  @Test func onlyTheMobileQueueIsEligibleAfterReopeningTheLibrary() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func open() throws -> ModelContainer {
+      try ModelContainer(
+        for: LocalCard.self, EditorRecovery.self, MobileReceipt.self,
+        configurations: ModelConfiguration(
+          url: folder.appending(path: "library.store"), cloudKitDatabase: .none))
+    }
+    do {
+      let db = try open()
+      let context = db.mainContext
+      let old = try LocalCard.save(
+        CardDraft(word: "กิน", pronunciation: Data([1, 2])), finishing: true, replacing: nil,
+        in: context)
+      old.pendingExport = Data([3, 4])
+      let prior = try LocalCard.save(
+        CardDraft(word: "น้ำ"), finishing: true, replacing: nil, in: context)
+      prior.ankiID = UUID()
+      _ = try capture("rice", in: context)
+    }
+    let db = try open()
+    let context = db.mainContext
+    let cards = try context.fetch(FetchDescriptor<LocalCard>())
+    let receiver = Receiver()
+    let mobile = delivery(receiver)
+    mobile.options.routes["Thai"] = MobileDestination()
+    try mobile.enqueue(cards, in: context)
+    await mobile.start(cards, in: context)
+    #expect(receiver.urls.count == 1)
+    let url = try #require(receiver.urls.first)
+    #expect(try fields(url)["fldFront"] == "ข้าว")
+    await mobile.receive(try callback(url), in: context)
+    #expect(!mobile.running && receiver.urls.count == 1)
+    #expect(cards.filter { $0.delivery == .previousDelivery }.count == 2)
+    let old = try #require(cards.first { $0.word == "กิน" })
+    #expect(old.pendingExport == Data([3, 4]) && old.wordAudio == Data([1, 2]))
+  }
+
+  @Test func savedMobileRouteIncludesTranslation() throws {
+    var route = MobileDestination()
+    route.definition = ""
+    route.translation = "Back"
     let store = try storage()
     let card = try LocalCard.save(
       CardDraft(word: "แมว", sentence: "แมวกินข้าว", translation: "The cat eats rice."),
@@ -337,11 +416,11 @@ struct MobileDeliveryTests {
       })
     let mobile = MobileDelivery(
       defaults: defaults, available: { true },
-      foreground: { receiver.active }, clipboard: clipboard
-    ) {
-      receiver.urls.append($0)
-      return receiver.opens
-    }
+      foreground: { receiver.active }, clipboard: clipboard,
+      open: {
+        receiver.urls.append($0)
+        return receiver.opens
+      })
     mobile.options.routes["Thai"] = MobileDestination()
     await mobile.connect()
     await mobile.connect()

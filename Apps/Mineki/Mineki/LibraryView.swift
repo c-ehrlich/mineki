@@ -9,42 +9,28 @@ struct LibraryView: View {
   @State private var managing = false
   @State private var removing: LocalCard?
   @State private var error: String?
-  @State private var sending = false
-  var sources = AudioSources()
-  let session: AnkiSession
+  let mobile: MobileDelivery
   let canResume: Bool
   let resume: (LocalCard) -> Void
 
-  private var phoneOnly: [LocalCard] { cards.filter { session.delivery(of: $0) == .phoneOnly } }
-  private var sendable: [LocalCard] {
-    phoneOnly.filter { card in
-      StudyLanguage(rawValue: card.language).map { session.active($0) != nil } == true
-    }
-  }
-
   var body: some View {
+    let sendable = cards.filter { mobile.destinationForLocalCard($0) != nil }
     NavigationStack {
       List {
-        MobileBatchSection(mobile: session.mobile, cards: cards)
-        if session.endpoint != nil, cards.contains(where: { session.delivery(of: $0) == .waiting })
-        {
-          SyncStatus(session: session)
-        }
-        if session.endpoint != nil, !phoneOnly.isEmpty {
+        MobileBatchSection(mobile: mobile, cards: cards)
+        if !sendable.isEmpty {
           Section {
-            if !sendable.isEmpty {
-              Button(
-                sendable.count == 1
-                  ? "Send 1 Card to Anki" : "Send \(sendable.count) Cards to Anki",
-                systemImage: "tray.and.arrow.up", action: sendAll
-              )
-              .disabled(sending)
-            }
+            Button(
+              sendable.count == 1 ? "Queue 1 Saved Card" : "Queue \(sendable.count) Saved Cards",
+              systemImage: "tray.and.arrow.down"
+            ) {
+              do { try mobile.enqueue(sendable, in: context) } catch {
+                self.error = error.localizedDescription
+              }
+            }.disabled(mobile.running)
           } footer: {
             Text(
-              sendable.count == phoneOnly.count
-                ? "Saved while Anki was off for their language. They use the language's current fields."
-                : "Some cards were saved while Anki was off for their language. Turn on Anki for that language in Settings to send them."
+              "Add iPhone-only cards to the AnkiMobile queue using the current fields for their languages. You can also queue an individual card below."
             )
           }
         }
@@ -63,7 +49,7 @@ struct LibraryView: View {
       .toolbar {
         ToolbarItemGroup(placement: .topBarLeading) {
           NavigationLink {
-            WordAudioView(session: session)
+            WordAudioView()
           } label: {
             Label("Word Audio", systemImage: "speaker.wave.2")
           }
@@ -85,11 +71,7 @@ struct LibraryView: View {
         }
         Button("Cancel", role: .cancel) {}
       } message: { card in
-        Text(
-          card.ankiID == nil
-            ? "Its photo and recording will also be deleted."
-            : "This deletes the local copy only. Manage the Anki note in the outbox or on your computer."
-        )
+        Text("This deletes the card and its media from Mineki. Notes already in Anki stay there.")
       }
       .alert(
         "Library",
@@ -102,24 +84,12 @@ struct LibraryView: View {
     }
   }
 
-  private func sendAll() {
-    sending = true
-    defer { sending = false }
-    do {
-      for card in sendable {
-        guard let language = StudyLanguage(rawValue: card.language) else { continue }
-        try session.send(card, sources: sources.ids(for: language), in: context)
-      }
-    } catch { self.error = AnkiSession.message(error) }
-    session.requestSync(in: context)
-  }
-
   @ViewBuilder private func section(_ title: String, _ items: [LocalCard]) -> some View {
     if !items.isEmpty {
       Section(title) {
         ForEach(items) { card in
           NavigationLink {
-            CardDetail(session: session, card: card, canResume: canResume, resume: resume)
+            CardDetail(mobile: mobile, card: card, canResume: canResume, resume: resume)
           } label: {
             HStack(spacing: 12) {
               if let bytes = card.photo, let image = UIImage(data: bytes) {
@@ -132,7 +102,7 @@ struct LibraryView: View {
                   "\(card.language) · \(card.updatedAt.formatted(.relative(presentation: .named)))"
                 )
                 .font(.subheadline).foregroundStyle(.secondary)
-                if let delivery = session.delivery(of: card) {
+                if let delivery = card.delivery {
                   DeliveryLabel(delivery: delivery).font(.caption)
                 }
               }
@@ -145,7 +115,7 @@ struct LibraryView: View {
           .swipeActions(allowsFullSwipe: false) {
             Button("Delete", systemImage: "trash", role: .destructive) { removing = card }
               .disabled(
-                session.mobile.running || card.mobileAttempt != nil || card.pendingExport != nil
+                mobile.running || card.mobileAttempt != nil
                   || (!canResume && card.isDraft))
           }
         }
@@ -154,49 +124,15 @@ struct LibraryView: View {
   }
 }
 
-/// The last error and a manual retry, shown wherever cards are waiting to sync.
-private struct SyncStatus: View {
-  let session: AnkiSession
-  @Environment(\.modelContext) private var context
-
-  var body: some View {
-    Section {
-      if let issue = session.issue {
-        Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-      }
-      Button {
-        session.requestSync(in: context)
-      } label: {
-        HStack {
-          Label(
-            session.syncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
-          Spacer()
-          if session.syncing { ProgressView() }
-        }
-      }
-      .disabled(session.syncing)
-    } footer: {
-      if !session.syncing, let next = session.nextRetry {
-        Text(
-          "Mineki tries again at \(next.formatted(date: .omitted, time: .shortened)) and waits longer after each failed try."
-        )
-      }
-    }
-  }
-}
-
 private struct DeliveryLabel: View {
-  let delivery: AnkiSession.Delivery
+  let delivery: LocalCard.Delivery
 
   var body: some View {
     switch delivery {
     case .phoneOnly:
       Label("On iPhone only", systemImage: "iphone").foregroundStyle(.secondary)
-    case .waiting:
-      Label("Waiting to sync", systemImage: "clock").foregroundStyle(.secondary)
-    case .needsAttention:
-      Label("Needs attention in Outbox", systemImage: "exclamationmark.triangle")
-        .foregroundStyle(.orange)
+    case .previousDelivery:
+      Label("Previous delivery", systemImage: "clock.arrow.circlepath").foregroundStyle(.secondary)
     case .mobileQueued:
       Label("Queued for AnkiMobile", systemImage: "iphone").foregroundStyle(.secondary)
     case .mobileUncertain:
@@ -210,7 +146,7 @@ private struct DeliveryLabel: View {
 }
 
 private struct CardDetail: View {
-  let session: AnkiSession
+  let mobile: MobileDelivery
   let card: LocalCard
   let canResume: Bool
   let resume: (LocalCard) -> Void
@@ -247,12 +183,16 @@ private struct CardDetail: View {
         let ids = sources.ids(for: language)
         if card.audioRequest != nil {
           LabeledContent("Word Audio", value: card.wordAudioStatus)
+          if card.cloudRequest == nil && ids.isEmpty {
+            Text("Set up Word Audio for this language or cancel the old request.").foregroundStyle(
+              .secondary)
+          }
           if !ids.isEmpty && ids != card.wordAudioSources {
             Button("Use Current Audio Sources") { requestAudio(ids) }
           }
           Button("Cancel Word Audio Request") { requestAudio([]) }
         } else if !ids.isEmpty {
-          Button("Get Word Audio at Next Sync", systemImage: "speaker.wave.2") { requestAudio(ids) }
+          Button("Get Word Audio", systemImage: "speaker.wave.2") { requestAudio(ids) }
         }
       }
       Section(card.language) {
@@ -264,20 +204,21 @@ private struct CardDetail: View {
         LabeledContent(
           "Saved", value: card.updatedAt.formatted(date: .abbreviated, time: .shortened))
       }
-      if let delivery = session.delivery(of: card) {
-        let language = StudyLanguage(rawValue: card.language)
-        let preset = language.flatMap { session.active($0) }
+      if let delivery = card.delivery {
+        let route = mobile.destinationForLocalCard(card)
         Section {
-          if delivery == .mobileUncertain {
-            DeliveryLabel(delivery: delivery)
-          } else {
-            LabeledContent("Anki") { DeliveryLabel(delivery: delivery) }
-          }
-          if delivery == .mobileQueued, let destination = try? card.destination() {
+          DeliveryLabel(delivery: delivery).fixedSize(horizontal: false, vertical: true)
+          if let route {
+            LabeledContent("Deck", value: route.deck)
+            Button("Queue for AnkiMobile", systemImage: "tray.and.arrow.down") {
+              do { try mobile.enqueue([card], in: context) } catch {
+                self.error = error.localizedDescription
+              }
+            }.disabled(mobile.running)
+          } else if delivery == .mobileQueued, let destination = try? card.destination() {
             LabeledContent("Deck", value: destination.deck)
             LabeledContent("Note type", value: destination.noteType)
-          }
-          if let id = card.mobileID, delivery == .mobileUncertain {
+          } else if let id = card.mobileID, delivery == .mobileUncertain {
             let tag = MobileNote.tag(id)
             Text(tag).font(.caption.monospaced()).foregroundStyle(.secondary)
               .fixedSize(horizontal: false, vertical: true)
@@ -294,35 +235,24 @@ private struct CardDetail: View {
                 context.rollback()
                 self.error = error.localizedDescription
               }
-            }.disabled(session.mobile.running)
-          }
-          if delivery == .phoneOnly, session.endpoint != nil {
-            Button("Send to Anki", systemImage: "tray.and.arrow.up") {
-              do {
-                try session.send(
-                  card, sources: language.map { sources.ids(for: $0) } ?? [], in: context)
-                session.requestSync(in: context)
-              } catch { self.error = AnkiSession.message(error) }
-            }
-            .disabled(preset == nil)
+            }.disabled(mobile.running)
           }
         } footer: {
           if delivery == .mobileUncertain {
             Text(
               "Mineki didn’t receive confirmation. Search for the tag before marking it added. This card is excluded from retries."
             )
+          } else if delivery == .previousDelivery {
+            Text(
+              "An earlier version of Mineki queued this card. Check Anki for the note. Mineki won’t send it again."
+            )
           } else if delivery == .phoneOnly {
-            if session.endpoint == nil {
-              Text("Set up sync in Settings to send this card to Anki.")
-            } else if let preset {
-              Text("Sends to the \(preset.deck) deck with the current \(card.language) fields.")
+            if route != nil {
+              Text("Uses the current \(card.language) fields. Send the card from Library.")
             } else {
-              Text("Turn on Anki for \(card.language) in Settings to send this card.")
+              Text("Set up \(card.language) in Settings → AnkiMobile to queue this card.")
             }
           }
-        }
-        if delivery == .waiting, session.endpoint != nil {
-          SyncStatus(session: session)
         }
       }
       if card.isDraft {
@@ -345,7 +275,12 @@ private struct CardDetail: View {
   }
 
   private func requestAudio(_ ids: [String]) {
-    do { try card.requestWordAudio(from: ids, in: context) } catch {
+    do {
+      try card.requestWordAudio(from: ids, in: context)
+      if !ids.isEmpty {
+        WordAudioCapture().finish(card, in: context, fetch: WordAudioCapture.fetch)
+      }
+    } catch {
       self.error = error.localizedDescription
     }
   }

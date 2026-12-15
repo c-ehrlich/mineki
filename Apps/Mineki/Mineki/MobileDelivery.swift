@@ -16,10 +16,21 @@ final class MobileReceipt {
 }
 
 extension LocalCard {
-  var readyForMobile: Bool {
-    mobileID != nil && !isDraft && pendingExport == nil && ankiID == nil && !mobileAdded
-      && !mobileDuplicate && mobileAttempt == nil
+  enum Delivery: Equatable {
+    case phoneOnly, previousDelivery, mobileQueued, mobileUncertain, mobileDuplicate, inAnki
   }
+
+  var delivery: Delivery? {
+    guard !isDraft else { return nil }
+    // A previous delivery may already have reached Anki. Never silently requeue it.
+    if pendingExport != nil || ankiID != nil { return .previousDelivery }
+    if mobileAdded { return .inAnki }
+    if mobileDuplicate { return .mobileDuplicate }
+    if mobileAttempt != nil { return .mobileUncertain }
+    return mobileID == nil ? .phoneOnly : .mobileQueued
+  }
+
+  var readyForMobile: Bool { delivery == .mobileQueued }
 
   func destination() throws -> MobileDestination {
     guard let mobileDestination else { throw MobileFailure.route }
@@ -146,6 +157,30 @@ final class MobileDelivery {
 
   func route(_ language: StudyLanguage) -> MobileDestination? {
     options.routes[language.rawValue]
+  }
+
+  func destinationForLocalCard(_ card: LocalCard) -> MobileDestination? {
+    guard card.delivery == .phoneOnly, let language = StudyLanguage(rawValue: card.language) else {
+      return nil
+    }
+    return route(language)
+  }
+
+  /// Only an explicit Library action can queue a card saved before setup.
+  func enqueue(_ cards: [LocalCard], in context: ModelContext) throws {
+    guard !running else { throw MobileFailure.interrupted }
+    let routes = try cards.compactMap { card -> (LocalCard, Data)? in
+      guard card.modelContext === context, let route = destinationForLocalCard(card) else {
+        return nil
+      }
+      try route.validate()
+      return (card, try JSONEncoder().encode(route))
+    }
+    for (card, data) in routes {
+      card.mobileID = UUID()
+      card.mobileDestination = data
+    }
+    if !routes.isEmpty { try save(context) }
   }
 
   func start(_ cards: [LocalCard], in context: ModelContext) async {

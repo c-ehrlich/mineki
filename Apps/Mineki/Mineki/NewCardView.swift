@@ -14,9 +14,8 @@ struct NewCardView: View {
   @State private var restored = false
   @State private var recoveryReady = false
   @Environment(\.scenePhase) private var scenePhase
-  @State private var anki = AnkiSession()
-  @State private var settings: SettingsSheet?
-  @State private var preview: AnkiPreview?
+  @State private var mobile = MobileDelivery()
+  @State private var settings = false
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
   @State private var capture = WordAudioCapture()
@@ -64,10 +63,6 @@ struct NewCardView: View {
     return draft.audioRequest(from: audioSources.ids(for: draft.language))
   }
 
-  private var fetchAudio: WordAudioCapture.Fetch {
-    WordAudioCapture.fetcher(ankiEndpoint: anki.endpoint)
-  }
-
   private func downloadWord() async {
     capture.cancel()
     audioIssue = nil
@@ -75,7 +70,7 @@ struct NewCardView: View {
     draft.download = nil
     do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
     guard request == wordRequest else { return }
-    let result = await capture.start(request, fetch: fetchAudio).value
+    let result = await capture.start(request, fetch: WordAudioCapture.fetch).value
     guard !Task.isCancelled, request == wordRequest else { return }
     if case .found(let clip) = result { draft.download = clip } else { audioIssue = result }
   }
@@ -87,211 +82,204 @@ struct NewCardView: View {
 
   private var busy: Bool { audio.busy || photoBusy }
 
+  private var editor: some View {
+    ScrollViewReader { reader in
+      List {
+        if restored {
+          HStack {
+            Label("Draft restored", systemImage: "arrow.counterclockwise")
+            Spacer()
+            Button("Dismiss", systemImage: "xmark") { restored = false }
+              .labelStyle(.iconOnly).buttonStyle(.borderless)
+          }.foregroundStyle(.secondary)
+        }
+        Section {
+          ContextPhoto(
+            prompt: draft.imagePrompt, data: $draft.photo, busy: $photoBusy, error: $error
+          )
+          .disabled(busy)
+          if draft.photo != nil, let route = mobile.route(language) {
+            Label(
+              route.photo.isEmpty
+                ? "Photo stays on iPhone" : "Send photo to AnkiMobile · " + route.photo,
+              systemImage: route.photo.isEmpty ? "iphone" : "photo"
+            ).font(.footnote).foregroundStyle(.secondary)
+          }
+        }
+        Section {
+          SentenceControl(data: $draft.recording, error: $error, audio: audio) {
+            focused = nil
+            sentenceEditor = .recorded
+          }
+          .disabled(photoBusy)
+          Button {
+            audio.stopPlaying()
+            focused = nil
+            sentenceEditor = .manual
+          } label: {
+            HStack(spacing: 12) {
+              Image(systemName: "text.quote").foregroundStyle(.tint).frame(width: 44)
+              if draft.sentence.isEmpty {
+                Text(draft.recording == nil ? "Add Sentence Text" : "Transcribe or Type Sentence")
+                  .foregroundStyle(.tint)
+              } else {
+                SentenceText(sentence: draft.sentence, word: draft.term).lineLimit(3)
+              }
+              Spacer()
+              Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityHint("Edit the sentence or choose a word")
+          .disabled(busy)
+          if TranslationSource(draft) != nil { translationRow }
+        }
+        wordSection
+      }
+      .contentMargins(.top, 12, for: .scrollContent)
+      .listSectionSpacing(16)
+      .scrollDismissesKeyboard(.interactively)
+      .safeAreaInset(edge: .bottom) {
+        if focused == nil { saveBar }
+      }
+      .onChange(of: draft.choices.groups) {
+        if focused == .word {
+          withAnimation { reader.scrollTo(Field.word, anchor: .top) }
+        }
+      }
+      .onChange(of: focused) {
+        if let focused {
+          withAnimation { reader.scrollTo(focused, anchor: .top) }
+        }
+      }
+    }
+  }
+
   var body: some View {
     NavigationStack {
-      ScrollViewReader { reader in
-        List {
-          if restored {
-            HStack {
-              Label("Draft restored", systemImage: "arrow.counterclockwise")
-              Spacer()
-              Button("Dismiss", systemImage: "xmark") { restored = false }
-                .labelStyle(.iconOnly).buttonStyle(.borderless)
-            }.foregroundStyle(.secondary)
-          }
-          Section {
-            ContextPhoto(
-              prompt: draft.imagePrompt, data: $draft.photo, busy: $photoBusy, error: $error
-            )
-            .disabled(busy)
-            if draft.photo != nil, anki.mobile.route(language) == nil,
-              let preset = anki.active(language)
-            {
-              let destinations = preset.destinations(for: .photo)
-              Label(
-                destinations.isEmpty
-                  ? "Photo stays on iPhone"
-                  : "Send photo to Anki · " + destinations.joined(separator: ", "),
-                systemImage: destinations.isEmpty ? "iphone" : "photo"
-              )
-              .font(.footnote).foregroundStyle(.secondary)
-            }
-          }
-          Section {
-            SentenceControl(data: $draft.recording, error: $error, audio: audio) {
-              focused = nil
-              sentenceEditor = .recorded
-            }
-            .disabled(photoBusy)
-            Button {
-              audio.stopPlaying()
-              focused = nil
-              sentenceEditor = .manual
-            } label: {
-              HStack(spacing: 12) {
-                Image(systemName: "text.quote").foregroundStyle(.tint).frame(width: 44)
-                if draft.sentence.isEmpty {
-                  Text(draft.recording == nil ? "Add Sentence Text" : "Transcribe or Type Sentence")
-                    .foregroundStyle(.tint)
-                } else {
-                  SentenceText(sentence: draft.sentence, word: draft.term).lineLimit(3)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                  .foregroundStyle(.tertiary)
+      editor
+        .navigationTitle(editing == nil ? "New Card" : "Edit Draft")
+        .toolbar {
+          ToolbarItem(placement: .topBarLeading) {
+            Menu {
+              Picker("Language", selection: $language) {
+                ForEach(StudyLanguage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
               }
-              .frame(minHeight: 36)
-              .contentShape(Rectangle())
+              Divider()
+              Button("Dictionaries", systemImage: "books.vertical") {
+                focused = nil
+                audio.stopPlaying()
+                managing = true
+              }
+            } label: {
+              HStack(spacing: 6) {
+                Image(systemName: "globe")
+                Text(language.rawValue)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+              }
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Edit the sentence or choose a word")
+            .accessibilityLabel("Language, \(language.rawValue)")
             .disabled(busy)
-            if TranslationSource(draft) != nil { translationRow }
           }
-          wordSection
-        }
-        .contentMargins(.top, 12, for: .scrollContent)
-        .listSectionSpacing(16)
-        .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) {
-          if focused == nil { saveBar }
-        }
-        .onChange(of: draft.choices.groups) {
-          if focused == .word {
-            withAnimation { reader.scrollTo(Field.word, anchor: .top) }
-          }
-        }
-        .onChange(of: focused) {
-          if let focused {
-            withAnimation { reader.scrollTo(focused, anchor: .top) }
-          }
-        }
-      }
-      .navigationTitle(editing == nil ? "New Card" : "Edit Draft")
-      .toolbar {
-        ToolbarItem(placement: .topBarLeading) {
-          Menu {
-            Picker("Language", selection: $language) {
-              ForEach(StudyLanguage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          ToolbarItemGroup(placement: .topBarTrailing) {
+            if draft.hasContent || editing != nil {
+              Button("Clear", systemImage: "xmark") { discard = true }
+                .disabled(busy)
             }
-            Divider()
-            Button("Dictionaries", systemImage: "books.vertical") {
-              focused = nil
+            Button("Settings", systemImage: "gearshape") {
               audio.stopPlaying()
-              managing = true
+              focused = nil
+              settings = true
             }
-          } label: {
-            HStack(spacing: 6) {
-              Image(systemName: "globe")
-              Text(language.rawValue)
-              Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+            .disabled(busy)
+            .accessibilityHint("Set up AnkiMobile and word audio")
+            Button("Library", systemImage: "tray") {
+              audio.stopPlaying()
+              focused = nil
+              library = true
             }
+            .disabled(busy)
           }
-          .accessibilityLabel("Language, \(language.rawValue)")
-          .disabled(busy)
-        }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-          if draft.hasContent || editing != nil {
-            Button("Clear", systemImage: "xmark") { discard = true }
-              .disabled(busy)
+          ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button("Done") { focused = nil }
           }
-          Button("Settings", systemImage: "gearshape") {
-            audio.stopPlaying()
-            focused = nil
-            settings = .main
+        }
+        .sheet(isPresented: $managing) { DictionariesView(language: language) }
+        .sheet(isPresented: $showingLookup) {
+          EnglishLookupView(
+            currentWord: draft.term,
+            currentSelection: draft.choices.preserveSelection ? draft.choices.selection : nil,
+            choose: { word, choices in
+              update(word: word)
+              draft.choices = choices
+              draft.choices.preserveSelection = true
+            }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
+        }
+        .onOpenURL { url in
+          Task { await mobile.receive(url, in: context) }
+        }
+        .onChange(of: scenePhase) {
+          if scenePhase != .active { autosave() }
+          if scenePhase == .active {
+            Task { await mobile.activated(in: context) }
           }
-          .disabled(busy || !anki.ready)
-          .accessibilityHint("Set up Anki sync and choose where each language's cards go")
-          Button("Library", systemImage: "tray") {
-            audio.stopPlaying()
-            focused = nil
-            library = true
+        }
+        .sheet(isPresented: $settings) { SettingsView(mobile: mobile) }
+        .sheet(item: $sentenceEditor, onDismiss: { pendingSentence = nil }) { mode in
+          SentenceEditor(draft: draft, mode: mode, onEdit: { pendingSentence = $0 }) {
+            text, selection in
+            pendingSentence = nil
+            confirmation = nil
+            draft.applySentence(text, selection: selection)
           }
-          .disabled(busy)
         }
-        ToolbarItemGroup(placement: .keyboard) {
-          Spacer()
-          Button("Done") { focused = nil }
+        .sheet(isPresented: $library) {
+          LibraryView(mobile: mobile, canResume: !draft.hasContent && editing == nil) { card in
+            draft = card.content
+            language = draft.language
+            editing = card
+            confirmation = nil
+            library = false
+          }
         }
-      }
-      .sheet(isPresented: $managing) { DictionariesView(language: language) }
-      .sheet(isPresented: $showingLookup) {
-        EnglishLookupView(
-          currentWord: draft.term,
-          currentSelection: draft.choices.preserveSelection ? draft.choices.selection : nil,
-          choose: { word, choices in
-            update(word: word)
-            draft.choices = choices
-            draft.choices.preserveSelection = true
-          }, sentence: draft.sentence.isEmpty ? draft.term : draft.sentence)
-      }
-      .task { await anki.restore(in: context) }
-      .onOpenURL { url in
-        Task { await anki.mobile.receive(url, in: context) }
-      }
-      .onChange(of: scenePhase) {
-        if scenePhase != .active { autosave() }
-        if scenePhase == .active {
-          Task { await anki.mobile.activated(in: context) }
-          if anki.ready { anki.requestSync(in: context) }
+        .confirmationDialog("Clear this card?", isPresented: $discard, titleVisibility: .visible) {
+          Button(editing == nil ? "Clear Card" : "Discard Changes", role: .destructive) {
+            discardDraft()
+          }
+        } message: {
+          Text(
+            editing == nil
+              ? "Unsaved content will be lost." : "The saved draft will stay in your library.")
         }
-      }
-      .sheet(item: $preview) { preview in
-        AnkiPreviewView(preview: preview, draft: draft)
-      }
-      .sheet(item: $settings) { sheet in
-        SettingsView(session: anki, opening: sheet.language)
-      }
-      .sheet(item: $sentenceEditor, onDismiss: { pendingSentence = nil }) { mode in
-        SentenceEditor(draft: draft, mode: mode, onEdit: { pendingSentence = $0 }) {
-          text, selection in
-          pendingSentence = nil
+        .alert(
+          "Mineki", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })
+        ) {
+          Button("OK") { error = nil }
+        } message: {
+          Text(error ?? "")
+        }
+        .background {
+          if #available(iOS 18, *), let source = translationRequest {
+            SentenceTranslation(source: source, draft: $draft, status: $translationStatus)
+              .id(source)
+          }
+        }
+        .onChange(of: TranslationSource(draft)) { translationStatus = .automatic }
+        .onAppear { restoreDraft() }
+        .onChange(of: recoveryDraft) { autosave() }
+        .onChange(of: language) { update(word: draft.word) }
+        .task(id: wordRequest) { await downloadWord() }
+        .task(id: lookup) { await loadDefinitions() }
+        .sensoryFeedback(.success, trigger: confirmation) { _, newValue in newValue != nil }
+        .task(id: confirmation) {
+          guard confirmation != nil else { return }
+          do { try await Task.sleep(for: .seconds(3)) } catch { return }
           confirmation = nil
-          draft.applySentence(text, selection: selection)
         }
-      }
-      .sheet(isPresented: $library) {
-        LibraryView(session: anki, canResume: !draft.hasContent && editing == nil) { card in
-          draft = card.content
-          language = draft.language
-          editing = card
-          confirmation = nil
-          library = false
-        }
-      }
-      .confirmationDialog("Clear this card?", isPresented: $discard, titleVisibility: .visible) {
-        Button(editing == nil ? "Clear Card" : "Discard Changes", role: .destructive) {
-          discardDraft()
-        }
-      } message: {
-        Text(
-          editing == nil
-            ? "Unsaved content will be lost." : "The saved draft will stay in your library.")
-      }
-      .alert("Mineki", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } }))
-      {
-        Button("OK") { error = nil }
-      } message: {
-        Text(error ?? "")
-      }
-      .background {
-        if #available(iOS 18, *), let source = translationRequest {
-          SentenceTranslation(source: source, draft: $draft, status: $translationStatus)
-            .id(source)
-        }
-      }
-      .onChange(of: TranslationSource(draft)) { translationStatus = .automatic }
-      .onAppear { restoreDraft() }
-      .onChange(of: recoveryDraft) { autosave() }
-      .onChange(of: language) { update(word: draft.word) }
-      .task(id: wordRequest) { await downloadWord() }
-      .task(id: lookup) { await loadDefinitions() }
-      .sensoryFeedback(.success, trigger: confirmation) { _, newValue in newValue != nil }
-      .task(id: confirmation) {
-        guard confirmation != nil else { return }
-        do { try await Task.sleep(for: .seconds(3)) } catch { return }
-        confirmation = nil
-      }
     }
   }
 
@@ -402,12 +390,13 @@ struct NewCardView: View {
         }
       }
     } footer: {
-      if draft.pronunciation != nil {
-        if anki.mobile.route(language) == nil, let preset = anki.active(language),
-          preset.destinations(for: .wordAudio).isEmpty
-        {
-          Text("Word audio stays on this iPhone. Add {{ word_audio }} to include it in Anki.")
-        } else if !audioSources.ids(for: language).isEmpty {
+      if draft.pronunciation != nil
+        || draft.downloadedWord(from: audioSources.ids(for: language)) != nil
+      {
+        if let route = mobile.route(language), route.wordAudio.isEmpty {
+          Text(
+            "Word audio stays on this iPhone. Map Word audio in AnkiMobile settings to include it.")
+        } else if draft.pronunciation != nil && !audioSources.ids(for: language).isEmpty {
           Text("Your recording replaces automatic pronunciation on this card.")
         }
       }
@@ -438,39 +427,12 @@ struct NewCardView: View {
         Label(confirmation, systemImage: "checkmark.circle.fill")
           .foregroundStyle(.secondary).font(.subheadline)
       } else if draft.hasContent {
-        HStack(spacing: 28) {
-          Button("Finish Later") { save(finishing: false) }
-            .frame(minHeight: 44).disabled(busy)
-          if anki.mobile.route(language) == nil, anki.active(language) != nil {
-            Button("Preview", systemImage: "eye") {
-              audio.stopPlaying()
-              do {
-                preview = try anki.preview(draft, sources: audioSources.ids(for: draft.language))
-              } catch { self.error = AnkiSession.message(error) }
-            }
-            .frame(minHeight: 44)
-            .disabled(
-              busy || translationRequest != nil || draft.term.isEmpty || completedLookup != lookup)
-          }
-        }
+        Button("Finish Later") { save(finishing: false) }
+          .frame(minHeight: 44).disabled(busy)
       }
-      if let mobile = anki.mobile.route(language) {
-        Label("AnkiMobile · \(mobile.deck) · Send from Library", systemImage: "iphone")
+      if let route = mobile.route(language) {
+        Label("AnkiMobile · \(route.deck) · Send from Library", systemImage: "iphone")
           .font(.footnote).lineLimit(1)
-      } else if let preset = anki.active(language) {
-        Button {
-          settings = .language(language)
-        } label: {
-          Label("Anki · \(preset.deck) · \(preset.noteType)", systemImage: "tray.and.arrow.up")
-            .font(.footnote).lineLimit(1)
-        }.disabled(busy)
-      } else if anki.endpoint != nil {
-        Button {
-          settings = .language(language)
-        } label: {
-          Label("On iPhone only · Choose Anki Deck", systemImage: "iphone")
-            .font(.footnote).lineLimit(1)
-        }.disabled(busy)
       }
       Button {
         save(finishing: true)
@@ -479,7 +441,7 @@ struct NewCardView: View {
       }
       .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
       .disabled(
-        draft.term.isEmpty || busy || translationRequest != nil || !anki.ready
+        draft.term.isEmpty || busy || translationRequest != nil
           || completedLookup != lookup)
     }
     .padding(.horizontal, 20).padding(.vertical, 8)
@@ -556,41 +518,21 @@ struct NewCardView: View {
   private func save(finishing: Bool) {
     do {
       let sources = audioSources.ids(for: draft.language)
-      let mobile = finishing ? anki.mobile.route(draft.language) : nil
-      let export = finishing && mobile == nil ? try anki.export(draft, sources: sources) : nil
+      let destination = finishing ? mobile.route(draft.language) : nil
       let card = try LocalCard.save(
-        draft, finishing: finishing, replacing: editing, sources: sources, export: export,
-        mobile: mobile,
+        draft, finishing: finishing, replacing: editing, sources: sources, mobile: destination,
         clearing: try EditorRecovery.current(in: context), in: context)
-      if finishing { capture.finish(card, in: context, fetch: fetchAudio) }
-      if export != nil { anki.requestSync(in: context) }
+      if finishing { capture.finish(card, in: context, fetch: WordAudioCapture.fetch) }
       reset()
       confirmation =
         !finishing
         ? "Draft saved in Library"
-        : mobile != nil
+        : destination != nil
           ? "Queued for AnkiMobile"
-          : (export == nil ? "Card saved on this iPhone" : "Saved for Anki")
+          : "Card saved on this iPhone"
       UIAccessibility.post(notification: .announcement, argument: confirmation)
     } catch {
       self.error = "Couldn't save. \(error.localizedDescription)"
     }
-  }
-}
-
-private enum SettingsSheet: Identifiable {
-  case main
-  case language(StudyLanguage)
-
-  var id: String {
-    switch self {
-    case .main: "settings"
-    case .language(let language): language.rawValue
-    }
-  }
-
-  var language: StudyLanguage? {
-    if case .language(let language) = self { return language }
-    return nil
   }
 }

@@ -3,13 +3,13 @@ import SwiftData
 import SwiftUI
 
 struct MobileSettingsView: View {
-  let session: AnkiSession
+  let mobile: MobileDelivery
   @Environment(\.modelContext) private var context
   @State private var notice: String?
   @State private var sampleCount = 3
 
   var body: some View {
-    @Bindable var mobile = session.mobile
+    @Bindable var mobile = mobile
     Form {
       Section {
         if let catalog = mobile.catalog {
@@ -60,7 +60,7 @@ struct MobileSettingsView: View {
       Section {
         ForEach(StudyLanguage.allCases, id: \.self) { language in
           NavigationLink {
-            MobileRouteView(session: session, language: language)
+            MobileRouteView(mobile: mobile, language: language)
           } label: {
             LabeledContent(language.rawValue, value: mobile.route(language)?.deck ?? "Off")
           }
@@ -99,7 +99,7 @@ struct MobileSettingsView: View {
               do {
                 try Self.samples(
                   sampleCount, route: route, sources: audioSources.ids(for: .thai),
-                  fetch: WordAudioCapture.fetcher(ankiEndpoint: session.endpoint), in: context)
+                  fetch: WordAudioCapture.fetch, in: context)
                 notice = "Queued \(sampleCount) samples. Open Library to send them."
               } catch { notice = error.localizedDescription }
             }
@@ -146,20 +146,20 @@ struct MobileSettingsView: View {
 }
 
 private struct MobileRouteView: View {
-  let session: AnkiSession
+  let mobile: MobileDelivery
   let language: StudyLanguage
   @State private var route: MobileDestination
   @State private var error: String?
   @Environment(\.dismiss) private var dismiss
 
-  init(session: AnkiSession, language: StudyLanguage) {
-    self.session = session
+  init(mobile: MobileDelivery, language: StudyLanguage) {
+    self.mobile = mobile
     self.language = language
-    _route = State(initialValue: session.mobile.route(language) ?? MobileDestination())
+    _route = State(initialValue: mobile.route(language) ?? MobileDestination())
   }
 
   private var catalog: MobileCatalog? {
-    guard let catalog = session.mobile.catalog, catalog.matches(route) else { return nil }
+    guard let catalog = mobile.catalog, catalog.matches(route) else { return nil }
     return catalog
   }
 
@@ -168,7 +168,7 @@ private struct MobileRouteView: View {
     let types =
       (catalog?.noteTypes.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
       ?? []
-    let profile = session.mobile.catalog?.profile ?? ""
+    let profile = mobile.catalog?.profile ?? ""
     Form {
       Section {
         MobileChoice("Deck", $route.deck, catalog?.decks ?? [])
@@ -181,16 +181,8 @@ private struct MobileRouteView: View {
             }), types)
         MobileChoice(
           "Profile", $route.profile, profile.isEmpty ? [] : [profile], empty: "Open profile")
-        if let preset = session.preset(for: language) {
-          Button("Copy Desktop Fields") {
-            do {
-              route = try MobileDestination(copying: preset)
-              error = nil
-            } catch { self.error = error.localizedDescription }
-          }
-        }
       } footer: {
-        if session.mobile.catalog == nil {
+        if mobile.catalog == nil {
           Text(
             "Connect on the previous screen for suggestions, or enter the exact names from AnkiMobile."
           )
@@ -239,19 +231,19 @@ private struct MobileRouteView: View {
         Button("Save for AnkiMobile") {
           do {
             try route.validate()
-            session.mobile.options.routes[language.rawValue] = route
+            mobile.options.routes[language.rawValue] = route
             dismiss()
           } catch { self.error = error.localizedDescription }
         }
-        if session.mobile.route(language) != nil {
+        if mobile.route(language) != nil {
           Button("Turn Off for New Cards", role: .destructive) {
-            session.mobile.options.routes[language.rawValue] = nil
+            mobile.options.routes[language.rawValue] = nil
             dismiss()
           }
         }
       } footer: {
         Text(
-          "When enabled, new \(language.rawValue) cards go only to the AnkiMobile queue. Turning this off restores the previous delivery setting."
+          "When enabled, new \(language.rawValue) cards go only to the AnkiMobile queue. When off, new cards stay on this iPhone."
         )
       }
     }
