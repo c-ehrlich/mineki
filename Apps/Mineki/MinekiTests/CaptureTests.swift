@@ -5,6 +5,10 @@ import UIKit
 
 @testable import Mineki
 
+#if canImport(ImagePlayground)
+  import ImagePlayground
+#endif
+
 @MainActor
 struct CaptureTests {
   @Test func sampleEntriesAreScopedToTheStudyLanguage() async throws {
@@ -66,6 +70,64 @@ struct CaptureTests {
     #expect(!card.isDraft)
     updated.word = "มะม่วง"
     #expect(card.content == updated)
+  }
+
+  @Test func imagePromptRequiresASentenceAndUsesItsCurrentTranslation() {
+    var draft = CardDraft(word: "แมว", sentence: " \n", translation: "Stale translation")
+    #expect(draft.imagePrompt == nil)
+    draft.sentence = " แมวหลับอยู่\n"
+    #expect(draft.imagePrompt == "แมวหลับอยู่")
+    draft.translation = "  A cat is sleeping.\n"
+    #expect(draft.imagePrompt == "A cat is sleeping.")
+    draft.translation = " \n"
+    #expect(draft.imagePrompt == "แมวหลับอยู่")
+    draft.language = .english
+    draft.sentence = " A boat drifted across the lake. "
+    #expect(draft.imagePrompt == "A boat drifted across the lake.")
+  }
+
+  @Test func realisticUsesADescriptionAndDrawnStylesKeepTheSentence() {
+    let sentence = "A boat drifted across the lake."
+    let realistic = SentenceImageStyle.realistic.prompt(for: sentence)
+    #expect(realistic.contains("photorealistic"))
+    #expect(realistic.contains(sentence))
+    for style in [SentenceImageStyle.cartoon, .illustration, .sketch] {
+      #expect(style.prompt(for: sentence) == sentence)
+    }
+    #if compiler(>=6.1) && canImport(ImagePlayground)
+      if #available(iOS 18.4, *) {
+        #expect(SentenceImageStyle.cartoon.preset == .animation)
+        #expect(SentenceImageStyle.illustration.preset == .illustration)
+        #expect(SentenceImageStyle.sketch.preset == .sketch)
+      }
+      if #available(iOS 27, *) {
+        #expect(SentenceImageStyle.choices.contains(.realistic))
+        #if compiler(>=6.4)
+          #expect(SentenceImageStyle.realistic.preset == .any)
+        #endif
+      } else if #available(iOS 18.4, *) {
+        #expect(SentenceImageStyle.choices == [.cartoon, .illustration, .sketch])
+      } else {
+        #expect(SentenceImageStyle.choices.isEmpty)
+      }
+    #endif
+  }
+
+  @Test func generatedImageSurvivesTemporaryFileRemovalAndBecomesAJPEG() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128))
+    let original = renderer.pngData { ctx in
+      UIColor.orange.setFill()
+      ctx.fill(CGRect(x: 0, y: 0, width: 128, height: 128))
+    }
+    try original.write(to: url)
+    let bytes = try #require(ContextPhoto.takeGeneratedImage(at: url))
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+    let jpeg = try #require(await ContextPhoto.thumbnail(bytes))
+    #expect(jpeg.starts(with: [0xff, 0xd8, 0xff]))
+    #expect(jpeg.count <= ContextPhoto.maxBytes)
+    #expect(ContextPhoto.takeGeneratedImage(at: url) == nil)
   }
 
   @Test func downsamplesLibraryImagesAndRejectsInvalidData() async throws {
