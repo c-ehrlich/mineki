@@ -9,6 +9,7 @@ final class EditorRecovery {
   var language = ""
   var word = ""
   var sentence = ""
+  var translation: String?
   var meaning = ""
   var selection: Data?
   var wantsWordAudio = true
@@ -27,7 +28,8 @@ final class EditorRecovery {
     let lines = try selection.map { try JSONDecoder().decode([MeaningLine].self, from: $0) }
     return CardDraft(
       language: StudyLanguage(rawValue: language) ?? .thai, word: word, sentence: sentence,
-      choices: DefinitionChoices(saved: lines), meaning: meaning, photo: photo,
+      translation: translation, choices: DefinitionChoices(saved: lines), meaning: meaning,
+      photo: photo,
       recording: recording, pronunciation: pronunciation,
       wantsWordAudio: wantsWordAudio)
   }
@@ -46,6 +48,7 @@ final class EditorRecovery {
     row.language = draft.language.rawValue
     row.word = draft.word
     row.sentence = draft.sentence
+    row.translation = draft.translation
     row.meaning = draft.meaning
     row.selection = lines
     row.wantsWordAudio = draft.wantsWordAudio

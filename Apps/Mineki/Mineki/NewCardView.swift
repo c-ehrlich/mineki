@@ -10,6 +10,7 @@ struct NewCardView: View {
   var audioSources = AudioSources()
   @State private var draft = CardDraft()
   @State private var pendingSentence: String?
+  @State private var translationStatus = TranslationStatus.automatic
   @State private var restored = false
   @State private var recoveryReady = false
   @Environment(\.scenePhase) private var scenePhase
@@ -28,7 +29,7 @@ struct NewCardView: View {
   @State private var discard = false
   @State private var error: String?
   @State private var confirmation: String?
-  private enum Field { case word, meaning }
+  private enum Field { case word, meaning, translation }
   @FocusState private var focused: Field?
 
   private struct Lookup: Equatable {
@@ -53,6 +54,11 @@ struct NewCardView: View {
     var copy = draft
     if let pendingSentence { copy.sentence = pendingSentence }
     return copy
+  }
+
+  private var translationRequest: TranslationSource? {
+    guard #available(iOS 18, *), translationStatus.running else { return nil }
+    return draft.pendingTranslation
   }
 
   private var busy: Bool { audio.busy || photoBusy }
@@ -112,6 +118,7 @@ struct NewCardView: View {
             .buttonStyle(.plain)
             .accessibilityHint("Edit the sentence or choose a word")
             .disabled(busy)
+            if TranslationSource(draft) != nil { translationRow }
           }
           wordSection
         }
@@ -233,6 +240,13 @@ struct NewCardView: View {
       } message: {
         Text(error ?? "")
       }
+      .background {
+        if #available(iOS 18, *), let source = translationRequest {
+          SentenceTranslation(source: source, draft: $draft, status: $translationStatus)
+            .id(source)
+        }
+      }
+      .onChange(of: TranslationSource(draft)) { translationStatus = .automatic }
       .onAppear { restoreDraft() }
       .onChange(of: recoveryDraft) { autosave() }
       .onChange(of: language) { update(word: draft.word) }
@@ -244,6 +258,56 @@ struct NewCardView: View {
         confirmation = nil
       }
     }
+  }
+
+  private var translationRow: some View {
+    HStack(spacing: 12) {
+      Image(systemName: "globe").foregroundStyle(.secondary).frame(width: 44)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        TextField(
+          "English translation",
+          text: Binding(
+            get: { draft.translation ?? "" },
+            set: { value in
+              // Focusing an empty field can write its placeholder value back.
+              if value != (draft.translation ?? "") { draft.translation = value }
+            }),
+          axis: .vertical
+        )
+        .focused($focused, equals: .translation).lineLimit(1...6)
+        if #available(iOS 18, *), draft.translation == nil {
+          switch translationStatus {
+          case .automatic, .requested:
+            HStack {
+              ProgressView().controlSize(.small)
+              Text("Translating on this iPhone…").foregroundStyle(.secondary)
+              Spacer()
+              Button("Skip") { draft.translation = "" }
+            }
+          case .stopped(.needsDownload):
+            Button("Download Languages", systemImage: "arrow.down.circle") {
+              translationStatus = .requested
+            }
+          case .stopped(.failed):
+            Button("Retry Translation", systemImage: "arrow.clockwise") {
+              translationStatus = .requested
+            }
+          case .stopped(.unavailable):
+            Text("Automatic translation unavailable").foregroundStyle(.secondary)
+          }
+        }
+      }
+      if #available(iOS 18, *), draft.translation == "" {
+        Button("Translate", systemImage: "arrow.clockwise") {
+          translationStatus = .requested
+          draft.translation = nil
+        }.labelStyle(.iconOnly)
+      }
+    }
+    .font(.subheadline).buttonStyle(.borderless)
+    .frame(minHeight: 36)
+    .id(Field.translation)
   }
 
   @ViewBuilder private var wordSection: some View {
@@ -346,7 +410,8 @@ struct NewCardView: View {
               } catch { self.error = AnkiSession.message(error) }
             }
             .frame(minHeight: 44)
-            .disabled(busy || draft.term.isEmpty || completedLookup != lookup)
+            .disabled(
+              busy || translationRequest != nil || draft.term.isEmpty || completedLookup != lookup)
           }
         }
       }
@@ -371,7 +436,9 @@ struct NewCardView: View {
         Text("Add Card").font(.headline).frame(maxWidth: .infinity, minHeight: 24)
       }
       .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-      .disabled(draft.term.isEmpty || busy || !anki.ready || completedLookup != lookup)
+      .disabled(
+        draft.term.isEmpty || busy || translationRequest != nil || !anki.ready
+          || completedLookup != lookup)
     }
     .padding(.horizontal, 20).padding(.vertical, 8)
     .background(Color(uiColor: .systemGroupedBackground))

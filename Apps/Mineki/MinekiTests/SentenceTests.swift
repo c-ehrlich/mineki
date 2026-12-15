@@ -7,6 +7,62 @@ import Testing
 @testable import Mineki
 
 struct SentenceTests {
+  @available(iOS 18, *)
+  @Test func installedLanguagesTranslateWithoutPromptingAndDownloadsRequireATap() async throws {
+    let source = try #require(TranslationSource(CardDraft(language: .japanese, sentence: "猫だ。")))
+    func translate(_ text: String) -> String {
+      #expect(text == "猫だ。")
+      return "  It's a cat.\n"
+    }
+    let installed = await source.translate(
+      availability: .installed, download: false, using: translate)
+    #expect(installed == .success("It's a cat."))
+    let missing = await source.translate(availability: .supported, download: false) { _ in
+      Issue.record("Automatic translation must not start a download")
+      return ""
+    }
+    #expect(missing == .failure(.needsDownload))
+    let requested = await source.translate(
+      availability: .supported, download: true, using: translate)
+    #expect(requested == installed)
+    let unavailable = await source.translate(
+      availability: .unsupported, download: true, using: translate)
+    #expect(unavailable == .failure(.unavailable))
+    let failure = await source.translate(availability: .installed, download: false) { _ in
+      throw CancellationError()
+    }
+    #expect(failure == .failure(.failed))
+    let blank = await source.translate(availability: .installed, download: false) { _ in " " }
+    #expect(blank == .failure(.failed))
+  }
+
+  @Test func translationFollowsTheSentenceAndStudyLanguage() throws {
+    #expect(TranslationSource(CardDraft(language: .english, sentence: "Hello")) == nil)
+    #expect(TranslationSource(CardDraft(sentence: "  \n")) == nil)
+    var draft = CardDraft(sentence: "  แมวหลับ  ")
+    let thai = try #require(TranslationSource(draft))
+    #expect(thai.locale.languageCode?.identifier == "th")
+    #expect(thai.text == "แมวหลับ")
+    draft.translation = "The cat sleeps."
+    draft.applySentence("แมวหลับ", selection: nil)
+    draft.changeLookup(word: "แมว", language: .thai)
+    #expect(draft.translation == "The cat sleeps.")
+
+    draft.changeLookup(word: "猫", language: .japanese)
+    #expect(draft.translation == nil)
+    #expect(draft.pendingTranslation != thai)
+    draft.applySentence("猫が寝ている。", selection: nil)
+    let japanese = try #require(TranslationSource(draft))
+    #expect(japanese.locale.languageCode?.identifier == "ja")
+    draft.translation = "The cat is sleeping."
+    #expect(draft.pendingTranslation == nil)
+    draft.translation = ""
+    #expect(draft.pendingTranslation == nil)
+    draft.applySentence("猫が起きた。", selection: nil)
+    #expect(draft.pendingTranslation != japanese)
+    #expect(draft.translation == nil)
+  }
+
   @MainActor @Test func thaiSuggestionsPreserveSentenceOrderAndMissingSpaces() async throws {
     let library = try sampleLibrary()
     let words = await SentenceWord.suggestions(
@@ -40,7 +96,8 @@ struct SentenceTests {
     #expect(!CardDraft(sentence: "  \n").hasContent)
     let text = "มะม่วงลูกนี้หวานอร่อยมาก"
     try LocalCard.save(
-      CardDraft(sentence: " \(text) "), finishing: false, replacing: nil, in: context)
+      CardDraft(sentence: " \(text) ", translation: "This mango is sweet."), finishing: false,
+      replacing: nil, in: context)
     let card = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
     #expect(card.displayTitle == text)
     var draft = card.content
@@ -52,6 +109,7 @@ struct SentenceTests {
     try LocalCard.save(draft, finishing: true, replacing: card, in: context)
     #expect(card.displayTitle == "หวาน")
     #expect(card.sentence == text)
+    #expect(card.translation == "This mango is sweet.")
     #expect(card.recording == Data([1, 2]))
     #expect(!card.isDraft)
   }

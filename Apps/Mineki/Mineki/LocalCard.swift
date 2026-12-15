@@ -62,9 +62,21 @@ struct SampleDictionary: DictionaryLookup {
 }
 
 struct CardDraft: Equatable {
-  var language: StudyLanguage = .thai
+  var language: StudyLanguage = .thai {
+    didSet { if language != oldValue { translation = nil } }
+  }
   var word = ""
-  var sentence = ""
+  var sentence = "" {
+    didSet {
+      if sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        != oldValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      {
+        translation = nil
+      }
+    }
+  }
+  /// Nil allows automatic translation. An empty string means the user cleared it.
+  var translation: String?
   var choices = DefinitionChoices()
   var selected: [String] {
     get {
@@ -130,6 +142,7 @@ final class LocalCard {
   var word = ""
   var reading: String?
   var sentence = ""
+  var translation: String?
   var selected: [String] = []
   var selectedLines: Data?
   var meaning = ""
@@ -185,7 +198,8 @@ final class LocalCard {
     let legacy = word.isEmpty && selected.isEmpty ? nil : selected.map(MeaningLine.saved)
     return CardDraft(
       language: StudyLanguage(rawValue: language) ?? .thai, word: word, sentence: sentence,
-      choices: DefinitionChoices(saved: lines ?? legacy), meaning: meaning, photo: photo,
+      translation: translation, choices: DefinitionChoices(saved: lines ?? legacy),
+      meaning: meaning, photo: photo,
       recording: recording, pronunciation: isDraft ? wordAudio : nil,
       wantsWordAudio: wantsWordAudio)
   }
@@ -213,6 +227,7 @@ final class LocalCard {
     card.word = word.expression
     card.reading = word.reading
     card.sentence = draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+    card.translation = draft.translation?.trimmingCharacters(in: .whitespacesAndNewlines)
     card.selected = draft.selected
     card.selectedLines = lines
     card.meaning = draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines)

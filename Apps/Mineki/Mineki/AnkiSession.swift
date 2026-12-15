@@ -275,7 +275,9 @@ final class AnkiSession {
       ? nil : draft.photo.map { try media?.saveJPEG($0) ?? UUID() }
     return try NoteComposer.draft(
       for: entry, selecting: definitions, preset: preset, catalog: catalog,
-      sentence: draft.sentence, recording: recording, photo: photo, pronunciation: pronunciation)
+      sentence: draft.sentence,
+      translation: draft.translation?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+      recording: recording, photo: photo, pronunciation: pronunciation)
   }
 
   enum Delivery: Equatable {

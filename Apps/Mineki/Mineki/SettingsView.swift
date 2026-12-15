@@ -312,6 +312,10 @@ private struct LanguageSettingsView: View {
     return FieldTemplate.mapping(text).map(Source.token) ?? .template
   }
 
+  private var placeholders: [FieldTemplate.Token] {
+    FieldTemplate.Token.allCases.filter { language != .english || $0 != .translation }
+  }
+
   private func fieldEditor(_ field: String) -> some View {
     let selection = Binding(
       get: { source(of: field) },
@@ -333,7 +337,7 @@ private struct LanguageSettingsView: View {
     return VStack(alignment: .leading, spacing: 8) {
       Picker(selection: selection) {
         Text("Nothing").tag(Source.nothing)
-        ForEach(FieldTemplate.Token.allCases, id: \.self) { token in
+        ForEach(placeholders, id: \.self) { token in
           Text(token.title).tag(Source.token(token))
         }
         Text("Custom Template").tag(Source.template)
@@ -348,7 +352,7 @@ private struct LanguageSettingsView: View {
             .font(.system(.subheadline, design: .monospaced))
             .foregroundStyle(.secondary)
           Menu {
-            ForEach(FieldTemplate.Token.allCases, id: \.self) { token in
+            ForEach(placeholders, id: \.self) { token in
               Button(token.title, systemImage: token.icon) {
                 let current = text.wrappedValue
                 let separator = current.isEmpty || current.hasSuffix("\n") ? "" : "\n"
@@ -382,6 +386,7 @@ extension FieldTemplate.Token {
     case .word: "Word"
     case .definition: "Definition"
     case .sentence: "Sentence"
+    case .translation: "English Translation"
     case .photo: "Photo"
     case .wordAudio: "Word Audio"
     case .sentenceAudio: "Sentence Audio"
@@ -394,6 +399,7 @@ extension FieldTemplate.Token {
     case .word: "textformat"
     case .definition: "book"
     case .sentence: "text.quote"
+    case .translation: "globe"
     case .photo: "photo"
     case .wordAudio: "speaker.wave.2"
     case .sentenceAudio: "waveform"

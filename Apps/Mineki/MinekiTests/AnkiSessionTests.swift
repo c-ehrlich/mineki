@@ -258,11 +258,12 @@ struct AnkiSessionTests {
     basic.noteType = "Basic"
     basic.templates = [
       "Front": "{{ word }}",
-      "Back": "{{sentence}}\n{{ definition }}\n{{word_audio}}\n{{sentence_audio}}",
+      "Back": "{{sentence}}\n{{translation}}\n{{ definition }}\n{{word_audio}}\n{{sentence_audio}}",
     ]
     try await session.setActive(basic, for: .thai)
     let draft = CardDraft(
-      word: "แมว", sentence: "แมว < & >", meaning: "cat", recording: Data([1, 2]))
+      word: "แมว", sentence: "แมว < & >", translation: " A <cat> & {{word}} ",
+      meaning: "cat", recording: Data([1, 2]))
     let data = try #require(try session.export(draft, sources: ["one"]))
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
     let container = try ModelContainer(for: LocalCard.self, configurations: config)
@@ -272,7 +273,9 @@ struct AnkiSessionTests {
     let card = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
     let store = try #require(session.store)
     var note = try #require(try await store.outstanding().first?.note)
-    #expect(note.draft.renderedFields()["Back"] == "แมว &lt; &amp; &gt;<br>cat")
+    #expect(
+      note.draft.renderedFields()["Back"]
+        == "แมว &lt; &amp; &gt;<br>A &lt;cat&gt; &amp; {{word}}<br>cat")
     #expect(note.draft.attachments.map(\.slot) == [.wordAudio, .sentenceAudio])
     note.draft.attachments.removeFirst()
     try await store.requeue(id: note.id, replacingDraft: note.draft)
@@ -329,19 +332,19 @@ struct AnkiSessionTests {
     var layout = preset
     layout.templates = [
       "Word": "{{ word }}\n{{word_audio}}",
-      "Meaning": "{{photo}}\n{{definition}}\n{{sentence}}\n{{sentence_audio}}",
+      "Meaning": "{{photo}}\n{{definition}}\n{{sentence}}\n{{translation}}\n{{sentence_audio}}",
       "Voice": "{{word_audio}}",
     ]
     try await session.setActive(layout, for: .thai)
     var draft = CardDraft(
-      word: "แมว", sentence: "แมว & <word>", meaning: "<photo> & cat",
+      word: "แมว", sentence: "แมว & <word>", translation: "The cat.", meaning: "<photo> & cat",
       photo: Data([0xff, 0xd8, 0xff, 0xd9]), recording: Data([9]))
     let preview = try session.preview(draft, sources: ["test"])
     #expect(preview.fields.map(\.id) == catalog.noteTypes["Vocabulary"]?.fields)
     #expect(
       preview.fields.map(\.parts) == [
         [.text("แมว"), .pendingPronunciation],
-        [.photo, .text("<photo> & cat\nแมว & <word>"), .sentenceAudio],
+        [.photo, .text("<photo> & cat\nแมว & <word>\nThe cat."), .sentenceAudio],
         [], [.pendingPronunciation], [],
       ])
     draft.pronunciation = Data([1])

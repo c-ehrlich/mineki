@@ -129,7 +129,8 @@ private let entry = LookupEntry(
     name: "Basic", language: .japanese, deck: "Japanese", noteType: "Basic",
     templates: [
       "Front": "{{word}} ({{ reading }})\r\n{{ word_audio }}",
-      "Back": "{{ photo }}\n{{ definition }}\n<Context> {{ sentence }}\n {{ sentence_audio }} ",
+      "Back":
+        "{{ photo }}\n{{ definition }}\n<Context> {{ sentence }}\n{{ translation }}\n {{ sentence_audio }} ",
     ])
   let draft = try NoteComposer.draft(
     for: entry, preset: preset, catalog: catalog, sentence: "{{ photo }} & <cat>\n犬")

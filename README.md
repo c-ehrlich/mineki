@@ -191,6 +191,7 @@ displays that field. You can reuse a placeholder in several fields.
 | `{{ word }}` | The word saved on the card |
 | `{{ definition }}` | Selected definitions followed by the typed meaning |
 | `{{ sentence }}` | Typed or transcribed sentence |
+| `{{ translation }}` | English translation of a Thai or Japanese sentence |
 | `{{ photo }}` | Context photo |
 | `{{ word_audio }}` | Your pronunciation recording or, if requested, audio from the selected sources |
 | `{{ sentence_audio }}` | Sentence recording |
@@ -277,6 +278,30 @@ when the suggestions miss a word or split it incorrectly.
 [Other matches](docs/screenshots/thai-ranking/alternatives.png) ·
 [Review the card](docs/screenshots/sentence/selected.png) ·
 [Open it in the library](docs/screenshots/sentence/library.png)
+
+### Translate a sentence into English
+
+On iOS 18 or later, choose a word or tap **Done** in a Thai or Japanese
+sentence. Mineki uses [Apple Translation](https://developer.apple.com/videos/play/wwdc2024/10117/)
+to fill in English below the sentence on **New Card**. If a language pack
+is missing, tap **Download Languages** and approve the download. Once installed,
+translation runs automatically on the iPhone and works offline.
+
+Tap the English text to correct it. Changing the sentence or study language
+clears the translation and starts again. Choosing a different word keeps
+your edits. Tap **Skip** to save without waiting. You can also enter English
+by hand on iOS 17 or when translation is unavailable.
+
+The translation stays with the card in the Library. To send it to Anki,
+choose **English Translation** for a field in the language’s settings or
+add `{{ translation }}` to a custom template.
+
+[Thai](docs/screenshots/translation/editor.png) ·
+[Japanese](docs/screenshots/translation/japanese.png) ·
+[Manual entry](docs/screenshots/translation/unavailable.png) ·
+[Library](docs/screenshots/translation/library.png) ·
+[Anki fields](docs/screenshots/translation/mapping.png) ·
+[Preview](docs/screenshots/translation/preview.png)
 
 ### Record your own pronunciation
 

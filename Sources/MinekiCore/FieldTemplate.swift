@@ -3,7 +3,7 @@ import Foundation
 /// Only the template is parsed. Inserted definitions, sentences and filenames are data.
 public struct FieldTemplate: Codable, Equatable, Sendable {
   public enum Token: String, CaseIterable, Codable, Sendable {
-    case word, definition, sentence, photo
+    case word, definition, sentence, translation, photo
     case wordAudio = "word_audio"
     case sentenceAudio = "sentence_audio"
     case reading
