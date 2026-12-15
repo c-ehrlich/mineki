@@ -6,7 +6,7 @@ import SwiftUI
 /// from the connected Anki collection.
 struct SettingsView: View {
   enum Page: Hashable {
-    case sync, wordAudio
+    case sync, wordAudio, mobile
     case language(StudyLanguage)
   }
 
@@ -44,6 +44,10 @@ struct SettingsView: View {
           AnkiSetupView(session: session)
         }
         Section {
+          NavigationLink(value: Page.mobile) {
+            LabeledContent(
+              "AnkiMobile", value: session.mobile.options.routes.isEmpty ? "Try it" : "On")
+          }
           NavigationLink("Word Audio", value: Page.wordAudio)
         }
         Section {
@@ -53,12 +57,12 @@ struct SettingsView: View {
             }
           }
         } header: {
-          Text("Languages")
+          Text("Desktop languages")
         } footer: {
           Text(
             session.endpoint == nil
-              ? "Set up sync first. Then choose a deck, note type and fields for each language."
-              : "Choose the Anki deck, note type and fields for each language's new cards.")
+              ? "For desktop delivery, set up AnkiConnect first. Enabled AnkiMobile languages take priority."
+              : "AnkiMobile takes priority for languages enabled there.")
         }
         .disabled(session.endpoint == nil)
         if session.connecting { ProgressView("Checking Anki…") }
@@ -68,6 +72,7 @@ struct SettingsView: View {
         switch page {
         case .sync: SyncSettingsView(session: session)
         case .wordAudio: WordAudioView(session: session)
+        case .mobile: MobileSettingsView(session: session)
         case .language(let language): LanguageSettingsView(session: session, language: language)
         }
       }

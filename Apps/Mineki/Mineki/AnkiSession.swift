@@ -55,6 +55,7 @@ enum SetupError: LocalizedError, Equatable {
 
 @MainActor @Observable
 final class AnkiSession {
+  let mobile = MobileDelivery()
   private let root: URL
   private let credentials: KeychainConnectionStore
   private var worker: DeliveryWorker?
@@ -279,12 +280,17 @@ final class AnkiSession {
   }
 
   enum Delivery: Equatable {
-    case phoneOnly, waiting, needsAttention, inAnki
+    case phoneOnly, waiting, needsAttention, inAnki, mobileQueued, mobileUncertain, mobileDuplicate
   }
 
   /// Nil for drafts. Without a connection, a delivered card counts as in Anki.
   func delivery(of card: LocalCard) -> Delivery? {
     guard !card.isDraft else { return nil }
+    if card.mobileID != nil {
+      if card.mobileAdded { return .inAnki }
+      if card.mobileDuplicate { return .mobileDuplicate }
+      return card.mobileAttempt == nil ? .mobileQueued : .mobileUncertain
+    }
     if card.pendingExport != nil { return .waiting }
     guard let id = card.ankiID else { return .phoneOnly }
     switch queue.first(where: { $0.note.id == id })?.state {

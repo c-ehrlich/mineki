@@ -287,6 +287,48 @@ Your recording takes precedence over automatic lookup for this card.
 It goes to Anki only when the language's fields include `{{ word_audio }}`. Removing
 it before saving brings back the previous automatic audio preference.
 
+### Try AnkiMobile delivery on iPhone
+
+This experiment uses AnkiMobile’s [addnote URL](https://docs.ankiweb.net/ankimobile/url-schemes).
+Only newly finished cards for the languages you enable enter the mobile queue.
+Existing desktop requests keep their original destination. Open **Settings →
+AnkiMobile → Thai**. Use the exact names of an existing deck, note type and
+fields. **Default** and **Basic** with **Front** and **Back** are examples.
+Scroll down and tap **Save for AnkiMobile**. Enter a profile name to prevent
+delivery when another profile is open.
+
+1. In a Debug build, tap **Queue Thai Samples**. The three-card test queues
+   ข้าว as rice, ข้าว as meal, and a copy of the first card. Each run gets
+   a distinct label so you can repeat the test. These are real additions
+   once you send them. Use a disposable deck or profile.
+2. Open **Library** and tap **Send 3 to AnkiMobile**. Approve any iOS
+   opening prompts. Expect two new notes and one skipped copy. Search for
+   `tag:mineki` in AnkiMobile and verify any existing notes are unchanged.
+3. Start with one note per handoff. Time 10 or 20 notes, then try experimental
+   groups of two or five. Only the last note in a group returns to Mineki.
+   Keep the phone unlocked. The timer measures callbacks, excluding AnkiWeb
+   sync. Optional sync opens AnkiMobile without confirming cloud completion.
+4. For media, provide separate fields for word audio, sentence audio and
+   photo. Add a real card with a recording and a photo. To test automatic
+   pronunciation, connect **Word Audio** first. Check playback and image
+   display in AnkiMobile. Blank field mappings omit the corresponding data.
+   The app sends the note and inline media through the iOS URL scheme.
+
+Mineki saves a fingerprint of the language and mapped content, including media,
+before each handoff. This history survives removal of a Library card. By default
+`dupes=1` allows another note with the same word. Mineki only requests new notes
+and never updates or merges existing notes. It cannot inspect earlier imports
+from another installation or desktop. For an additional check in Anki, use a
+note type whose first field is dedicated to a unique ID, and set **First field
+ID** to its name. Mineki supplies the fingerprint and leaves Anki’s own duplicate
+check enabled. Keep the ID field off your review template.
+
+To test interruption, return to Mineki without a success callback and tap
+**Stop Batch** if needed. The unconfirmed group stays excluded from all future
+sends, even after restarting. Open each affected card and use **Find Note in
+AnkiMobile**. Only mark it found if its unique tag exists. Never assume an
+interrupted handoff failed. The experiment deliberately offers no blind retry.
+
 ### Cloud word audio
 
 Open **Settings → Word Audio** and paste your private Mineki setup code.
