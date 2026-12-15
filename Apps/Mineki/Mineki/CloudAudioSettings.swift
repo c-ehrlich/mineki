@@ -28,7 +28,7 @@ enum CloudAudioSettings {
     return try client(code)
   }
 
-  static func connect(_ code: String) async throws -> [String] {
+  static func connect(_ code: String) async throws -> [String: [String]] {
     let languages = try await client(code).refresh()
     let values: [String: Any] = [
       kSecValueData as String: Data(code.utf8),

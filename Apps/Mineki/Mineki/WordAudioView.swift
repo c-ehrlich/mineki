@@ -8,25 +8,33 @@ struct AudioSources: DynamicProperty {
   @AppStorage("audio.ja") var japanese = ""
   @AppStorage("audio.en") var english = ""
 
-  @AppStorage("audio.cloud.languages") var cloudLanguages = ""
-  var cloud: Bool { !cloudLanguages.isEmpty }
-  var hasJapanese: Bool { cloudLanguages.split(separator: ",").contains("ja") }
-  var hasEnglish: Bool { cloudLanguages.split(separator: ",").contains("en") }
-  @AppStorage("audio.cloud.ja") var cloudJapanese =
-    "nhk16,shinmeikai8,jpod,taas,forvo,forvo_ext,forvo_ext2"
-  @AppStorage("audio.cloud.en") var cloudEnglish = true
+  @AppStorage("audio.cloud.enabled") var cloud = false
+  @AppStorage("audio.cloud.th.order") var cloudThai = CloudSourceOrder()
+  @AppStorage("audio.cloud.ja.order") var cloudJapanese = CloudSourceOrder()
+  @AppStorage("audio.cloud.en.order") var cloudEnglish = CloudSourceOrder()
+  var hasThai: Bool { cloud && !cloudThai.rows.isEmpty }
+  var hasJapanese: Bool { cloud && !cloudJapanese.rows.isEmpty }
+  var hasEnglish: Bool { cloud && !cloudEnglish.rows.isEmpty }
+
+  func apply(_ catalog: [String: [String]]) {
+    cloudThai = cloudThai.refreshed(with: catalog["th"] ?? [])
+    cloudJapanese = cloudJapanese.refreshed(with: catalog["ja"] ?? [])
+    cloudEnglish = cloudEnglish.refreshed(with: catalog["en"] ?? [])
+    cloud = true
+  }
 
   func ids(for language: StudyLanguage) -> [String] {
+    if language == .thai && hasThai { return cloudThai.enabledIDs }
+    if language == .japanese && hasJapanese { return cloudJapanese.enabledIDs }
+    if language == .english && hasEnglish { return cloudEnglish.enabledIDs }
     let value =
       switch language {
       case .thai: thai
-      case .japanese: hasJapanese ? cloudJapanese : japanese
-      case .english: hasEnglish ? (cloudEnglish ? "wcp-us" : "") : english
+      case .japanese: japanese
+      case .english: english
       }
-    let names = value.split(separator: ",")
+    return value.split(separator: ",")
       .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-    let hosted = (language == .japanese && hasJapanese) || (language == .english && hasEnglish)
-    return hosted ? names.map { "cloud:" + $0 } : names
   }
 }
 
@@ -62,11 +70,7 @@ struct WordAudioView: View {
     Form {
       Section {
         if sources.cloud {
-          Label(
-            sources.hasJapanese && sources.hasEnglish
-              ? "Japanese and English" : (sources.hasJapanese ? "Japanese" : "English"),
-            systemImage: "checkmark.icloud"
-          )
+          Label("Connected", systemImage: "checkmark.icloud")
           Button("Update Index") { updating = true }
           if updated {
             Label("Index updated", systemImage: "checkmark.circle").foregroundStyle(.green)
@@ -74,7 +78,7 @@ struct WordAudioView: View {
           Button("Disconnect", role: .destructive) {
             do {
               try CloudAudioSettings.disconnect()
-              sources.cloudLanguages = ""
+              sources.cloud = false
               updated = false
               cloudError = nil
             } catch { cloudError = error.localizedDescription }
@@ -97,33 +101,37 @@ struct WordAudioView: View {
           Label(cloudError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
         } else if sources.cloud {
           Text(
-            "New cards in the connected languages use the local index and download matching recordings. Other languages keep using the desktop."
+            "Mineki looks up words on this iPhone and downloads just the matching recordings."
           )
         } else {
           Text(
-            "Connect a private server for Japanese and English. This iPhone stores the index and downloads recordings as needed. Thai keeps using the desktop."
+            "Connect a private server for Thai, Japanese and English. This iPhone stores the index and downloads recordings as needed."
           )
         }
       }
       .disabled(syncing || checking || updating)
       Section {
-        sourceField("Thai", sources.$thai)
+        if sources.hasThai {
+          CloudSourceList(language: "Thai", order: sources.$cloudThai)
+        } else {
+          sourceField("Thai", sources.$thai)
+        }
         if sources.hasJapanese {
-          sourceField("Japanese", sources.$cloudJapanese)
+          CloudSourceList(language: "Japanese", order: sources.$cloudJapanese)
         } else {
           sourceField("Japanese", sources.$japanese)
         }
         if sources.hasEnglish {
-          Toggle("English (US)", isOn: sources.$cloudEnglish)
+          CloudSourceList(language: "English", order: sources.$cloudEnglish)
         } else {
           sourceField("English", sources.$english)
         }
       } header: {
         Text("Sources for New Cards")
       } footer: {
-        if sources.hasEnglish {
+        if sources.cloud {
           Text(
-            "List Japanese sources in priority order, separated by commas. Clear the field to skip Japanese. English uses Wikimedia Commons recordings by Dvortygirl."
+            "Tap a language to choose recordings. Mineki tries enabled sources in order until it finds a match."
           )
         } else {
           Text(
@@ -204,11 +212,11 @@ struct WordAudioView: View {
       do {
         if sources.cloud {
           let languages = try await CloudAudioSettings.load().refresh()
-          sources.cloudLanguages = languages.joined(separator: ",")
+          sources.apply(languages)
         } else {
           let languages = try await CloudAudioSettings.connect(setupCode)
           setupCode = ""
-          sources.cloudLanguages = languages.joined(separator: ",")
+          sources.apply(languages)
         }
         updated = true
       } catch {

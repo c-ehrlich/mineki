@@ -14,7 +14,7 @@ def manifest(index):
         if db.execute("""SELECT 1 FROM entries e LEFT JOIN clips c ON e.clip=c.id
                         LEFT JOIN packs p ON c.pack=p.id
                         WHERE p.hash IS NULL OR c.start<0 OR c.size NOT BETWEEN 1 AND 4194304
-                        OR length(c.digest)!=32 OR e.language NOT IN ('ja','en') LIMIT 1""").fetchone():
+                        OR length(c.digest)!=32 OR e.language NOT IN ('th','ja','en') LIMIT 1""").fetchone():
             raise ValueError("Incomplete or invalid pronunciation")
         packs = dict(db.execute("""SELECT hash,max(start+size) FROM packs
                                    JOIN clips ON packs.id=clips.pack GROUP BY packs.id"""))

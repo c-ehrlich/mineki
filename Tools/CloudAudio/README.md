@@ -14,9 +14,10 @@ in the bucket. Refresh the catalog on every phone before removing any old packs.
 Use Python 3.9 or newer. Keep the output outside the checkout and only include
 recordings you can store privately. No recordings or credentials ship in the app.
 
-For Japanese, pass the add-on's `user_files` directory with `entries.db` and
-the installed source folders. Only the seven Japanese source IDs listed in
-[pack.py](pack.py) are imported. The packer preserves aliases, reading restrictions
+For Thai and Japanese, pass the Local Audio Server add-on's `user_files`
+directory with `entries.db` and the installed source folders. The Thai importer
+reads Paiboon ThaiDict (`paiboon`). The Japanese importer reads the seven
+sources listed in [pack.py](pack.py). The packer preserves aliases, reading restrictions
 and source order, normalizes Unicode and omits unreferenced files.
 The database and audio directories must come from the same installation.
 
@@ -31,14 +32,43 @@ From the repository root, choose a new output directory for each build.
 
 ```sh
 python3 Tools/CloudAudio/pack.py "$HOME/MinekiAudio" \
+  --thai "$HOME/Library/Application Support/Anki2/addons21/1045800357/user_files" \
   --japanese "$HOME/Library/Application Support/Anki2/addons21/1045800357/user_files" \
   --english "$HOME/eng-wcp-us/flac"
 python3 Tools/CloudAudio/verify.py "$HOME/MinekiAudio/index.sqlite"
 ```
 
-Either language may be omitted. To add a second language separately, use
+Any language may be omitted. To add another language separately, use
 `--base /path/to/first/index.sqlite` and supply only the new language. Keep
 the first build's packs in R2. To replace a language, build a fresh catalog.
+
+## Add another source
+
+For example, put an English MP3 collection and a UTF-8 TSV file in a private
+folder. Use three tab-separated columns, with paths relative to the manifest.
+Leave the reading empty for English. Japanese accepts an optional kana reading.
+
+```text
+word	reading	file
+hello		clips/hello.mp3
+```
+
+```sh
+python3 Tools/CloudAudio/pack.py "$HOME/MoreAudio" \
+  --base "$HOME/MinekiAudio/index.sqlite" \
+  --source en british "$HOME/EnglishUK/index.tsv"
+node Tools/CloudAudio/deploy.mjs packs "$HOME/MoreAudio"
+node Tools/CloudAudio/deploy.mjs publish "$HOME/MoreAudio"
+```
+
+Pass `--source` multiple times for different collections in Thai (`th`),
+Japanese (`ja`) or English (`en`). Use stable IDs such as
+`british` or `ja-news`. The upload only needs the new packs. Existing packs are
+still referenced. Tap **Update Index** on the phone. New sources start at the
+bottom of the priority list, with existing choices and disabled sources preserved.
+In **Settings → Word Audio**, tap a language and drag the sources into order.
+Mineki tries the next source on a lookup miss. If a matched download fails,
+it stays pending for retry so a network outage cannot change the chosen voice.
 
 ## Deploy
 

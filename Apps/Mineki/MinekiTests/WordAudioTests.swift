@@ -32,6 +32,16 @@ struct WordAudioTests {
       address: " https://audio.example.org:9443 ", ankiEndpoint: nil)
   }
 
+  @Test func updatingTheIndexRetainsDisabledSourcesAndCustomOrder() {
+    var sources = CloudSourceOrder(rawValue: "jpod,!nhk16,old")
+    sources = sources.refreshed(with: ["nhk16", "jpod", "taas"])
+    #expect(sources.rawValue == "jpod,!nhk16,taas")
+    #expect(sources.enabledIDs == ["cloud:jpod", "cloud:taas"])
+    sources.rows.move(fromOffsets: [2], toOffset: 0)
+    #expect(sources.enabledIDs == ["cloud:taas", "cloud:jpod"])
+    #expect(CloudSourceOrder(rawValue: "!wcp-us").enabledIDs.isEmpty)
+  }
+
   @Test func cloudRequestsStayWithTheSavedCardAndNeverReplaceRecordings() throws {
     let container = try ModelContainer(
       for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))

@@ -59,7 +59,7 @@
     }
 
     /// A bad or incomplete refresh must leave the last good offline index usable.
-    public func refresh() async throws -> [String] {
+    public func refresh() async throws -> [String: [String]] {
       let (file, response) = try await Self.session.download(for: request("index"))
       let manager = FileManager.default
       defer { try? manager.removeItem(at: file) }
@@ -125,21 +125,30 @@
       return try body(statement)
     }
 
-    static func validate(_ url: URL) throws -> [String] {
+    static func validate(_ url: URL) throws -> [String: [String]] {
       try query(
         url,
         sql: """
-          SELECT DISTINCT language FROM entries
+          SELECT language,source FROM entries
           JOIN clips ON entries.clip=clips.id JOIN packs ON clips.pack=packs.id
-          WHERE language IN ('ja','en') AND (SELECT user_version FROM pragma_user_version)=1
+          WHERE language IN ('th','ja','en') AND (SELECT user_version FROM pragma_user_version)=1
           AND (SELECT quick_check FROM pragma_quick_check LIMIT 1)='ok'
-          ORDER BY language
+          GROUP BY language,source ORDER BY min(entries.rowid)
           """
       ) { row in
-        var languages: [String] = []
+        var languages: [String: [String]] = [:]
         while true {
           switch sqlite3_step(row) {
-          case SQLITE_ROW: languages.append(String(cString: sqlite3_column_text(row, 0)))
+          case SQLITE_ROW:
+            guard let tag = sqlite3_column_text(row, 0), let name = sqlite3_column_text(row, 1)
+            else {
+              throw Failure.index
+            }
+            let source = String(cString: name)
+            guard !source.isEmpty, !source.contains(","), !source.hasPrefix("!") else {
+              throw Failure.index
+            }
+            languages[String(cString: tag), default: []].append(source)
           case SQLITE_DONE:
             guard !languages.isEmpty else { throw Failure.index }
             return languages

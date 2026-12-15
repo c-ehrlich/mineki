@@ -1,6 +1,8 @@
-"""Build a private pronunciation catalog from Local Audio Server or Wikimedia US English."""
+"""Build a private pronunciation catalog from installed sources or MP3 manifests."""
 import argparse
+import csv
 import hashlib
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -49,24 +51,49 @@ class Catalog:
         self.data.extend(data)
         return row.lastrowid
 
-    def japanese(self, directory):
-        with sqlite3.connect((directory / "entries.db").resolve().as_uri() + "?mode=ro", uri=True) as source:
-            for name in JAPANESE:
-                folder = (directory / (name + "_files")).resolve()
-                clips = {}
-                rows = source.execute("SELECT expression,reading,file FROM entries WHERE source=? ORDER BY id", (name,))
-                for term, reading, filename in rows:
-                    key = normalize(filename)
-                    if key not in clips:
-                        path = (folder / filename).resolve()
-                        if folder not in path.parents or path.suffix.lower() != ".mp3":
-                            raise ValueError("Expected an MP3 under " + str(folder))
-                        clips[key] = self.add(path.read_bytes())
-                    self.db.execute("INSERT INTO entries VALUES ('ja',?,?,?,?)",
-                                    (normalize(term), normalize(reading), name, clips[key]))
-                print(name, len(clips), flush=True)
+    def check_source(self, language, name):
+        if language not in ("th", "ja", "en") or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name):
+            raise ValueError("Expected th, ja or en and a simple source ID")
+        if self.db.execute("SELECT 1 FROM entries WHERE language=? AND source=? LIMIT 1",
+                           (language, name)).fetchone():
+            raise ValueError("Duplicate source: " + name)
+
+    def recordings(self, language, name, folder, rows):
+        self.check_source(language, name)
+        folder = folder.resolve()
+        clips = {}
+        for term, reading, filename in rows:
+            if not term or not term.strip() or not filename or Path(filename).is_absolute():
+                raise ValueError("Expected a word and relative filename in " + name)
+            key = normalize(filename)
+            if key not in clips:
+                path = (folder / filename).resolve()
+                if folder not in path.parents or path.suffix.lower() != ".mp3":
+                    raise ValueError("Expected an MP3 under " + str(folder))
+                clips[key] = self.add(path.read_bytes())
+            if language == "en":
+                term, reading = term.lower(), None
+            self.db.execute("INSERT INTO entries VALUES (?,?,?,?,?)",
+                            (language, normalize(term), normalize(reading), name, clips[key]))
+        print(name, len(clips), flush=True)
+
+    def installed(self, language, names, directory):
+        uri = (directory / "entries.db").resolve().as_uri() + "?mode=ro"
+        with sqlite3.connect(uri, uri=True) as source:
+            for name in names:
+                rows = source.execute(
+                    "SELECT expression,reading,file FROM entries WHERE source=? ORDER BY id", (name,))
+                self.recordings(language, name, directory / (name + "_files"), rows)
+
+    def manifest(self, language, name, path):
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = csv.reader(stream, delimiter="\t")
+            if next(rows, None) != ["word", "reading", "file"]:
+                raise ValueError("Expected TSV columns: word, reading, file")
+            self.recordings(language, name, path.parent, rows)
 
     def english(self, directory):
+        self.check_source("en", "wcp-us")
         files = sorted(directory.glob("*.flac"))
         if not files:
             raise ValueError("Expected the eng-wcp-us FLAC folder")
@@ -91,7 +118,7 @@ def english_mp3(path):
     return normalize(term.lower()), data
 
 
-def build(output, japanese=None, english=None, base=None):
+def build(output, japanese=None, english=None, base=None, sources=(), thai=None):
     output.mkdir(parents=True, exist_ok=True)
     final = output / "index.sqlite"
     pending = output / "index.tmp"
@@ -103,10 +130,14 @@ def build(output, japanese=None, english=None, base=None):
         if not base:
             db.executescript(SCHEMA)
         catalog = Catalog(db, output)
+        if thai:
+            catalog.installed("th", ("paiboon",), thai)
         if japanese:
-            catalog.japanese(japanese)
+            catalog.installed("ja", JAPANESE, japanese)
         if english:
             catalog.english(english)
+        for language, name, manifest in sources:
+            catalog.manifest(language, name, Path(manifest))
         catalog.flush()
         counts = db.execute("SELECT language,count(*) FROM entries GROUP BY language").fetchall()
         if not counts:
@@ -119,8 +150,11 @@ def build(output, japanese=None, english=None, base=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--thai", type=Path, help="Add-on user_files with Paiboon ThaiDict")
     parser.add_argument("--japanese", type=Path, help="Add-on user_files directory")
     parser.add_argument("--english", type=Path, help="eng-wcp-us flac directory")
     parser.add_argument("--base", type=Path, help="Existing index to extend (keep its packs)")
+    parser.add_argument("--source", nargs=3, action="append", default=[],
+                        metavar=("LANG", "ID", "TSV"), help="Additional MP3 source, repeatable")
     args = parser.parse_args()
-    build(args.output, args.japanese, args.english, args.base)
+    build(args.output, args.japanese, args.english, args.base, args.source, args.thai)

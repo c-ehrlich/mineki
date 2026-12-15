@@ -54,10 +54,15 @@
         INSERT INTO clips VALUES(1,1,0,20,zeroblob(32)), (2,1,20,30,zeroblob(32));
         CREATE TABLE entries(language TEXT,expression TEXT,reading TEXT,source TEXT,clip INTEGER);
         INSERT INTO entries VALUES('ja','学校','がっこう','nhk16',1), ('ja','学校',NULL,'jpod',2),
-          ('en','school',NULL,'wcp-us',2), ('ja','が','が','jpod',1);
+          ('en','school',NULL,'wcp-us',2), ('ja','が','が','jpod',1),
+        ('en','school',NULL,'alternative',1), ('en','book',NULL,'alternative',2),
+        ('th','แมว',NULL,'paiboon',1), ('th','ไทย',NULL,'second',2);
         """
       try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
-      #expect(try CloudAudio.validate(cloud.index) == ["en", "ja"])
+      #expect(
+        try CloudAudio.validate(cloud.index) == [
+          "en": ["wcp-us", "alternative"], "ja": ["nhk16", "jpod"], "th": ["paiboon", "second"],
+        ])
       func find(
         _ word: String, _ reading: String?, _ sources: [String], language: LanguageTag = .japanese
       ) throws -> Int? {
@@ -68,6 +73,9 @@
         #expect(CloudAudio.handles(.automatic(query)))
         return try cloud.lookup(query)?.size
       }
+      #expect(try find("แมว", nil, ["paiboon", "second"], language: .thai) == 20)
+      #expect(try find("ไทย", nil, ["paiboon", "second"], language: .thai) == 30)
+      #expect(try find("แมว", nil, ["paiboon"], language: .english) == nil)
       #expect(try find("学校", "がっこう", ["nhk16", "jpod"]) == 20)
       #expect(try find("学校", "がっこう", ["jpod", "nhk16"]) == 30)
       #expect(try find("学校", "other", ["nhk16", "jpod"]) == 30)
@@ -75,6 +83,9 @@
       #expect(try find("か\u{3099}", nil, ["jpod"]) == 20)
       #expect(try find("School", "pronunciation", ["wcp-us"], language: .english) == 30)
       #expect(try find("school", nil, ["wcp-us"]) == nil)
+      #expect(try find("school", nil, ["alternative", "wcp-us"], language: .english) == 20)
+      #expect(try find("school", nil, ["wcp-us", "alternative"], language: .english) == 30)
+      #expect(try find("book", nil, ["wcp-us", "alternative"], language: .english) == 30)
       try #require(sqlite3_exec(db, "PRAGMA user_version=2", nil, nil, nil) == SQLITE_OK)
       #expect(throws: CloudAudio.Failure.self) { try CloudAudio.validate(cloud.index) }
     }
