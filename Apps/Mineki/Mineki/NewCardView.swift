@@ -100,8 +100,10 @@ struct NewCardView: View {
             }.foregroundStyle(.secondary)
           }
           Section {
-            ContextPhoto(data: $draft.photo, busy: $photoBusy, error: $error)
-              .disabled(busy)
+            ContextPhoto(
+              prompt: draft.imagePrompt, data: $draft.photo, busy: $photoBusy, error: $error
+            )
+            .disabled(busy)
             if draft.photo != nil, anki.mobile.route(language) == nil,
               let preset = anki.active(language)
             {

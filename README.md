@@ -23,6 +23,16 @@ keeps smaller photos at their original size. A detailed photo is saved at
 lower quality first (75%, 60%, then 50%), then at 1000, 800 or 640 pixels
 until it fits.
 
+On iPhones with Image Playground available, add sentence text and tap
+**Generate** beside **Photo Library**. On iOS 18.4 or later, choose
+**Cartoon**, **Illustration** or **Sketch**. iOS 27 also offers **Realistic**
+and uses Apple's Private Cloud Compute, which requires a connection.
+Mineki opens Apple's editor inside the app with the English translation
+if you have one, or the original sentence otherwise. You can change the
+style and prompt before choosing an image. To replace an existing photo,
+tap **…** on the photo and choose **Generate from Sentence**. Canceling
+keeps the current photo.
+
 Open **Dictionaries** from the language menu, Library, or English Lookup.
 Select Thai, Japanese or English and choose **Import Yomitan ZIP** to add one
 or more format 3 dictionaries from Files. Each language keeps its own switches

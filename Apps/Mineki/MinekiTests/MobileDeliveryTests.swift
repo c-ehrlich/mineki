@@ -1,4 +1,5 @@
 import Foundation
+import MinekiCore
 import SwiftData
 import Testing
 
@@ -256,6 +257,20 @@ struct MobileDeliveryTests {
     var route = MobileDestination()
     route.photo = "front"
     #expect(throws: MobileFailure.self) { try route.validate() }
+  }
+
+  @Test func copyingDesktopFieldsDoesNotSilentlyDropTranslation() throws {
+    let preset = MiningPreset(
+      name: "Daily", language: .thai, deck: "Thai", noteType: "Basic",
+      templates: ["Front": "{{ word }}", "Back": "{{ translation }}"])
+    let route = try MobileDestination(copying: preset)
+    #expect(route.translation == "Back")
+    let store = try storage()
+    let card = try LocalCard.save(
+      CardDraft(word: "แมว", sentence: "แมวกินข้าว", translation: "The cat eats rice."),
+      finishing: true, replacing: nil, mobile: route, in: store.mainContext)
+    let note = try MobileNote(card: card, destination: card.destination())
+    #expect(note.fields["Back"] == "The cat eats rice.")
   }
 
   @Test func catalogUnderstandsNamesRecordsAndOrderedFields() throws {
