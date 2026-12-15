@@ -2,7 +2,12 @@ import AVFoundation
 import PhotosUI
 import SwiftUI
 
+#if canImport(ImagePlayground)
+  import ImagePlayground
+#endif
+
 struct ContextPhoto: View {
+  let prompt: String?
   @Binding var data: Data?
   @Binding var busy: Bool
   @Binding var error: String?
@@ -10,8 +15,30 @@ struct ContextPhoto: View {
   @State private var library = false
   @State private var camera = false
   @State private var preview = false
+  @State private var generating = false
+  @State private var style = SentenceImageStyle.illustration
+  @ScaledMetric(relativeTo: .largeTitle) private var iconHeight: CGFloat = 40
 
   var body: some View {
+    #if canImport(ImagePlayground)
+      if #available(iOS 18.1, *), let prompt, ImagePlaygroundViewController.isAvailable {
+        controls(canGenerate: true)
+          .imagePlaygroundSheet(isPresented: $generating, concept: style.prompt(for: prompt)) {
+            url in
+            // The system only guarantees access to this file until dismissal.
+            let bytes = Self.takeGeneratedImage(at: url)
+            loadPhoto { bytes }
+          }
+          .sentenceImageStyle(style)
+      } else {
+        controls(canGenerate: false)
+      }
+    #else
+      controls(canGenerate: false)
+    #endif
+  }
+
+  private func controls(canGenerate: Bool) -> some View {
     Group {
       if let data, let image = UIImage(data: data) {
         Button {
@@ -26,6 +53,9 @@ struct ContextPhoto: View {
           Menu {
             Button("Take Photo", systemImage: "camera", action: takePhoto)
             Button("Photo Library", systemImage: "photo") { library = true }
+            if canGenerate {
+              generationButton { Label("Generate from Sentence", systemImage: "sparkles") }
+            }
             Button("Remove Photo", systemImage: "trash", role: .destructive) { self.data = nil }
           } label: {
             Image(systemName: "ellipsis").frame(width: 44, height: 44)
@@ -46,6 +76,11 @@ struct ContextPhoto: View {
           photoButton("Take Photo", symbol: "camera", action: takePhoto)
           Divider().frame(height: 56)
           photoButton("Photo Library", symbol: "photo.on.rectangle") { library = true }
+          if canGenerate {
+            Divider().frame(height: 56)
+            generationButton { photoLabel("Generate", symbol: "sparkles") }
+              .accessibilityLabel("Generate from Sentence")
+          }
         }
         .padding(.vertical, 16)
       }
@@ -56,20 +91,9 @@ struct ContextPhoto: View {
     .photosPicker(isPresented: $library, selection: $item, matching: .images)
     .onChange(of: item) {
       guard let item else { return }
-      busy = true
-      Task {
-        defer {
-          busy = false
-          self.item = nil
-        }
-        do {
-          guard let bytes = try await item.loadTransferable(type: Data.self),
-            let jpeg = await Self.thumbnail(bytes)
-          else { throw CocoaError(.fileReadCorruptFile) }
-          data = jpeg
-        } catch {
-          self.error = "Couldn't load this photo. \(error.localizedDescription)"
-        }
+      loadPhoto {
+        defer { self.item = nil }
+        return try await item.loadTransferable(type: Data.self)
       }
     }
     .fullScreenCover(isPresented: $camera) {
@@ -90,17 +114,63 @@ struct ContextPhoto: View {
     }
   }
 
+  static func takeGeneratedImage(at url: URL) -> Data? {
+    defer { try? FileManager.default.removeItem(at: url) }
+    return try? Data(contentsOf: url)
+  }
+
+  private func loadPhoto(_ load: @escaping @MainActor () async throws -> Data?) {
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        guard let bytes = try await load(), let jpeg = await Self.thumbnail(bytes)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        data = jpeg
+      } catch {
+        self.error = "Couldn't load this photo. \(error.localizedDescription)"
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func generationButton<Content: View>(@ViewBuilder label: () -> Content) -> some View {
+    let choices = SentenceImageStyle.choices
+    if choices.isEmpty {
+      Button {
+        generating = true
+      } label: {
+        label()
+      }
+    } else {
+      Menu {
+        Section(data == nil ? "Generate from Sentence" : "Image Style") {
+          ForEach(choices, id: \.self) { choice in
+            Button(choice.rawValue, systemImage: choice.symbol) {
+              style = choice
+              generating = true
+            }
+          }
+        }
+      } label: {
+        label()
+      }
+    }
+  }
+
   private func photoButton(_ title: String, symbol: String, action: @escaping () -> Void)
     -> some View
   {
-    Button(action: action) {
-      VStack(spacing: 9) {
-        Image(systemName: symbol).font(.largeTitle)
-        Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
-      }
-      .frame(maxWidth: .infinity, minHeight: 100)
-      .contentShape(Rectangle())
+    Button(action: action) { photoLabel(title, symbol: symbol) }
+  }
+
+  private func photoLabel(_ title: String, symbol: String) -> some View {
+    VStack(spacing: 9) {
+      Image(systemName: symbol).font(.largeTitle).frame(height: iconHeight)
+      Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
     }
+    .frame(maxWidth: .infinity, minHeight: 100)
+    .contentShape(Rectangle())
   }
 
   private func takePhoto() {
