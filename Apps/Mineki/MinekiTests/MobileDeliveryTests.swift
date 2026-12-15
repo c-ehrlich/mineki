@@ -1,4 +1,5 @@
 import Foundation
+import MinekiCore
 import SwiftData
 import Testing
 
@@ -188,6 +189,16 @@ struct MobileDeliveryTests {
     var route = MobileDestination()
     route.photo = "front"
     #expect(throws: MobileFailure.self) { try route.validate() }
+  }
+
+  @Test func copyingDesktopFieldsDoesNotSilentlyDropTranslation() throws {
+    let preset = MiningPreset(
+      name: "Daily", language: .thai, deck: "Thai", noteType: "Basic",
+      templates: ["Front": "{{ word }}", "Back": "{{ translation }}"])
+    do {
+      _ = try MobileDestination(copying: preset)
+      Issue.record("Expected an unsupported translation field")
+    } catch MobileFailure.unsupportedTranslation {}
   }
 
   @Test func catalogUnderstandsNamesRecordsAndOrderedFields() throws {

@@ -6,6 +6,7 @@ enum MobileFailure: LocalizedError {
   case route, unavailable
   case missingAudio(String)
   case invalidField(String)
+  case unsupportedTranslation
   case interrupted
 
   var errorDescription: String? {
@@ -16,6 +17,8 @@ enum MobileFailure: LocalizedError {
     case .missingAudio(let word):
       "Word audio for “\(word)” is missing. Sync Word Audio or cancel the request on the card."
     case .invalidField(let field): "Give \(field) its own field in AnkiMobile."
+    case .unsupportedTranslation:
+      "Mineki can’t copy a translation field to AnkiMobile. Choose the mobile fields manually."
     case .interrupted: "The card changed during preparation. Start the batch again."
     }
   }
@@ -68,6 +71,7 @@ struct MobileDestination: Codable, Equatable {
       case .definition: definition = field
       case .reading: reading = field
       case .sentence: sentence = field
+      case .translation: throw MobileFailure.unsupportedTranslation
       case .photo: photo = field
       case .wordAudio: wordAudio = field
       case .sentenceAudio: sentenceAudio = field
@@ -110,6 +114,7 @@ struct MobileNote {
           separator: "<br>")
       case .reading: value = text(card.reading ?? "")
       case .sentence: value = text(card.sentence)
+      case .translation: value = text(card.translation ?? "")
       case .photo: value = media(card.photo, "image/jpeg")
       case .sentenceAudio: value = media(card.recording, "audio/mp4")
       case .wordAudio:
