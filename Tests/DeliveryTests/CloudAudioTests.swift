@@ -1,6 +1,5 @@
 #if canImport(CryptoKit)
   import CryptoKit
-  import CSQLite
   import Foundation
   import MinekiCore
   import Testing
@@ -10,18 +9,16 @@
     let code = "https://audio.example.com#" + String(repeating: "a", count: 64)
 
     @Test func privateSetupAndRouting() throws {
-      let directory = FileManager.default.temporaryDirectory
       for value in [
         "http://audio.example.com", "https://audio.example.com?x=1", "https://x@example.com",
         "https://audio.example.com/foo",
       ] {
-        #expect(throws: CloudAudio.Failure.self) {
-          try CloudAudio(
-            code: value + "#" + String(repeating: "b", count: 64), directory: directory)
+        #expect(throws: CloudAudio.Failure.setup) {
+          try CloudAudio(code: value + "#" + String(repeating: "b", count: 64))
         }
       }
-      #expect(throws: CloudAudio.Failure.self) {
-        try CloudAudio(code: "https://audio.example.com#bad", directory: directory)
+      #expect(throws: CloudAudio.Failure.setup) {
+        try CloudAudio(code: "https://audio.example.com#bad")
       }
       #expect(!CloudAudio.handles(.selected(source: "paiboon", key: "media/clip.mp3")))
       let old = try #require(
@@ -30,64 +27,67 @@
       #expect(!CloudAudio.handles(.automatic(old)))
     }
 
-    @Test func verifiesLengthAndDigestBeforeSavingAudio() {
-      let bytes = Data([1, 2, 3])
-      let clip = CloudAudio.Clip(path: "test", size: 3, digest: Data(SHA256.hash(data: bytes)))
-      #expect(clip.matches(bytes))
-      #expect(!clip.matches(Data([3, 2, 1])))
-      #expect(!clip.matches(Data([1, 2])))
+    @Test func sendsOneAuthenticatedRequestWithOnlyTheLookupFields() throws {
+      let cloud = try CloudAudio(code: code)
+      let profile = LanguageProfile(
+        language: .thai, dictionaryIDs: ["private"],
+        audioSourceIDs: ["cloud:paiboon", "cloud:second"])
+      let query = try #require(profile.pronunciationQuery(for: Word(expression: "แมว")))
+      let request = try cloud.audioRequest(.automatic(query))
+      #expect(request.url?.absoluteString == "https://audio.example.com/v1/audio")
+      #expect(request.httpMethod == "POST")
+      #expect(
+        request.value(forHTTPHeaderField: "Authorization") == "Bearer "
+          + String(repeating: "a", count: 64))
+      let body = try #require(request.httpBody)
+      let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+      #expect(json.keys.sorted() == ["language", "sources", "word"])
+      #expect(json["language"] as? String == "th")
+      #expect(json["word"] as? String == "แมว")
+      #expect(json["sources"] as? [String] == ["paiboon", "second"])
+      let jp = LanguageProfile(
+        language: .japanese, dictionaryIDs: [], audioSourceIDs: ["cloud:jpod"])
+      let reading = try #require(jp.pronunciationQuery(for: Word(expression: "雨", reading: "あめ")))
+      let data = try #require(try cloud.audioRequest(.automatic(reading)).httpBody)
+      let fields = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+      #expect(fields["reading"] as? String == "あめ")
     }
 
-    @Test func matchesReadingSourceOrderAndLanguageOffline() throws {
-      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      defer { try? FileManager.default.removeItem(at: directory) }
-      let cloud = try CloudAudio(code: code, directory: directory)
-      var db: OpaquePointer?
-      try #require(sqlite3_open(cloud.index.path, &db) == SQLITE_OK)
-      defer { sqlite3_close(db) }
-      let sql = """
-        PRAGMA user_version=1;
-        CREATE TABLE packs(id INTEGER PRIMARY KEY, hash TEXT);
-        INSERT INTO packs VALUES(1,lower(hex(zeroblob(32))));
-        CREATE TABLE clips(id INTEGER PRIMARY KEY,pack INTEGER,start INTEGER,size INTEGER,digest BLOB);
-        INSERT INTO clips VALUES(1,1,0,20,zeroblob(32)), (2,1,20,30,zeroblob(32));
-        CREATE TABLE entries(language TEXT,expression TEXT,reading TEXT,source TEXT,clip INTEGER);
-        INSERT INTO entries VALUES('ja','学校','がっこう','nhk16',1), ('ja','学校',NULL,'jpod',2),
-          ('en','school',NULL,'wcp-us',2), ('ja','が','が','jpod',1),
-        ('en','school',NULL,'alternative',1), ('en','book',NULL,'alternative',2),
-        ('th','แมว',NULL,'paiboon',1), ('th','ไทย',NULL,'second',2);
-        """
-      try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
-      #expect(
-        try CloudAudio.validate(cloud.index) == [
-          "en": ["wcp-us", "alternative"], "ja": ["nhk16", "jpod"], "th": ["paiboon", "second"],
-        ])
-      func find(
-        _ word: String, _ reading: String?, _ sources: [String], language: LanguageTag = .japanese
-      ) throws -> Int? {
-        let profile = LanguageProfile(
-          language: language, dictionaryIDs: [], audioSourceIDs: sources.map { "cloud:" + $0 })
-        let query = try #require(
-          profile.pronunciationQuery(for: Word(expression: word, reading: reading)))
-        #expect(CloudAudio.handles(.automatic(query)))
-        return try cloud.lookup(query)?.size
+    func response(_ status: Int, _ mime: String, digest: String? = nil) throws -> URLResponse {
+      var headers = ["Content-Type": mime]
+      headers["X-Audio-SHA256"] = digest
+      return try #require(
+        HTTPURLResponse(
+          url: URL(string: "https://audio.example.com")!, statusCode: status, httpVersion: nil,
+          headerFields: headers))
+    }
+
+    @Test func onlyAcceptsSourceListsWithUniqueStableIDs() throws {
+      let http = try response(200, "application/json")
+      let data = Data(#"{"th":["paiboon","second"]}"#.utf8)
+      #expect(try CloudAudio.decodeSources(data, http) == ["th": ["paiboon", "second"]])
+      for bad in ["{}", #"{"th":[]}"#, #"{"th":["a","a"]}"#, #"{"th":["!a"]}"#] {
+        #expect(throws: CloudAudio.Failure.sources) {
+          try CloudAudio.decodeSources(Data(bad.utf8), http)
+        }
       }
-      #expect(try find("แมว", nil, ["paiboon", "second"], language: .thai) == 20)
-      #expect(try find("ไทย", nil, ["paiboon", "second"], language: .thai) == 30)
-      #expect(try find("แมว", nil, ["paiboon"], language: .english) == nil)
-      #expect(try find("学校", "がっこう", ["nhk16", "jpod"]) == 20)
-      #expect(try find("学校", "がっこう", ["jpod", "nhk16"]) == 30)
-      #expect(try find("学校", "other", ["nhk16", "jpod"]) == 30)
-      #expect(try find("学校", "other", ["nhk16"]) == nil)
-      #expect(try find("か\u{3099}", nil, ["jpod"]) == 20)
-      #expect(try find("School", "pronunciation", ["wcp-us"], language: .english) == 30)
-      #expect(try find("school", nil, ["wcp-us"]) == nil)
-      #expect(try find("school", nil, ["alternative", "wcp-us"], language: .english) == 20)
-      #expect(try find("school", nil, ["wcp-us", "alternative"], language: .english) == 30)
-      #expect(try find("book", nil, ["wcp-us", "alternative"], language: .english) == 30)
-      try #require(sqlite3_exec(db, "PRAGMA user_version=2", nil, nil, nil) == SQLITE_OK)
-      #expect(throws: CloudAudio.Failure.self) { try CloudAudio.validate(cloud.index) }
+    }
+
+    @Test func verifiesDownloadsAndDistinguishesMissesFromFailures() throws {
+      let bytes = Data([1, 2, 3])
+      let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+      let ok = try response(200, "audio/mpeg", digest: digest)
+      #expect(try CloudAudio.decodeClip(bytes, ok)?.data == bytes)
+      #expect(try CloudAudio.decodeClip(Data(), response(204, "text/plain")) == nil)
+      #expect(throws: CloudAudio.Failure.clip) { try CloudAudio.decodeClip(Data([2]), ok) }
+      for status in [200, 404, 503] {
+        #expect(throws: CloudAudio.Failure.clip) {
+          try CloudAudio.decodeClip(bytes, response(status, "audio/mpeg"))
+        }
+      }
+      #expect(throws: CloudAudio.Failure.unauthorized) {
+        try CloudAudio.decodeClip(Data(), response(401, "text/plain"))
+      }
     }
   }
 #endif

@@ -1,13 +1,16 @@
 # Private pronunciation hosting
 
-Mineki downloads a SQLite catalog over HTTPS, searches it on the phone and
-fetches one recording at a time. The Worker knows which bytes were requested.
-The phone sends no word, sentence, deck, voice recording or photograph.
+Mineki asks a private Cloudflare Worker for a recording. The phone sends the
+word, language, optional reading and ordered source IDs in an authenticated
+HTTPS request body. Cloudflare processes these fields. The Worker doesn't log
+them. The request excludes the sentence, deck, voice recording and photograph.
 
-Each R2 object holds up to 32 MiB of concatenated MP3s. Its name is the SHA-256
-of the bytes. The index stores a pack ID, byte range and SHA-256 per clip.
-Old catalogs continue to work after publication as long as their packs remain
-in the bucket. Refresh the catalog on every phone before removing any old packs.
+The build machine keeps the SQLite database for future imports. Only the
+Worker reads the lookup data in R2. It hashes the language and normalized
+word to select one of 4,096 small JSON pages, matches the complete word and
+reading, then reads the MP3 byte range from the first matching source.
+A hit uses three R2 reads for the manifest, lookup page and audio. The phone
+verifies the returned MP3 against the SHA-256 digest supplied by the Worker.
 
 ## Build
 
@@ -64,8 +67,9 @@ node Tools/CloudAudio/deploy.mjs publish "$HOME/MoreAudio"
 Pass `--source` multiple times for different collections in Thai (`th`),
 Japanese (`ja`) or English (`en`). Use stable IDs such as
 `british` or `ja-news`. The upload only needs the new packs. Existing packs are
-still referenced. Tap **Update Index** on the phone. New sources start at the
-bottom of the priority list, with existing choices and disabled sources preserved.
+still referenced. Newly published recordings in existing sources are available
+on the next lookup. Open **Word Audio** to discover additional sources. They
+start at the bottom of the priority list. Disabled sources stay disabled.
 In **Settings → Word Audio**, tap a language and drag the sources into order.
 Mineki tries the next source on a lookup miss. If a matched download fails,
 it stays pending for retry so a network outage cannot change the chosen voice.
@@ -94,18 +98,28 @@ node Tools/CloudAudio/deploy.mjs worker "$key"
 ```
 
 The script manages the Worker and bucket named `mineki-word-audio`.
-`publish` checks referenced pack sizes against R2 before replacing the live
-index. It fails closed if the object listing is incomplete. The Worker
-receives only the hash of the read key. Its two authenticated GET routes are
-`/v1/index` and `/v1/clips/<pack-hash>/<offset>/<length>`.
+`publish` builds the lookup pages locally, checks every referenced pack size
+against R2, uploads the immutable lookup files, then replaces `v1/lookup.json`
+in one write. Keep the previous files for any in-flight requests. Keep the
+build database private and use it as the base for future additions.
+
+The Worker receives only a hash of the read key. Both routes require
+`Authorization: Bearer <read-key>`.
+
+- `GET /v1/sources` returns source IDs grouped by language.
+- `POST /v1/audio` accepts JSON such as
+  `{"language":"th","word":"แมว","sources":["paiboon"]}`. Include `reading`
+  when matching Japanese kana. A hit returns the MP3, `X-Audio-Source` and
+  `X-Audio-SHA256`. HTTP 204 means no match. Missing objects and storage errors
+  return 503 so the app can retry.
 
 In **Settings → Word Audio**, paste the HTTPS Worker origin followed by
-`#` and the lowercase hex read key as a single setup code. Treat this code
-like a password. Keep the Cloudflare API token on the deployment machine.
-Mineki stores the setup code in device-only Keychain after validating the
-index. Use **Update Index** after publishing another catalog. Use
-**Disconnect** to forget the key and return new cards to desktop sources.
-Previously queued cloud requests require a working connection to finish.
+`#` and the lowercase hex read key as a single setup code. Tap **Connect**.
+Treat this code like a password. Keep the Cloudflare API token on the
+deployment machine. Mineki stores the setup code in device-only Keychain
+after validating the source list. Use **Disconnect** to forget the key and
+return new cards to desktop sources. Previously queued cloud requests
+require a working connection to finish.
 
 ## Test without Cloudflare
 

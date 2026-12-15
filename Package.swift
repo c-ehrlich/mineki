@@ -38,7 +38,7 @@ let package = Package(
     .executableTarget(
       name: "EnglishBenchmark", dependencies: ["Dictionaries", "MinekiCore"],
       path: "Benchmarks/English/Runner"),
-    .target(name: "WordAudio", dependencies: ["MinekiCore", "CSQLite"]),
+    .target(name: "WordAudio", dependencies: ["MinekiCore"]),
     .target(name: "Recording", dependencies: ["MinekiCore"]),
     .target(name: "Composer", dependencies: ["MinekiCore", "Dictionaries"]),
     .target(name: "Outbox", dependencies: ["MinekiCore", "CSQLite"]),
@@ -52,7 +52,7 @@ let package = Package(
     .testTarget(
       name: "DeliveryTests",
       dependencies: [
-        "MinekiCore", "Delivery", "WordAudio", "Outbox", "AnkiConnect", "Composer", "Dictionaries", "CSQLite",
+        "MinekiCore", "Delivery", "WordAudio", "Outbox", "AnkiConnect", "Composer", "Dictionaries",
       ]),
   ]
 )

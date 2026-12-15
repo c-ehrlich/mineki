@@ -32,7 +32,7 @@ struct WordAudioTests {
       address: " https://audio.example.org:9443 ", ankiEndpoint: nil)
   }
 
-  @Test func updatingTheIndexRetainsDisabledSourcesAndCustomOrder() {
+  @Test func refreshingTheListRetainsDisabledSourcesAndCustomOrder() {
     var sources = CloudSourceOrder(rawValue: "jpod,!nhk16,old")
     sources = sources.refreshed(with: ["nhk16", "jpod", "taas"])
     #expect(sources.rawValue == "jpod,!nhk16,taas")

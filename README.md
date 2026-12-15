@@ -290,15 +290,16 @@ it before saving brings back the previous automatic audio preference.
 ### Cloud word audio
 
 Open **Settings → Word Audio** and paste your private Mineki setup code.
-Tap **Connect and Download Index**. The app uses the languages present in the
-index. Tap Thai, Japanese or English to enable sources and drag them into
+Tap **Connect**. Mineki loads the list of sources and refreshes it when you
+open Word Audio. Tap Thai, Japanese or English to enable sources and drag them into
 priority order. Mineki uses the first source with a matching word and reading.
 Turn off all sources to skip a language. The importer supports Paiboon ThaiDict,
 seven Japanese collections, US English from Wikimedia Commons and custom MP3
 collections. [Build and deploy a private server](Tools/CloudAudio/README.md).
 
-**Add Card** looks up the headword on the iPhone and downloads the matching
-MP3 for the Library, even when desktop Anki is closed. **Sync Word Audio**
+**Add Card** sends the headword, language, optional reading and source order
+to your private Worker. It returns the matching MP3 in the same request. The
+Library saves the recording even when desktop Anki is closed. **Sync Word Audio**
 retries missing clips. To include a recording in Anki, map **Word Audio**
 to a field. Anki note delivery still uses AnkiConnect. Your own recordings
 take priority, and queued notes keep the source IDs they were saved with.

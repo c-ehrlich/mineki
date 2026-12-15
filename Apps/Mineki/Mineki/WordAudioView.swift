@@ -52,7 +52,6 @@ struct WordAudioView: View {
 
   @State private var setupCode = ""
   @State private var updating = false
-  @State private var updated = false
   @State private var cloudError: String?
 
   private var automatic: URL? { AnkiDiscovery.audioEndpoint(for: session.endpoint) }
@@ -71,27 +70,22 @@ struct WordAudioView: View {
       Section {
         if sources.cloud {
           Label("Connected", systemImage: "checkmark.icloud")
-          Button("Update Index") { updating = true }
-          if updated {
-            Label("Index updated", systemImage: "checkmark.circle").foregroundStyle(.green)
-          }
           Button("Disconnect", role: .destructive) {
             do {
               try CloudAudioSettings.disconnect()
               sources.cloud = false
-              updated = false
               cloudError = nil
             } catch { cloudError = error.localizedDescription }
           }
         } else {
           SecureField("Setup code", text: $setupCode)
-          Button("Connect and Download Index") { updating = true }
+          Button("Connect") { updating = true }
             .disabled(setupCode.isEmpty)
         }
         if updating {
           HStack {
             ProgressView()
-            Text("Downloading index…")
+            Text("Connecting…")
           }
         }
       } header: {
@@ -101,11 +95,11 @@ struct WordAudioView: View {
           Label(cloudError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
         } else if sources.cloud {
           Text(
-            "Mineki looks up words on this iPhone and downloads just the matching recordings."
+            "Mineki sends the word, reading and source order to your private server and saves the matching recording on this iPhone."
           )
         } else {
           Text(
-            "Connect a private server for Thai, Japanese and English. This iPhone stores the index and downloads recordings as needed."
+            "Connect a private server for Thai, Japanese and English. Mineki sends each word and its reading to look up a recording."
           )
         }
       }
@@ -204,21 +198,21 @@ struct WordAudioView: View {
     .textInputAutocapitalization(.never).autocorrectionDisabled()
     .navigationTitle("Word Audio")
     .navigationBarTitleDisplayMode(.inline)
+    .task {
+      // Pick up new sources on entry without resetting saved choices while offline.
+      guard sources.cloud, let client = try? CloudAudioSettings.load(),
+        let catalog = try? await client.sources(), !Task.isCancelled, sources.cloud
+      else { return }
+      sources.apply(catalog)
+    }
     .task(id: updating) {
       guard updating else { return }
       defer { updating = false }
       cloudError = nil
-      updated = false
       do {
-        if sources.cloud {
-          let languages = try await CloudAudioSettings.load().refresh()
-          sources.apply(languages)
-        } else {
-          let languages = try await CloudAudioSettings.connect(setupCode)
-          setupCode = ""
-          sources.apply(languages)
-        }
-        updated = true
+        let catalog = try await CloudAudioSettings.connect(setupCode)
+        setupCode = ""
+        sources.apply(catalog)
       } catch {
         if !Task.isCancelled { cloudError = error.localizedDescription }
       }

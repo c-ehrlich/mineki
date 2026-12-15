@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A disabled source stays in the list so an index refresh won't enable it again.
+/// A disabled source stays in the list so refreshing the list won't enable it again.
 struct CloudSourceOrder: RawRepresentable, Equatable {
   struct Row: Identifiable, Equatable {
     let id: String

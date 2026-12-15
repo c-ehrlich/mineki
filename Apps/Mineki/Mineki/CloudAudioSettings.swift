@@ -13,11 +13,6 @@ enum CloudAudioSettings {
     ]
   }
 
-  private static func client(_ code: String) throws -> CloudAudio {
-    try CloudAudio(
-      code: code, directory: URL.applicationSupportDirectory.appending(path: "Pronunciations"))
-  }
-
   static func load() throws -> CloudAudio {
     var query = item
     query[kSecReturnData as String] = true
@@ -25,11 +20,11 @@ enum CloudAudioSettings {
     guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
       let data = result as? Data, let code = String(data: data, encoding: .utf8)
     else { throw CloudAudio.Failure.setup }
-    return try client(code)
+    return try CloudAudio(code: code)
   }
 
   static func connect(_ code: String) async throws -> [String: [String]] {
-    let languages = try await client(code).refresh()
+    let languages = try await CloudAudio(code: code).sources()
     let values: [String: Any] = [
       kSecValueData as String: Data(code.utf8),
       kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,

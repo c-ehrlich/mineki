@@ -2,7 +2,8 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 
 const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env;
 const bucket = "mineki-word-audio";
@@ -44,7 +45,7 @@ async function deploy(keyFile) {
 
 async function upload(dir, name) {
   const data = await readFile(dir + "/" + name);
-  if (name !== "index.sqlite" && digest(data) !== name) throw Error("Corrupt pack " + name);
+  if (name !== "lookup.json" && digest(data) !== name) throw Error("Corrupt pack " + name);
   for (let attempt = 0; ; attempt++) {
     try {
       await api("/r2/buckets/" + bucket + "/objects/v1/" + name, "PUT", data);
@@ -71,15 +72,23 @@ switch (action) {
     break;
   }
   case "publish": {
-    const verifier = fileURLToPath(new URL("verify.py", import.meta.url));
-    const { packs, languages } = JSON.parse(execFileSync("python3", [verifier, path + "/index.sqlite"]));
-    const files = await api("/r2/buckets/" + bucket + "/objects?per_page=1000&prefix=v1%2F");
-    const sizes = new Map(files.map(object => [object.key, Number(object.size)]));
-    for (const [name, size] of Object.entries(packs)) {
-      if (sizes.get("v1/" + name) !== size) throw Error("Missing or incomplete pack " + name);
+    const compiler = fileURLToPath(new URL("lookup.py", import.meta.url));
+    const dir = await mkdtemp(tmpdir() + "/mineki-lookup-");
+    try {
+      const inventory = execFileSync("python3", ["-B", compiler, path + "/index.sqlite", dir]);
+      const { packs, languages, files } = JSON.parse(inventory);
+      const objects = await api("/r2/buckets/" + bucket + "/objects?per_page=1000&prefix=v1%2F");
+      const sizes = new Map(objects.map(object => [object.key, Number(object.size)]));
+      for (const [name, size] of Object.entries(packs)) {
+        if (sizes.get("v1/" + name) !== size) throw Error("Missing or incomplete pack " + name);
+      }
+      console.log("Verified all referenced packs", languages);
+      await Promise.all(files.map(name => upload(dir, name)));
+      // Switch all reads at once, only after every immutable object is available.
+      await upload(dir, "lookup.json");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
-    console.log("Verified all referenced packs", languages);
-    await upload(path, "index.sqlite");
     break;
   }
   default: throw Error("Expected create | worker KEY_FILE | packs DIRECTORY | publish DIRECTORY");
