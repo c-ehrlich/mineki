@@ -183,11 +183,12 @@ final class LocalCard {
   }
 
   @MainActor
+  @discardableResult
   static func save(
     _ draft: CardDraft, finishing: Bool, replacing previous: LocalCard?,
     sources: [String] = [], export: Data? = nil, clearing recovery: EditorRecovery? = nil,
     in context: ModelContext
-  ) throws {
+  ) throws -> LocalCard {
     guard draft.hasContent, !finishing || !draft.term.isEmpty else {
       throw CocoaError(.validationMissingMandatoryProperty)
     }
@@ -219,5 +220,6 @@ final class LocalCard {
       context.rollback()
       throw error
     }
+    return card
   }
 }

@@ -8,7 +8,25 @@ struct AudioSources: DynamicProperty {
   @AppStorage("audio.ja") var japanese = ""
   @AppStorage("audio.en") var english = ""
 
+  @AppStorage("audio.cloud.enabled") var cloud = false
+  @AppStorage("audio.cloud.th.order") var cloudThai = CloudSourceOrder()
+  @AppStorage("audio.cloud.ja.order") var cloudJapanese = CloudSourceOrder()
+  @AppStorage("audio.cloud.en.order") var cloudEnglish = CloudSourceOrder()
+  var hasThai: Bool { cloud && !cloudThai.rows.isEmpty }
+  var hasJapanese: Bool { cloud && !cloudJapanese.rows.isEmpty }
+  var hasEnglish: Bool { cloud && !cloudEnglish.rows.isEmpty }
+
+  func apply(_ catalog: [String: [String]]) {
+    cloudThai = cloudThai.refreshed(with: catalog["th"] ?? [])
+    cloudJapanese = cloudJapanese.refreshed(with: catalog["ja"] ?? [])
+    cloudEnglish = cloudEnglish.refreshed(with: catalog["en"] ?? [])
+    cloud = true
+  }
+
   func ids(for language: StudyLanguage) -> [String] {
+    if language == .thai && hasThai { return cloudThai.enabledIDs }
+    if language == .japanese && hasJapanese { return cloudJapanese.enabledIDs }
+    if language == .english && hasEnglish { return cloudEnglish.enabledIDs }
     let value =
       switch language {
       case .thai: thai
@@ -32,6 +50,10 @@ struct WordAudioView: View {
   @State private var version: String?
   @State private var checkError: String?
 
+  @State private var setupCode = ""
+  @State private var updating = false
+  @State private var cloudError: String?
+
   private var automatic: URL? { AnkiDiscovery.audioEndpoint(for: session.endpoint) }
   private var hasServer: Bool {
     automatic != nil || !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -45,6 +67,73 @@ struct WordAudioView: View {
 
   var body: some View {
     Form {
+      Section {
+        if sources.cloud {
+          Label("Connected", systemImage: "checkmark.icloud")
+          Button("Disconnect", role: .destructive) {
+            do {
+              try CloudAudioSettings.disconnect()
+              sources.cloud = false
+              cloudError = nil
+            } catch { cloudError = error.localizedDescription }
+          }
+        } else {
+          SecureField("Setup code", text: $setupCode)
+          Button("Connect") { updating = true }
+            .disabled(setupCode.isEmpty)
+        }
+        if updating {
+          HStack {
+            ProgressView()
+            Text("Connecting…")
+          }
+        }
+      } header: {
+        Text("Cloud Audio")
+      } footer: {
+        if let cloudError {
+          Label(cloudError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        } else if sources.cloud {
+          Text(
+            "Mineki sends the word, reading and source order to your private server and saves the matching recording on this iPhone."
+          )
+        } else {
+          Text(
+            "Connect a private server for Thai, Japanese and English. Mineki sends each word and its reading to look up a recording."
+          )
+        }
+      }
+      .disabled(syncing || checking || updating)
+      Section {
+        if sources.hasThai {
+          CloudSourceList(language: "Thai", order: sources.$cloudThai)
+        } else {
+          sourceField("Thai", sources.$thai)
+        }
+        if sources.hasJapanese {
+          CloudSourceList(language: "Japanese", order: sources.$cloudJapanese)
+        } else {
+          sourceField("Japanese", sources.$japanese)
+        }
+        if sources.hasEnglish {
+          CloudSourceList(language: "English", order: sources.$cloudEnglish)
+        } else {
+          sourceField("English", sources.$english)
+        }
+      } header: {
+        Text("Sources for New Cards")
+      } footer: {
+        if sources.cloud {
+          Text(
+            "Tap a language to choose recordings. Mineki tries enabled sources in order until it finds a match."
+          )
+        } else {
+          Text(
+            "Enter installed source IDs in order, like paiboon or jpod,nhk16. Leave blank to skip a language. Map Word Audio to an Anki field to fetch clips automatically during Anki sync."
+          )
+        }
+      }
+      .disabled(syncing || updating)
       Section {
         TextField(
           automatic?.absoluteString ?? "https://desktop.example.ts.net:8443", text: $address
@@ -74,19 +163,7 @@ struct WordAudioView: View {
           )
         }
       }
-      .disabled(syncing || checking)
-      Section {
-        sourceField("Thai", sources.$thai)
-        sourceField("Japanese", sources.$japanese)
-        sourceField("English", sources.$english)
-      } header: {
-        Text("Sources for New Cards")
-      } footer: {
-        Text(
-          "Enter installed source IDs in order, like forvo or jpod,nhk16. Leave blank to skip a language. Map Word Audio to an Anki field to fetch clips automatically during Anki sync."
-        )
-      }
-      .disabled(syncing)
+      .disabled(syncing || checking || updating)
       Section {
         LabeledContent("Waiting", value: "\(outstanding.filter { $0.wordAudioIssue == nil }.count)")
         LabeledContent("Downloaded", value: "\(cards.filter { $0.wordAudioFormat != nil }.count)")
@@ -102,7 +179,8 @@ struct WordAudioView: View {
             Label("Sync Word Audio", systemImage: "arrow.triangle.2.circlepath")
           }
         }
-        .disabled(checking || syncing || outstanding.isEmpty || !hasServer)
+        .disabled(
+          checking || syncing || updating || outstanding.isEmpty || (!hasServer && !sources.cloud))
       } footer: {
         Text(
           "Downloads missing clips to this iPhone, including previous misses. This leaves queued and delivered Anki notes unchanged."
@@ -120,6 +198,25 @@ struct WordAudioView: View {
     .textInputAutocapitalization(.never).autocorrectionDisabled()
     .navigationTitle("Word Audio")
     .navigationBarTitleDisplayMode(.inline)
+    .task {
+      // Pick up new sources on entry without resetting saved choices while offline.
+      guard sources.cloud, let client = try? CloudAudioSettings.load(),
+        let catalog = try? await client.sources(), !Task.isCancelled, sources.cloud
+      else { return }
+      sources.apply(catalog)
+    }
+    .task(id: updating) {
+      guard updating else { return }
+      defer { updating = false }
+      cloudError = nil
+      do {
+        let catalog = try await CloudAudioSettings.connect(setupCode)
+        setupCode = ""
+        sources.apply(catalog)
+      } catch {
+        if !Task.isCancelled { cloudError = error.localizedDescription }
+      }
+    }
     .task(id: checking) {
       guard checking else { return }
       defer { checking = false }
@@ -135,8 +232,13 @@ struct WordAudioView: View {
       guard syncing else { return }
       defer { syncing = false }
       do {
-        let server = try server()
-        try await Self.sync(outstanding, in: context) { try await server.fetch($0) }
+        // Finish cloud requests even when a desktop is unavailable.
+        let cloudCards = outstanding.filter { $0.audioRequest.map(CloudAudio.handles) == true }
+        try await Self.sync(cloudCards, in: context) {
+          try await CloudAudioSettings.load().fetch($0)
+        }
+        let desktopCards = outstanding.filter { $0.audioRequest.map(CloudAudio.handles) == false }
+        try await Self.sync(desktopCards, in: context) { try await server().fetch($0) }
       } catch {
         if !Task.isCancelled { self.error = error.localizedDescription }
       }

@@ -287,7 +287,29 @@ Your recording takes precedence over automatic lookup for this card.
 It goes to Anki only when the language's fields include `{{ word_audio }}`. Removing
 it before saving brings back the previous automatic audio preference.
 
-### Word audio at sync
+### Cloud word audio
+
+Open **Settings → Word Audio** and paste your private Mineki setup code.
+Tap **Connect**. Mineki loads the list of sources and refreshes it when you
+open Word Audio. Tap Thai, Japanese or English to enable sources and drag them into
+priority order. Mineki uses the first source with a matching word and reading.
+Turn off all sources to skip a language. The importer supports Paiboon ThaiDict,
+seven Japanese collections, US English from Wikimedia Commons and custom MP3
+collections. [Build and deploy a private server](Tools/CloudAudio/README.md).
+
+**Add Card** sends the headword, language, optional reading and source order
+to your private Worker. It returns the matching MP3 in the same request. The
+Library saves the recording even when desktop Anki is closed. **Sync Word Audio**
+retries missing clips. To include a recording in Anki, map **Word Audio**
+to a field. Anki note delivery still uses AnkiConnect. Your own recordings
+take priority, and queued notes keep the source IDs they were saved with.
+
+[Cloud setup](docs/screenshots/cloud-audio/setup.png) ·
+[Connected sources](docs/screenshots/cloud-audio/connected.png) ·
+[Thai audio](docs/screenshots/cloud-audio/thai.png) ·
+[Source priority](docs/screenshots/cloud-audio/priority.png)
+
+### Desktop word audio at sync
 
 1. Install [Local Audio Server for Yomichan](https://ankiweb.net/shared/info/1045800357)
    in desktop Anki. Follow the [add-on setup](https://github.com/yomidevs/local-audio-yomichan)
@@ -394,8 +416,8 @@ isolated local servers using Python 3. Linux also needs SQLite development
 and zlib headers (`libsqlite3-dev` and `zlib1g-dev` on Debian).
 
 The package implements note composition, SQLite storage, shared media,
-AnkiConnect discovery and delivery. WordAudio provides the desktop lookup
-client and a resolver for delivery. The Dictionaries module imports Yomitan v3 text
+AnkiConnect discovery and delivery. WordAudio supports the desktop add-on and, on Apple
+platforms, a private cloud catalog with on-device lookup. The Dictionaries module imports Yomitan v3 text
 entries and form links for local lookup. The share extension is still to come.
 
 ## Modules
@@ -410,7 +432,7 @@ worker or contacting the laptop.
 | [Deinflection](Sources/Deinflection) | Generate Japanese dictionary candidates with grammatical tags and inflection steps | Foundation |
 | [Dictionaries](Sources/Dictionaries) | Index Yomitan v3 dictionaries and look up English, Thai and Japanese terms locally | MinekiCore, MinekiDeinflection, SQLite, ZIPFoundation, optional NaturalLanguage |
 | [Composer](Sources/Composer) | Map definitions into editable Anki fields | MinekiCore, Dictionaries |
-| [WordAudio](Sources/WordAudio) | Resolve pronunciations from the desktop add-on during sync | MinekiCore |
+| [WordAudio](Sources/WordAudio) | Resolve pronunciations from the desktop add-on or a private cloud catalog | MinekiCore, CSQLite |
 | [Recording](Sources/Recording) | Record, finish or cancel a microphone clip | MinekiCore |
 | [Outbox](Sources/Outbox) | Persist notes, media, delivery state, settings and cached metadata | MinekiCore, system SQLite |
 | [AnkiConnect](Sources/AnkiConnect) | Talk to desktop Anki and upload completed notes and files | MinekiCore |
