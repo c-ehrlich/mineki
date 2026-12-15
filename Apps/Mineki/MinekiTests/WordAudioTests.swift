@@ -9,28 +9,29 @@ import WordAudio
 
 @MainActor
 struct WordAudioTests {
-  @Test func audioUsesOnlyTheConnectedTailscaleHostUnlessOverridden() throws {
-    let host = "study-mac.example.ts.net"
-    for suffix in ["", ":8765", ":9000/anki"] {
-      let anki = try #require(URL(string: "https://\(host)\(suffix)"))
-      #expect(AnkiDiscovery.audioEndpoint(for: anki)?.absoluteString == "https://\(host):8443")
-      _ = try DesktopPronunciation.server(address: "  ", ankiEndpoint: anki)
-      #expect(throws: LocalAudioServer.Failure.invalidEndpoint) {
-        try DesktopPronunciation.server(address: "http://other.example", ankiEndpoint: anki)
-      }
+  @Test func onlyCloudSourcesCanBeRetriedAndOldRequestsCanBeReassigned() async throws {
+    let db = try ModelContainer(
+      for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let context = db.mainContext
+    let legacy = try LocalCard.save(
+      CardDraft(word: "เก่า"), finishing: true, replacing: nil,
+      sources: ["paiboon"], in: context)
+    let mixed = try LocalCard.save(
+      CardDraft(word: "น้ำ"), finishing: true, replacing: nil,
+      sources: ["cloud:paiboon", "other"], in: context)
+    #expect(legacy.audioRequest != nil && legacy.cloudRequest == nil)
+    #expect(mixed.cloudRequest == nil)
+    try await WordAudioView.sync([legacy, mixed], in: context) { _ in
+      Issue.record("Unexpected lookup for an old source")
+      return nil
     }
-    for address in [
-      "http://127.0.0.1:8765", "https://\(host):8443", "https://\(host).example.org",
-      "https://other.example.org",
-    ] {
-      let anki = try #require(URL(string: address))
-      #expect(AnkiDiscovery.audioEndpoint(for: anki) == nil)
-      #expect(throws: LocalAudioServer.Failure.invalidEndpoint) {
-        try DesktopPronunciation.server(address: "", ankiEndpoint: anki)
-      }
+    try legacy.requestWordAudio(from: ["cloud:paiboon"], in: context)
+    try await WordAudioView.sync([legacy], in: context) { request in
+      #expect(CloudAudio.handles(request))
+      return .init(data: Data([4]), format: .mp3)
     }
-    _ = try DesktopPronunciation.server(
-      address: " https://audio.example.org:9443 ", ankiEndpoint: nil)
+    #expect(legacy.wordAudio == Data([4]))
+    #expect(legacy.audioRequest == nil)
   }
 
   @Test func refreshingTheListRetainsDisabledSourcesAndCustomOrder() {
@@ -98,7 +99,7 @@ struct WordAudioTests {
 
   @Test func availabilitySeparatesMissesFromFailedChecks() async throws {
     let request = try #require(CardDraft(word: "แมว").audioRequest(from: ["cloud:paiboon"]))
-    func check(_ result: Result<LocalAudioServer.Clip?, Error>) async -> WordAudioAvailability? {
+    func check(_ result: Result<CloudAudio.Clip?, Error>) async -> WordAudioAvailability? {
       await WordAudioAvailability.check(request) {
         #expect($0 == request)
         return try result.get()
@@ -108,11 +109,9 @@ struct WordAudioTests {
       await check(.success(.init(data: Data([1]), format: .mp3)))
         == .found(DownloadedWord(request: request, data: Data([1]), format: .mp3)))
     #expect(await check(.success(nil)) == .missing)
-    #expect(await check(.failure(LocalAudioServer.Failure.unsupportedFormat)) == .unsupported)
     #expect(await check(.failure(CloudAudio.Failure.unauthorized)) == .disconnected)
     #expect(await check(.failure(CloudAudio.Failure.setup)) == .disconnected)
     #expect(await check(.failure(CloudAudio.Failure.clip)) == .unknown)
-    #expect(await check(.failure(LocalAudioServer.Failure.unreachable)) == .unknown)
     #expect(await check(.failure(URLError(.notConnectedToInternet))) == .unknown)
     let stale = Task {
       await WordAudioAvailability.check(request) { _ in
@@ -171,7 +170,7 @@ struct WordAudioTests {
     }
     let card = try LocalCard.save(
       CardDraft(word: "แมว"), finishing: true, replacing: nil,
-      sources: ["test"], in: context)
+      sources: ["cloud:test"], in: context)
     let request = try #require(card.audioRequest)
     let editor = capture.start(request, fetch: fetch)
     capture.finish(card, in: context, fetch: fetch)
@@ -183,9 +182,9 @@ struct WordAudioTests {
     #expect(card.audioRequest == nil)
     let changed = try LocalCard.save(
       CardDraft(word: "แมว"), finishing: true, replacing: nil,
-      sources: ["test"], in: context)
+      sources: ["cloud:test"], in: context)
     capture.finish(changed, in: context, fetch: fetch)
-    try changed.requestWordAudio(from: ["another"], in: context)
+    try changed.requestWordAudio(from: ["cloud:another"], in: context)
     await changed.audioCapture?.value
     #expect(changed.wordAudio == nil)
     capture.finish(changed, in: context) { _ in throw URLError(.notConnectedToInternet) }
@@ -198,11 +197,13 @@ struct WordAudioTests {
       for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     let context = container.mainContext
     var draft = CardDraft(word: "แมว", recording: Data([1]))
-    try LocalCard.save(draft, finishing: false, replacing: nil, sources: ["forvo"], in: context)
+    try LocalCard.save(
+      draft, finishing: false, replacing: nil, sources: ["cloud:forvo"], in: context)
     let saved = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
     #expect(saved.audioRequest == nil)
     draft.wantsWordAudio = false
-    try LocalCard.save(draft, finishing: true, replacing: saved, sources: ["forvo"], in: context)
+    try LocalCard.save(
+      draft, finishing: true, replacing: saved, sources: ["cloud:forvo"], in: context)
     #expect(saved.audioRequest == nil)
     #expect(saved.recording == Data([1]))
     try LocalCard.save(CardDraft(word: "test"), finishing: true, replacing: nil, in: context)
@@ -217,11 +218,11 @@ struct WordAudioTests {
     let card = try #require(try context.fetch(FetchDescriptor<LocalCard>()).first)
     let date = card.updatedAt
     #expect(card.audioRequest == nil)
-    try card.requestWordAudio(from: ["forvo"], in: context)
+    try card.requestWordAudio(from: ["cloud:forvo"], in: context)
     #expect(card.audioRequest != nil)
     card.wordAudioIssue = .noMatch
-    try card.requestWordAudio(from: ["thai"], in: context)
-    #expect(card.wordAudioSources == ["thai"])
+    try card.requestWordAudio(from: ["cloud:thai"], in: context)
+    #expect(card.wordAudioSources == ["cloud:thai"])
     #expect(card.wordAudioIssue == nil)
     try card.requestWordAudio(from: [], in: context)
     #expect(card.audioRequest == nil)
@@ -237,24 +238,23 @@ struct WordAudioTests {
     do {
       let container = try ModelContainer(for: LocalCard.self, configurations: config)
       let context = container.mainContext
-      for term in ["แมว", "น้ำ", "หวาน", "กิน"] {
+      for term in ["แมว", "น้ำ", "กิน"] {
         try LocalCard.save(
           CardDraft(word: term, recording: Data([1])), finishing: true, replacing: nil,
-          sources: ["th", "forvo"], in: context)
+          sources: ["cloud:paiboon", "cloud:forvo"], in: context)
       }
       let cards = try context.fetch(FetchDescriptor<LocalCard>())
-      let order = try ["แมว", "น้ำ", "หวาน", "กิน"].map { term in
+      let order = try ["แมว", "น้ำ", "กิน"].map { term in
         try #require(cards.first { $0.word == term })
       }
       do {
         try await WordAudioView.sync(order, in: context) { request in
           guard case .automatic(let query) = request else { throw CocoaError(.coderInvalidValue) }
-          #expect(query.sourceIDs == ["th", "forvo"])
+          #expect(query.sourceIDs == ["cloud:paiboon", "cloud:forvo"])
           #expect(query.language == .thai)
           switch query.word.expression {
           case "แมว": return .init(data: Data([2]), format: .mp3)
           case "น้ำ": return nil
-          case "หวาน": throw LocalAudioServer.Failure.unsupportedFormat
           default: throw URLError(.notConnectedToInternet)
           }
         }
@@ -270,13 +270,12 @@ struct WordAudioTests {
     #expect(ready.wordAudioFormat == "mp3")
     #expect(ready.audioRequest == nil)
     #expect(cards.filter { $0.wordAudioIssue == .noMatch }.map(\.word) == ["น้ำ"])
-    #expect(cards.filter { $0.wordAudioIssue == .unsupported }.map(\.word) == ["หวาน"])
     var retries = 0
     try await WordAudioView.sync(cards, in: context) { _ in
       retries += 1
       return .init(data: Data([3]), format: .m4a)
     }
-    #expect(retries == 3)
+    #expect(retries == 2)
     #expect(
       cards.allSatisfy {
         $0.audioRequest == nil && $0.wordAudioIssue == nil && $0.recording == Data([1])

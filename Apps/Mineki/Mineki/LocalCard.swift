@@ -2,6 +2,7 @@ import Dictionaries
 import Foundation
 import MinekiCore
 import SwiftData
+import WordAudio
 
 enum StudyLanguage: String, CaseIterable, Codable {
   case thai = "Thai"
@@ -136,15 +137,15 @@ struct CardDraft: Equatable {
   }
 }
 
-/// A finished card can carry a frozen export until SQLite acknowledges its delivery ID.
+/// The Library keeps the destination selected when a card enters the queue.
 @Model
 final class LocalCard {
-  // Mobile captures never enter the desktop outbox. Snapshot the route at capture.
   var mobileID: UUID?
   var mobileDestination: Data?
   var mobileAttempt: UUID?
   var mobileAdded = false
   var mobileDuplicate = false
+  // Retain previous delivery records for store compatibility and to prevent replay.
   var pendingExport: Data?
   var ankiID: UUID?
   var ankiAudioField: String?
@@ -178,19 +179,22 @@ final class LocalCard {
   }
 
   var wordAudioStatus: String {
-    switch wordAudioIssue {
+    if audioRequest != nil && cloudRequest == nil { return "Choose new sources" }
+    return switch wordAudioIssue {
     case .noMatch: "No match"
     case .unsupported: "Needs MP3 or M4A"
     case nil: "Waiting for sync"
     }
   }
 
-  var audioRequest: WordAudioRequest? {
-    wordAudioFormat == nil ? savedAudioRequest : nil
+  // Old source IDs are scoped to another collection. Never forward them to Cloud Audio.
+  var cloudRequest: WordAudioRequest? {
+    guard let request = audioRequest, CloudAudio.handles(request) else { return nil }
+    return request
   }
 
-  var savedAudioRequest: WordAudioRequest? {
-    guard !isDraft, let sources = wordAudioSources,
+  var audioRequest: WordAudioRequest? {
+    guard !isDraft, wordAudioFormat == nil, let sources = wordAudioSources,
       let language = StudyLanguage(rawValue: language)
     else { return nil }
     let profile = LanguageProfile(
@@ -202,6 +206,8 @@ final class LocalCard {
   @MainActor
   func requestWordAudio(from sources: [String], in context: ModelContext) throws {
     guard !isDraft, wordAudioFormat == nil else { return }
+    audioCapture?.cancel()
+    audioCapture = nil
     wantsWordAudio = !sources.isEmpty
     wordAudioSources = sources.isEmpty ? nil : sources
     wordAudioIssue = nil
@@ -233,14 +239,16 @@ final class LocalCard {
   @discardableResult
   static func save(
     _ draft: CardDraft, finishing: Bool, replacing previous: LocalCard?,
-    sources: [String] = [], export: Data? = nil, mobile: MobileDestination? = nil,
+    sources: [String] = [], mobile: MobileDestination? = nil,
     clearing recovery: EditorRecovery? = nil,
     in context: ModelContext
   ) throws -> LocalCard {
     guard draft.hasContent, !finishing || !draft.term.isEmpty else {
       throw CocoaError(.validationMissingMandatoryProperty)
     }
-    guard previous?.mobileID == nil, mobile == nil || export == nil else {
+    guard previous == nil || previous?.isDraft == true, previous?.mobileID == nil,
+      previous?.pendingExport == nil, previous?.ankiID == nil
+    else {
       throw MobileFailure.route
     }
     let destination = try finishing ? mobile.map { try JSONEncoder().encode($0) } : nil
@@ -253,7 +261,6 @@ final class LocalCard {
     if let recovery { context.delete(recovery) }
     card.updatedAt = Date()
     card.isDraft = !finishing
-    card.pendingExport = finishing ? export : nil
     if let destination {
       card.mobileID = UUID()
       card.mobileDestination = destination

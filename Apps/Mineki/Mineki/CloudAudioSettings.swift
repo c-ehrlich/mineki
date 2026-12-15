@@ -2,7 +2,7 @@ import Foundation
 import Security
 import WordAudio
 
-/// Keep the read key separate from desktop Anki and Cloudflare deployment credentials.
+/// Keep the read key separate from Cloudflare deployment credentials.
 enum CloudAudioSettings {
   private static var item: [String: Any] {
     [

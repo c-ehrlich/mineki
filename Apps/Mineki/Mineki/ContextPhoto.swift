@@ -211,8 +211,8 @@ struct ContextPhoto: View {
     let size = image.size
     guard size.width > 0, size.height > 0 else { return nil }
     var smallest: Data?
-    // Keep the full size while lowering quality, then shrink. Photos stay small
-    // enough to upload quickly over a Tailscale relay.
+    // Keep the full size while lowering quality, then shrink. Limit the bytes
+    // stored in the Library and transferred to AnkiMobile.
     for side in sides {
       let scale = min(image.scale, CGFloat(side) / max(size.width, size.height))
       let bounds = CGRect(

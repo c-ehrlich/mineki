@@ -5,7 +5,6 @@ import MinekiCore
 enum MobileFailure: LocalizedError {
   case route, unavailable
   case missingAudio(String)
-  case invalidField(String)
   case interrupted
 
   var errorDescription: String? {
@@ -15,7 +14,6 @@ enum MobileFailure: LocalizedError {
     case .unavailable: "Couldn’t open AnkiMobile. Install it on this iPhone and try again."
     case .missingAudio(let word):
       "Word audio for “\(word)” is missing. Sync Word Audio or cancel the request on the card."
-    case .invalidField(let field): "Give \(field) its own field in AnkiMobile."
     case .interrupted: "The card changed during preparation. Start the batch again."
     }
   }
@@ -53,31 +51,6 @@ struct MobileDestination: Codable, Equatable {
     else { throw MobileFailure.route }
   }
 
-  init() {}
-
-  init(copying preset: MiningPreset) throws {
-    deck = preset.deck
-    noteType = preset.noteType
-    word = ""
-    definition = ""
-    var seen = Set<FieldTemplate.Token>()
-    for (field, template) in preset.templates where !template.isEmpty {
-      guard let token = FieldTemplate.mapping(template), seen.insert(token).inserted else {
-        throw MobileFailure.invalidField(field)
-      }
-      switch token {
-      case .word: word = field
-      case .definition: definition = field
-      case .reading: reading = field
-      case .sentence: sentence = field
-      case .translation: translation = field
-      case .photo: photo = field
-      case .wordAudio: wordAudio = field
-      case .sentenceAudio: sentenceAudio = field
-      }
-    }
-    try validate()
-  }
 }
 
 struct MobileNote {

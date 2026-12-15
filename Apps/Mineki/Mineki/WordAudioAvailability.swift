@@ -12,11 +12,11 @@ struct DownloadedWord: Codable, Equatable {
 
 enum WordAudioAvailability: Equatable {
   case found(DownloadedWord)
-  case missing, unsupported, disconnected, unknown
+  case missing, disconnected, unknown
 
   @MainActor static func check(
     _ request: WordAudioRequest,
-    fetch: (WordAudioRequest) async throws -> LocalAudioServer.Clip?
+    fetch: (WordAudioRequest) async throws -> CloudAudio.Clip?
   ) async -> Self? {
     let result: Self
     do {
@@ -25,8 +25,6 @@ enum WordAudioAvailability: Equatable {
       } else {
         result = .missing
       }
-    } catch LocalAudioServer.Failure.unsupportedFormat {
-      result = .unsupported
     } catch CloudAudio.Failure.unauthorized, CloudAudio.Failure.setup {
       result = .disconnected
     } catch {
@@ -40,16 +38,11 @@ enum WordAudioAvailability: Equatable {
 /// debounce fires starts it immediately, without keeping the editor open.
 @MainActor
 final class WordAudioCapture {
-  typealias Fetch = @MainActor (WordAudioRequest) async throws -> LocalAudioServer.Clip?
+  typealias Fetch = @MainActor (WordAudioRequest) async throws -> CloudAudio.Clip?
   private var current: (request: WordAudioRequest, task: Task<WordAudioAvailability?, Never>)?
 
-  static func fetcher(ankiEndpoint: URL?) -> Fetch {
-    let address = UserDefaults.standard.string(forKey: "audio.endpoint") ?? ""
-    return { request in
-      if CloudAudio.handles(request) { return try await CloudAudioSettings.load().fetch(request) }
-      return try await DesktopPronunciation.server(address: address, ankiEndpoint: ankiEndpoint)
-        .fetch(request)
-    }
+  static func fetch(_ request: WordAudioRequest) async throws -> CloudAudio.Clip? {
+    try await CloudAudioSettings.load().fetch(request)
   }
 
   func cancel() {
@@ -68,20 +61,21 @@ final class WordAudioCapture {
   }
 
   func finish(_ card: LocalCard, in context: ModelContext, fetch: @escaping Fetch) {
-    guard let request = card.audioRequest else { return }
+    guard let request = card.cloudRequest else { return }
     let download = start(request, fetch: fetch)
     current = nil
     card.audioCapture = Task {
-      defer { card.audioCapture = nil }
+      defer { if !Task.isCancelled { card.audioCapture = nil } }
       let result = await download.value
-      guard card.modelContext != nil, card.audioRequest == request else { return }
+      guard !Task.isCancelled, card.modelContext != nil, card.cloudRequest == request else {
+        return
+      }
       switch result {
       case .found(let clip):
         card.wordAudio = clip.data
         card.wordAudioFormat = clip.format.rawValue
         card.wordAudioIssue = nil
       case .missing: card.wordAudioIssue = .noMatch
-      case .unsupported: card.wordAudioIssue = .unsupported
       default: return  // Leave offline captures pending for Sync Word Audio.
       }
       do { try context.save() } catch { context.rollback() }
@@ -111,8 +105,6 @@ struct WordAudioToggle: View {
       line("Audio downloaded", "checkmark.circle.fill", .green)
     case .missing:
       line("No audio for this word", "speaker.slash", .secondary)
-    case .unsupported:
-      line("Audio needs MP3 or M4A", "speaker.slash", .secondary)
     case .disconnected:
       line("Reconnect in Settings → Word Audio", "exclamationmark.triangle", .orange)
     case .unknown:
