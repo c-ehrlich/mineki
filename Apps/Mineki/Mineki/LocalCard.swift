@@ -89,7 +89,13 @@ struct CardDraft: Equatable {
   var photo: Data?
   var recording: Data?
   var pronunciation: Data?
+  var download: DownloadedWord?
   var wantsWordAudio = true
+
+  func downloadedWord(from sources: [String]) -> DownloadedWord? {
+    guard let download, download.request == audioRequest(from: sources) else { return nil }
+    return download
+  }
 
   var term: String { word.trimmingCharacters(in: .whitespacesAndNewlines) }
   /// The search text stays editable. The first checked entry determines the
@@ -161,6 +167,8 @@ final class LocalCard {
   var wordAudioIssue: AudioIssue?
   @Attribute(.externalStorage) var wordAudio: Data?
   var wordAudioFormat: String?
+  var draftAudioRequest: Data?
+  @Transient var audioCapture: Task<Void, Never>?
 
   init() {}
 
@@ -178,7 +186,11 @@ final class LocalCard {
   }
 
   var audioRequest: WordAudioRequest? {
-    guard !isDraft, wordAudioFormat == nil, let sources = wordAudioSources,
+    wordAudioFormat == nil ? savedAudioRequest : nil
+  }
+
+  var savedAudioRequest: WordAudioRequest? {
+    guard !isDraft, let sources = wordAudioSources,
       let language = StudyLanguage(rawValue: language)
     else { return nil }
     let profile = LanguageProfile(
@@ -202,12 +214,19 @@ final class LocalCard {
   var content: CardDraft {
     let lines = selectedLines.flatMap { try? JSONDecoder().decode([MeaningLine].self, from: $0) }
     let legacy = word.isEmpty && selected.isEmpty ? nil : selected.map(MeaningLine.saved)
-    return CardDraft(
+    var draft = CardDraft(
       language: StudyLanguage(rawValue: language) ?? .thai, word: word, sentence: sentence,
       translation: translation, choices: DefinitionChoices(saved: lines ?? legacy),
       meaning: meaning, photo: photo,
-      recording: recording, pronunciation: isDraft ? wordAudio : nil,
+      recording: recording, pronunciation: isDraft && draftAudioRequest == nil ? wordAudio : nil,
       wantsWordAudio: wantsWordAudio)
+    if isDraft, let draftAudioRequest, let wordAudio,
+      let format = wordAudioFormat.flatMap(AudioFile.Format.init(rawValue:)),
+      let request = try? JSONDecoder().decode(WordAudioRequest.self, from: draftAudioRequest)
+    {
+      draft.download = DownloadedWord(request: request, data: wordAudio, format: format)
+    }
+    return draft
   }
 
   @MainActor
@@ -226,6 +245,8 @@ final class LocalCard {
     }
     let destination = try finishing ? mobile.map { try JSONEncoder().encode($0) } : nil
     let lines = try draft.choices.selection.map { try JSONEncoder().encode($0) }
+    let clip = draft.downloadedWord(from: sources)
+    let draftRequest = try finishing ? nil : clip.map { try JSONEncoder().encode($0.request) }
     let card = previous ?? LocalCard()
     if previous == nil { context.insert(card) }
     // Commit the saved card and retirement of the checkpoint atomically.
@@ -248,11 +269,13 @@ final class LocalCard {
     card.meaning = draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines)
     card.photo = draft.photo
     card.recording = draft.recording
-    card.wordAudio = draft.pronunciation
-    card.wordAudioFormat = draft.pronunciation == nil ? nil : "m4a"
+    card.wordAudio = draft.pronunciation ?? clip?.data
+    card.wordAudioFormat = draft.pronunciation == nil ? clip?.format.rawValue : "m4a"
+    card.draftAudioRequest = draftRequest
+    card.wordAudioIssue = nil
     card.wantsWordAudio = draft.wantsWordAudio
     card.wordAudioSources =
-      finishing && draft.pronunciation == nil && draft.wantsWordAudio && !sources.isEmpty
+      finishing && card.wordAudio == nil && draft.wantsWordAudio && !sources.isEmpty
       ? sources : nil
     do { try context.save() } catch {
       context.rollback()

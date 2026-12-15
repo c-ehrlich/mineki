@@ -29,6 +29,7 @@ struct MobileDestination: Codable, Equatable {
   var definition = "Back"
   var reading = ""
   var sentence = ""
+  var translation: String?
   var wordAudio = ""
   var sentenceAudio = ""
   var photo = ""
@@ -38,7 +39,8 @@ struct MobileDestination: Codable, Equatable {
   var fields: [(FieldTemplate.Token, String)] {
     [
       (.word, word), (.definition, definition), (.reading, reading), (.sentence, sentence),
-      (.wordAudio, wordAudio), (.sentenceAudio, sentenceAudio), (.photo, photo),
+      (.translation, translation ?? ""), (.wordAudio, wordAudio), (.sentenceAudio, sentenceAudio),
+      (.photo, photo),
     ]
   }
 
@@ -68,6 +70,7 @@ struct MobileDestination: Codable, Equatable {
       case .definition: definition = field
       case .reading: reading = field
       case .sentence: sentence = field
+      case .translation: translation = field
       case .photo: photo = field
       case .wordAudio: wordAudio = field
       case .sentenceAudio: sentenceAudio = field
@@ -82,6 +85,7 @@ struct MobileNote {
   let destination: MobileDestination
   let fields: [String: String]
   let fingerprint: String
+  let files: [String: MobileMediaFile]
 
   static func tag(_ id: UUID) -> String {
     "mineki_" + id.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
@@ -95,9 +99,12 @@ struct MobileNote {
     func text(_ s: String) -> String {
       FieldTemplate.escape(s).split(whereSeparator: \.isNewline).joined(separator: "<br>")
     }
-    func media(_ bytes: Data?, _ mime: String) -> String {
+    var files = [String: MobileMediaFile]()
+    func media(_ bytes: Data?, _ field: String, _ kind: MobileMediaFile.Kind) -> String {
       guard let bytes, !bytes.isEmpty else { return "" }
-      return "data:\(mime);base64," + bytes.base64EncodedString()
+      files[field] = MobileMediaFile(kind: kind, data: bytes)
+      // Preserve fingerprints from the inline-media spike. Never put this in the URL.
+      return "data:\(kind.mime);base64," + bytes.base64EncodedString()
     }
     var mapped = [String: String]()
     var content = [String: String]()
@@ -110,14 +117,15 @@ struct MobileNote {
           separator: "<br>")
       case .reading: value = text(card.reading ?? "")
       case .sentence: value = text(card.sentence)
-      case .photo: value = media(card.photo, "image/jpeg")
-      case .sentenceAudio: value = media(card.recording, "audio/mp4")
+      case .translation: value = text(card.translation ?? "")
+      case .photo: value = media(card.photo, name, .jpg)
+      case .sentenceAudio: value = media(card.recording, name, .m4a)
       case .wordAudio:
         if card.audioRequest != nil { throw MobileFailure.missingAudio(card.word) }
-        value = media(card.wordAudio, card.wordAudioFormat == "mp3" ? "audio/mpeg" : "audio/mp4")
+        value = media(card.wordAudio, name, card.wordAudioFormat == "mp3" ? .mp3 : .m4a)
       }
       if !value.isEmpty {
-        mapped[name] = value
+        if files[name] == nil { mapped[name] = value }
         content[token.rawValue] = value.precomposedStringWithCanonicalMapping
       }
     }
@@ -130,9 +138,10 @@ struct MobileNote {
       .joined()
     if !destination.identity.isEmpty { mapped[destination.identity] = fingerprint }
     fields = mapped
+    self.files = files
   }
 
-  func url(returningTo callback: URL) throws -> URL {
+  func url(returningTo callback: URL, mediaRoot: URL?) throws -> URL {
     var items = [
       "deck": destination.deck, "type": destination.noteType,
       "tags": "mineki " + Self.tag(id), "x-success": callback.absoluteString,
@@ -141,6 +150,10 @@ struct MobileNote {
     // Only add. A dedicated first ID field lets Anki also reject exact repeats.
     if destination.identity.isEmpty { items["dupes"] = "1" }
     for (field, value) in fields { items["fld" + field] = value }
+    for (field, file) in files {
+      guard let mediaRoot else { throw MobileFailure.route }
+      items["fld" + field] = mediaRoot.appending(path: file.name).absoluteString
+    }
     return try Self.url("addnote", items)
   }
 

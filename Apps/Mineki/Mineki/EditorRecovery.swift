@@ -17,6 +17,8 @@ final class EditorRecovery {
   @Attribute(.externalStorage) var recording: Data?
   @Attribute(.externalStorage) var pronunciation: Data?
 
+  @Attribute(.externalStorage) var download: Data?
+
   init() {}
 
   @MainActor
@@ -31,6 +33,7 @@ final class EditorRecovery {
       translation: translation, choices: DefinitionChoices(saved: lines), meaning: meaning,
       photo: photo,
       recording: recording, pronunciation: pronunciation,
+      download: download.flatMap { try? JSONDecoder().decode(DownloadedWord.self, from: $0) },
       wantsWordAudio: wantsWordAudio)
   }
 
@@ -56,6 +59,8 @@ final class EditorRecovery {
     if row.photo != draft.photo { row.photo = draft.photo }
     if row.recording != draft.recording { row.recording = draft.recording }
     if row.pronunciation != draft.pronunciation { row.pronunciation = draft.pronunciation }
+    let clip = try draft.download.map { try JSONEncoder().encode($0) }
+    if row.download != clip { row.download = clip }
     try commit(context)
   }
 

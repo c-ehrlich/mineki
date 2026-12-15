@@ -19,6 +19,9 @@ struct NewCardView: View {
   @State private var preview: AnkiPreview?
   @State private var editing: LocalCard?
   @State private var audio = SentenceAudio()
+  @State private var capture = WordAudioCapture()
+  @State private var audioIssue: WordAudioAvailability?
+
   @Environment(DictionaryLibrary.self) private var dictionaries
   @State private var managing = false
   @State private var showingLookup = false
@@ -54,6 +57,27 @@ struct NewCardView: View {
     var copy = draft
     if let pendingSentence { copy.sentence = pendingSentence }
     return copy
+  }
+
+  private var wordRequest: WordAudioRequest? {
+    guard completedLookup == lookup else { return nil }
+    return draft.audioRequest(from: audioSources.ids(for: draft.language))
+  }
+
+  private var fetchAudio: WordAudioCapture.Fetch {
+    WordAudioCapture.fetcher(ankiEndpoint: anki.endpoint)
+  }
+
+  private func downloadWord() async {
+    capture.cancel()
+    audioIssue = nil
+    guard let request = wordRequest, draft.download?.request != request else { return }
+    draft.download = nil
+    do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+    guard request == wordRequest else { return }
+    let result = await capture.start(request, fetch: fetchAudio).value
+    guard !Task.isCancelled, request == wordRequest else { return }
+    if case .found(let clip) = result { draft.download = clip } else { audioIssue = result }
   }
 
   private var translationRequest: TranslationSource? {
@@ -258,6 +282,7 @@ struct NewCardView: View {
       .onAppear { restoreDraft() }
       .onChange(of: recoveryDraft) { autosave() }
       .onChange(of: language) { update(word: draft.word) }
+      .task(id: wordRequest) { await downloadWord() }
       .task(id: lookup) { await loadDefinitions() }
       .sensoryFeedback(.success, trigger: confirmation) { _, newValue in newValue != nil }
       .task(id: confirmation) {
@@ -364,13 +389,15 @@ struct NewCardView: View {
       SentenceControl(data: $draft.pronunciation, error: $error, audio: audio, mode: .recordWord)
         .disabled(photoBusy)
       if draft.pronunciation == nil && !audioSources.ids(for: language).isEmpty {
+        let clip = draft.download.flatMap { $0.request == wordRequest ? $0 : nil }
         WordAudioToggle(
           isOn: $draft.wantsWordAudio, hasWord: !draft.term.isEmpty,
-          request: completedLookup == lookup
-            ? draft.audioRequest(from: audioSources.ids(for: language)) : nil,
-          ankiEndpoint: anki.endpoint
-        )
-        .disabled(busy)
+          result: clip.map(WordAudioAvailability.found) ?? audioIssue
+        ).disabled(busy)
+        if let clip, !audio.busy {
+          SentenceControl(data: .constant(clip.data), error: $error, audio: audio, mode: .word)
+            .disabled(photoBusy)
+        }
       }
     } footer: {
       if draft.pronunciation != nil {
@@ -533,15 +560,7 @@ struct NewCardView: View {
         draft, finishing: finishing, replacing: editing, sources: sources, export: export,
         mobile: mobile,
         clearing: try EditorRecovery.current(in: context), in: context)
-      if let request = card.audioRequest, CloudAudio.handles(request) {
-        // The library can fetch audio even while the laptop is asleep. A network
-        // interruption leaves this request pending for Sync Word Audio or Anki delivery.
-        Task {
-          try? await WordAudioView.sync([card], in: context) {
-            try await CloudAudioSettings.load().fetch($0)
-          }
-        }
-      }
+      if finishing { capture.finish(card, in: context, fetch: fetchAudio) }
       if export != nil { anki.requestSync(in: context) }
       reset()
       confirmation =

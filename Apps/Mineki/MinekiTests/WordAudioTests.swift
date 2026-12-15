@@ -104,7 +104,9 @@ struct WordAudioTests {
         return try result.get()
       }
     }
-    #expect(await check(.success(.init(data: Data([1]), format: .mp3))) == .found)
+    #expect(
+      await check(.success(.init(data: Data([1]), format: .mp3)))
+        == .found(DownloadedWord(request: request, data: Data([1]), format: .mp3)))
     #expect(await check(.success(nil)) == .missing)
     #expect(await check(.failure(LocalAudioServer.Failure.unsupportedFormat)) == .unsupported)
     #expect(await check(.failure(CloudAudio.Failure.unauthorized)) == .disconnected)
@@ -120,6 +122,75 @@ struct WordAudioTests {
     }
     stale.cancel()
     #expect(await stale.value == nil)
+  }
+
+  @Test func capturedAudioSurvivesRecoveryAndDraftWithoutBecomingAManualRecording() throws {
+    let db = try ModelContainer(
+      for: LocalCard.self, EditorRecovery.self,
+      configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let context = db.mainContext
+    let sources = ["cloud:paiboon", "cloud:forvo"]
+    var draft = CardDraft(word: "แมว")
+    let request = try #require(draft.audioRequest(from: sources))
+    let clip = DownloadedWord(request: request, data: Data([1, 2]), format: .mp3)
+    draft.download = clip
+    try EditorRecovery.write(draft, original: nil, in: context)
+    let restored = try #require(try EditorRecovery.current(in: context)?.draft())
+    #expect(restored.download == clip)
+    let saved = try LocalCard.save(
+      restored, finishing: false, replacing: nil, sources: sources, in: context)
+    var resumed = saved.content
+    #expect(resumed.pronunciation == nil)
+    #expect(resumed.downloadedWord(from: sources) == clip)
+    #expect(resumed.downloadedWord(from: sources.reversed()) == nil)
+    resumed.changeLookup(word: "กิน", language: .thai)
+    #expect(resumed.downloadedWord(from: sources) == nil)
+    resumed.changeLookup(word: "แมว", language: .japanese)
+    #expect(resumed.downloadedWord(from: sources) == nil)
+    resumed = saved.content
+    resumed.wantsWordAudio = false
+    #expect(resumed.downloadedWord(from: sources) == nil)
+    resumed.wantsWordAudio = true
+    resumed.pronunciation = Data([3])
+    #expect(resumed.downloadedWord(from: sources) == nil)
+    try LocalCard.save(
+      saved.content, finishing: true, replacing: saved, sources: sources, in: context)
+    #expect(saved.wordAudio == clip.data && saved.wordAudioFormat == "mp3")
+    #expect(saved.audioRequest == nil)
+  }
+
+  @Test func quickSaveAdoptsOneDownloadAndNeverOverwritesChangedRequests() async throws {
+    let db = try ModelContainer(
+      for: LocalCard.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let context = db.mainContext
+    let capture = WordAudioCapture()
+    var calls = 0
+    let fetch: WordAudioCapture.Fetch = { _ in
+      calls += 1
+      return .init(data: Data([2]), format: .m4a)
+    }
+    let card = try LocalCard.save(
+      CardDraft(word: "แมว"), finishing: true, replacing: nil,
+      sources: ["test"], in: context)
+    let request = try #require(card.audioRequest)
+    let editor = capture.start(request, fetch: fetch)
+    capture.finish(card, in: context, fetch: fetch)
+    capture.cancel()
+    await card.audioCapture?.value
+    #expect(await editor.value != nil)
+    #expect(calls == 1)
+    #expect(card.wordAudio == Data([2]) && card.wordAudioFormat == "m4a")
+    #expect(card.audioRequest == nil)
+    let changed = try LocalCard.save(
+      CardDraft(word: "แมว"), finishing: true, replacing: nil,
+      sources: ["test"], in: context)
+    capture.finish(changed, in: context, fetch: fetch)
+    try changed.requestWordAudio(from: ["another"], in: context)
+    await changed.audioCapture?.value
+    #expect(changed.wordAudio == nil)
+    capture.finish(changed, in: context) { _ in throw URLError(.notConnectedToInternet) }
+    await changed.audioCapture?.value
+    #expect(changed.audioRequest != nil && changed.wordAudioIssue == nil)
   }
 
   @Test func onlyFinishedOptedInCardsRequestAudio() throws {

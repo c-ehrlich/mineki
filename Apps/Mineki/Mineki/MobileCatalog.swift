@@ -129,6 +129,7 @@ extension MobileDestination {
     definition = match("Definition", "Meaning", "Back")
     reading = match("Reading")
     sentence = match("Sentence", "Example Sentence")
+    translation = nil
     wordAudio = ""
     sentenceAudio = ""
     photo = ""

@@ -98,7 +98,8 @@ struct MobileSettingsView: View {
             Button("Queue Thai Samples", systemImage: "plus.square.on.square") {
               do {
                 try Self.samples(
-                  sampleCount, route: route, sources: audioSources.ids(for: .thai), in: context)
+                  sampleCount, route: route, sources: audioSources.ids(for: .thai),
+                  fetch: WordAudioCapture.fetcher(ankiEndpoint: session.endpoint), in: context)
                 notice = "Queued \(sampleCount) samples. Open Library to send them."
               } catch { notice = error.localizedDescription }
             }
@@ -122,7 +123,8 @@ struct MobileSettingsView: View {
     var audioSources = AudioSources()
 
     static func samples(
-      _ count: Int, route: MobileDestination, sources: [String], in context: ModelContext
+      _ count: Int, route: MobileDestination, sources: [String],
+      fetch: @escaping WordAudioCapture.Fetch, in context: ModelContext
     ) throws {
       let run = UUID().uuidString.prefix(6)
       let examples = [
@@ -134,9 +136,10 @@ struct MobileSettingsView: View {
         let number = count == 3 && index == 2 ? 1 : index + 1
         let draft = CardDraft(
           language: .thai, word: word, meaning: "\(meaning) · Mineki test \(run) · \(number)")
-        try LocalCard.save(
+        let card = try LocalCard.save(
           draft, finishing: true, replacing: nil, sources: route.wordAudio.isEmpty ? [] : sources,
           mobile: route, in: context)
+        WordAudioCapture().finish(card, in: context, fetch: fetch)
       }
     }
   #endif
@@ -204,6 +207,13 @@ private struct MobileRouteView: View {
         MobileChoice("Definition", $route.definition, choices, empty: "None")
         MobileChoice("Reading", $route.reading, choices, empty: "None")
         MobileChoice("Sentence", $route.sentence, choices, empty: "None")
+        if language != .english {
+          MobileChoice(
+            "Translation",
+            Binding(
+              get: { route.translation ?? "" },
+              set: { route.translation = $0 }), choices, empty: "None")
+        }
         MobileChoice("Word audio", $route.wordAudio, choices, empty: "None")
         MobileChoice("Sentence audio", $route.sentenceAudio, choices, empty: "None")
         MobileChoice("Photo", $route.photo, choices, empty: "None")
