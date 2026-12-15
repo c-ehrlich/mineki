@@ -2,6 +2,7 @@ import Dictionaries
 import MinekiCore
 import SwiftData
 import SwiftUI
+import WordAudio
 
 struct NewCardView: View {
   @Environment(\.modelContext) private var context
@@ -442,9 +443,18 @@ struct NewCardView: View {
     do {
       let sources = audioSources.ids(for: draft.language)
       let export = finishing ? try anki.export(draft, sources: sources) : nil
-      try LocalCard.save(
+      let card = try LocalCard.save(
         draft, finishing: finishing, replacing: editing, sources: sources, export: export,
         clearing: try EditorRecovery.current(in: context), in: context)
+      if let request = card.audioRequest, CloudAudio.handles(request) {
+        // The library can fetch audio even while the laptop is asleep. A network
+        // interruption leaves this request pending for Sync Word Audio or Anki delivery.
+        Task {
+          try? await WordAudioView.sync([card], in: context) {
+            try await CloudAudioSettings.load().fetch($0)
+          }
+        }
+      }
       if export != nil { anki.requestSync(in: context) }
       reset()
       confirmation =

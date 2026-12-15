@@ -29,6 +29,10 @@ struct DesktopPronunciation: WordAudioResolver {
   }
 
   func resolve(_ request: WordAudioRequest) async throws -> AudioFile? {
+    if CloudAudio.handles(request) {
+      guard let clip = try await CloudAudioSettings.load().fetch(request) else { return nil }
+      return try await LocalAudioResolver.save(clip, to: media)
+    }
     let address = UserDefaults.standard.string(forKey: "audio.endpoint") ?? ""
     let server = try Self.server(address: address, ankiEndpoint: ankiEndpoint)
     return try await LocalAudioResolver(server: server, media: media).resolve(request)

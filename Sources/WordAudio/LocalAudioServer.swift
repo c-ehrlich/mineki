@@ -142,16 +142,6 @@ public struct LocalAudioServer: Sendable {
     return Clip(data: data, format: format)
   }
 
-  private final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    func urlSession(
-      _ session: URLSession, task: URLSessionTask,
-      willPerformHTTPRedirection response: HTTPURLResponse,
-      newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) {
-      completionHandler(nil)
-    }
-  }
-
   private static let session = URLSession(
     configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
 
@@ -197,9 +187,25 @@ public struct LocalAudioResolver: WordAudioResolver {
       // No compatible match for this note. Let the worker deliver the rest.
       return nil
     }
+    return try await Self.save(clip, to: media)
+  }
+
+  public static func save(_ clip: LocalAudioServer.Clip, to media: any MediaStore) async throws
+    -> AudioFile
+  {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
     try clip.data.write(to: url)
     return try await media.save(from: url, format: clip.format)
+  }
+}
+
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
   }
 }
