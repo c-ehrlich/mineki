@@ -17,7 +17,7 @@ struct EditorRecoveryTests {
           ModelConfiguration(url: root.appending(path: "test.store"), cloudKitDatabase: .none))
     }
     var draft = CardDraft(
-      language: .japanese, word: "食べた", sentence: "朝に食べた。",
+      language: .japanese, word: "食べた", sentence: "朝に食べた。", translation: "I ate in the morning.",
       choices: DefinitionChoices(saved: []), meaning: "ate",
       photo: Data(repeating: 6, count: 240000),
       recording: Data([1, 2]), pronunciation: Data([3, 4]), wantsWordAudio: false)
@@ -38,7 +38,9 @@ struct EditorRecoveryTests {
     }
     let db = try open()
     #expect(try EditorRecovery.current(in: db.mainContext) == nil)
-    #expect(try db.mainContext.fetchCount(FetchDescriptor<LocalCard>()) == 1)
+    let saved = try db.mainContext.fetch(FetchDescriptor<LocalCard>())
+    #expect(saved.count == 1)
+    #expect(saved.first?.content.translation == draft.translation)
   }
 
   @Test func discardKeepsTheOriginalAndFinishLaterUpdatesItInPlace() throws {

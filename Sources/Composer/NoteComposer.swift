@@ -52,7 +52,7 @@ extension NoteComposer {
   /// Compose from the cached catalog. No live preset lookup is needed during delivery.
   public static func draft(
     for entry: LookupEntry, selecting selection: [Definition]? = nil,
-    preset: MiningPreset, catalog: AnkiCatalog, sentence: String = "",
+    preset: MiningPreset, catalog: AnkiCatalog, sentence: String = "", translation: String = "",
     recording: AudioFile? = nil, photo: UUID? = nil, pronunciation: AudioFile? = nil
   ) throws -> NoteDraft {
     guard entry.profile.language == preset.language else {
@@ -86,11 +86,15 @@ extension NoteComposer {
     }
 
     let definitions = selection ?? entry.definitionGroups.first ?? []
+    func plainText(_ value: String) -> String {
+      escape(value).split(whereSeparator: \.isNewline).joined(separator: "<br>")
+    }
     let text: [FieldTemplate.Token: String] = [
       .word: escape(entry.word.expression),
       .reading: escape(entry.word.reading ?? ""),
       .definition: definitions.map(\.html).joined(separator: "<br>"),
-      .sentence: escape(sentence).split(whereSeparator: \.isNewline).joined(separator: "<br>"),
+      .sentence: plainText(sentence),
+      .translation: plainText(translation),
     ]
     var deferred: [String: FieldTemplate] = [:]
     for (field, layout) in layouts {

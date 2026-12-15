@@ -225,6 +225,9 @@ private struct CardDetail: View {
           if !card.sentence.isEmpty {
             SentenceText(sentence: card.sentence, word: card.word).font(.title3).textSelection(
               .enabled)
+            if let translation = card.translation, !translation.isEmpty {
+              Text(translation).foregroundStyle(.secondary).textSelection(.enabled)
+            }
           }
         }
       }
